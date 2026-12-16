@@ -142,13 +142,24 @@ class Daemon:
             if front != "plex":
                 await self.show("meh")
 
+    async def stop_playback(self) -> bool:
+        """Stop the video now. Plex gets the stopped timeline (so Resume picks up here), mpv's window
+        closes, and the UI goes back to the screen playback started from."""
+        session, self.session = self.session, None
+        if not session:
+            return False
+        await session.end()
+        return True
+
     async def on_player_message(self, args: list[str]) -> None:
         """script-message meh <what> from mpv's key bindings (player/input.conf)."""
-        if args[:1] == ["controls"]:
+        if args[:1] == ["back"]:  # Back stops, like Plex: no player screen in between
+            await self.stop_playback()
+        elif args[:1] == ["controls"]:  # Menu: MEH.'s player screen (audio, subtitles) over the video
             if await self.show("meh"):
                 await self.events.broadcast({"type": "ui", "show": "player"})
-            elif self.session:  # no UI window to show: never leave the remote stuck in the video
-                await self.session.end()
+            else:  # no UI window to show: never leave the remote stuck in the video
+                await self.stop_playback()
 
     async def finish_link(self, token: str) -> None:
         """Pick the owned server (or the first) and the best reachable connection."""
@@ -393,9 +404,7 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
             active_session()
             await d.mpv.toggle_pause()
         elif action == "stop":
-            if d.session:
-                await d.session.end()
-                d.session = None
+            await d.stop_playback()
         elif action in ("back30", "fwd30"):
             active_session()
             await d.mpv.seek(-30 if action == "back30" else 30)

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 import { demoApi, isDemo } from "./demo";
 import type {
   DaemonEvent, Hub, LinkState, PersonPage, Playing, PlayerTracks, Section, SectionPage, Settings,
@@ -36,8 +36,22 @@ function cached<T>(path: string): Promise<T> {
   return value;
 }
 
+// Bumped whenever cached data goes stale; screens that show watch state reload when it changes.
+let dataVersion = 0;
+const versionListeners = new Set<() => void>();
+
 export function invalidate(): void {
   cache.clear();
+  dataVersion++;
+  versionListeners.forEach((l) => l());
+}
+
+/** Changes after anything that changes watch state (playback ended, marked watched): reload on it. */
+export function useDataVersion(): number {
+  return useSyncExternalStore(
+    (l) => (versionListeners.add(l), () => versionListeners.delete(l)),
+    () => dataVersion,
+  );
 }
 
 const enc = encodeURIComponent;

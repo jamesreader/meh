@@ -139,7 +139,7 @@ export interface SwitchStatus {
 
 export interface PlaybackEvent extends Playing {
   type: "playback";
-  state: "started" | "playing" | "paused" | "ended";
+  state: "started" | "playing" | "paused" | "stopping" | "ended";
 }
 
 export type DaemonEvent =

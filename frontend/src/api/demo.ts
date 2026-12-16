@@ -131,7 +131,21 @@ function endPlayback() {
   clearInterval(ticker);
   const ended = { ...playing, ended: true };
   playing = null;
-  dispatchEvent({ type: "playback", state: "ended", ...ended });
+  dispatchEvent({ type: "playback", state: "stopping", ...ended });
+  const it = find(ended.id); // like Plex: the stopped timeline becomes the resume point
+  if (it) {
+    it.view_offset_ms = ended.position_ms >= 0.9 * ended.duration_ms ? 0 : ended.position_ms;
+    it.progress = it.view_offset_ms / ended.duration_ms;
+  }
+  setTimeout(() => dispatchEvent({ type: "playback", state: "ended", ...ended }), 80);
+}
+
+// Demo stand-ins for the remote inside mpv's window (there is none in a browser): Back and Menu.
+if (isDemo) {
+  (window as unknown as { mehDemo: object }).mehDemo = {
+    mpvBack: () => endPlayback(),
+    mpvMenu: () => dispatchEvent({ type: "ui", show: "player" }),
+  };
 }
 
 export const demoApi: Api = {

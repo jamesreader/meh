@@ -58,7 +58,7 @@ async def test_play_resume_subtitles_tracks_and_scrobble(tmp_path, plex_transpor
             {"allParts": "1", "audioStreamID": "3"}]
         assert fake.props["sid"] == "no"
 
-        # Back on the remote inside mpv reaches mehd
+        # Menu on the remote inside mpv reaches mehd
         await fake.send({"event": "client-message", "args": ["meh", "controls"]})
         await until(lambda: messages == [["controls"]])
 
@@ -92,3 +92,42 @@ async def test_extras_play_from_the_start_and_leave_watch_state_alone(tmp_path, 
         await until(lambda: s.ended)
         await mpv.close(quit_player=False)
     assert "/:/scrobble" not in [c.url.path for c in calls]
+
+
+async def test_back_in_mpv_stops_right_away_and_reports_where(tmp_path, plex_transport):
+    """Back stops like Plex: the stopped timeline carries the position (for Resume), the UI hears
+    "stopping" before "ended", and stopping mpv from inside its own event doesn't stall."""
+    transport, calls = plex_transport
+    events = []
+
+    async def emit(e):
+        events.append(e)
+
+    async with FakeMpv(tmp_path / "mpv.sock", [dict(t) for t in GT_TRACKS]) as fake, \
+            httpx.AsyncClient(transport=transport) as http:
+        mpv = Mpv(tmp_path / "mpv.sock", spawn=False)
+        session: list[PlaybackSession] = []
+
+        async def on_message(args):  # what mehd does with Back
+            if args == ["back"]:
+                await session[0].end()
+
+        s = PlaybackSession(mpv, PlexServer(http, LOCAL, SERVER_TOKEN, IDENT), emit, on_message)
+        session.append(s)
+        await s.start("127876")
+        await fake.send({"event": "property-change", "id": 101, "name": "time-pos", "data": 1234.5})
+        await until(lambda: s.position_ms == 1_234_500)
+
+        loop = asyncio.get_running_loop()
+        t0 = loop.time()
+        await fake.send({"event": "client-message", "args": ["meh", "back"]})
+        await until(lambda: s.ended and events[-1].get("state") == "ended", timeout=1.0)
+        assert loop.time() - t0 < 1.0  # not waiting out mpv's reply timeout
+        assert fake.sent("stop")
+        await mpv.close(quit_player=False)
+
+    states = [e["state"] for e in events if e.get("type") == "playback"]
+    assert states[-2:] == ["stopping", "ended"]
+    stopped = [c.url.params for c in calls if c.url.path == "/:/timeline" and c.url.params.get("state") == "stopped"]
+    assert stopped and stopped[-1]["time"] == "1234500"
+    assert "/:/scrobble" not in [c.url.path for c in calls]  # stopped early: not watched

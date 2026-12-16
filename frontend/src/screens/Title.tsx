@@ -1,12 +1,12 @@
 import { FocusContext, setFocus, useFocusable } from "@noriginmedia/norigin-spatial-navigation";
 import { useEffect, useState } from "react";
-import { api } from "../api/client";
+import { api, useDataVersion } from "../api/client";
 import type { Hub, MediaItem, Person, TitleDetail } from "../api/types";
 import { Button } from "../components/Button";
 import { PersonCard } from "../components/PersonCard";
 import { Row } from "../components/Row";
 import { useCopy } from "../copy";
-import { useInitialFocus } from "../nav/focus";
+import { useInitialFocus, useKeepFocus } from "../nav/focus";
 import { routeFor, useNav } from "../nav/router";
 import { channels, clock, duration } from "../util";
 
@@ -36,6 +36,7 @@ function techLine(d: TitleDetail): string[] {
 export function Title({ id, onPlay, toast }: Props) {
   const nav = useNav();
   const copy = useCopy();
+  const version = useDataVersion();
   const [d, setD] = useState<TitleDetail | null>(null);
   const [related, setRelated] = useState<Hub[]>([]);
   const [failed, setFailed] = useState(false);
@@ -49,9 +50,10 @@ export function Title({ id, onPlay, toast }: Props) {
     return () => {
       alive = false;
     };
-  }, [id]);
+  }, [id, version]); // reload after playback: Resume picks up where Back stopped it
 
   useInitialFocus(d !== null, "act:primary");
+  useKeepFocus(d, "act:primary");
 
   if (failed) return <div className="center-screen"><p>{copy("error")}</p></div>;
   if (!d) return <div className="center-screen"><p>{copy("loading")}</p></div>;
@@ -95,33 +97,33 @@ export function Title({ id, onPlay, toast }: Props) {
 
               <div className="actions">
                 {target && started && (
-                  <Button focusKey="act:primary" primary icon="▶" onPress={() => onPlay(target, true)}>
+                  <Button focusKey="act:primary" primary icon="play" onPress={() => onPlay(target, true)}>
                     {isShow ? `Resume ${epLabel(target)}` : `Resume from ${clock(target.view_offset_ms)}`}
                   </Button>
                 )}
                 {target && !started && (
-                  <Button focusKey="act:primary" primary icon="▶" onPress={() => onPlay(target, false)}>
+                  <Button focusKey="act:primary" primary icon="play" onPress={() => onPlay(target, false)}>
                     {isShow ? `Play ${epLabel(target)}` : "Play"}
                   </Button>
                 )}
                 {target && started && (
-                  <Button focusKey="act:start" icon="↺" onPress={() => onPlay(target, false)}>Play from start</Button>
+                  <Button focusKey="act:start" icon="restart" onPress={() => onPlay(target, false)}>Play from start</Button>
                 )}
                 {!target && isShow && (
-                  <Button focusKey="act:primary" primary onPress={() => setFocus(`row:seasons-${d.id}`)}>
+                  <Button focusKey="act:primary" primary icon="seasons" onPress={() => setFocus(`row:seasons-${d.id}`)}>
                     Seasons
                   </Button>
                 )}
                 {d.type === "episode" && d.parent_id && (
-                  <Button focusKey="act:season" onPress={() => nav.push({ name: "season", id: d.parent_id!, showId: d.grandparent_id ?? null, showTitle: d.title })}>
+                  <Button focusKey="act:season" icon="season" onPress={() => nav.push({ name: "season", id: d.parent_id!, showId: d.grandparent_id ?? null, showTitle: d.title })}>
                     Season {d.parent_index}
                   </Button>
                 )}
                 {d.type === "episode" && d.grandparent_id && (
-                  <Button focusKey="act:show" onPress={() => nav.push({ name: "title", id: d.grandparent_id! })}>Show</Button>
+                  <Button focusKey="act:show" icon="show" onPress={() => nav.push({ name: "title", id: d.grandparent_id! })}>Show</Button>
                 )}
                 {d.type !== "clip" && (
-                  <Button focusKey="act:watched" icon={watched ? "○" : "✓"} onPress={markWatched}>
+                  <Button focusKey="act:watched" icon={watched ? "unwatched" : "check"} onPress={markWatched}>
                     {watched ? "Mark as unwatched" : "Mark as watched"}
                   </Button>
                 )}

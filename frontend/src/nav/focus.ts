@@ -1,4 +1,4 @@
-import { doesFocusableExist, setFocus } from "@noriginmedia/norigin-spatial-navigation";
+import { doesFocusableExist, getCurrentFocusKey, setFocus } from "@noriginmedia/norigin-spatial-navigation";
 import { useEffect, useRef } from "react";
 import { useNav } from "./router";
 
@@ -31,4 +31,22 @@ export function useInitialFocus(ready: boolean, fallback: string | (() => string
       setFocus(target);
     }, 0);
   }, [ready, top.focus, fallback]);
+}
+
+/**
+ * After a screen reloads its data (watch state changed), keep focus where it was; if that button
+ * or card is gone (Play from start after finishing, say), move to the screen's default.
+ */
+export function useKeepFocus(dep: unknown, fallback: string | (() => string)): void {
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) {
+      first.current = false;
+      return;
+    }
+    setTimeout(() => {
+      if (!doesFocusableExist(getCurrentFocusKey())) setFocus(typeof fallback === "function" ? fallback() : fallback);
+    }, 0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dep]);
 }

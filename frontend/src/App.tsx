@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { ApiError, api, invalidate, startEventSocket, useDaemonEvents } from "./api/client";
 import type { DaemonEvent, MediaItem, Section, Settings as SettingsT } from "./api/types";
 import { COPY, PLAIN_TAGLINE, TaglinesContext, pickTagline } from "./copy";
@@ -34,8 +34,6 @@ function Shell() {
   const [server, setServer] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [tagline] = useState(() => pickTagline());
-  const topName = useRef(nav.top.route.name);
-  topName.current = nav.top.route.name;
   const taglines = settings.taglines;
   const plain = (k: keyof typeof COPY) => COPY[k][taglines ? 0 : 1];
 
@@ -78,12 +76,12 @@ function Shell() {
   }, [toast]);
 
   const onEvent = useCallback((e: DaemonEvent) => {
-    if (e.type === "playback" && e.state === "started" && topName.current !== "player") nav.push({ name: "player" });
-    if (e.type === "playback" && e.state === "ended") {
-      invalidate(); // watch state changed: Continue Watching, progress bars
-      if (topName.current === "player") nav.pop();
-    }
-    if (e.type === "ui" && e.show === "player" && topName.current !== "player") nav.push({ name: "player" });
+    if (e.type === "playback" && e.state === "started" && nav.topName() !== "player") nav.push({ name: "player" });
+    // Playback over (Back, Stop or the end): straight back to the screen it started from. "stopping"
+    // arrives before mpv's window closes, so that screen is already there when the video goes.
+    if (e.type === "playback" && (e.state === "stopping" || e.state === "ended")) nav.popIf("player");
+    if (e.type === "playback" && e.state === "ended") invalidate(); // Resume points, Continue Watching, progress bars
+    if (e.type === "ui" && e.show === "player" && nav.topName() !== "player") nav.push({ name: "player" });
     if (e.type === "settings") setSettings({ taglines: e.taglines, subtitle_languages: e.subtitle_languages, switch: e.switch });
     if (e.type === "link" && e.state === "linked") load();
   }, [nav, load]);
@@ -99,7 +97,7 @@ function Shell() {
   const onPlay = useCallback(async (item: MediaItem, resume: boolean) => {
     try {
       await api.play(item.id, resume);
-      if (topName.current !== "player") nav.push({ name: "player" });
+      if (nav.topName() !== "player") nav.push({ name: "player" });
     } catch (e) {
       setToast(e instanceof ApiError && e.status === 503 ? plain("playerMissing") : plain("playFailed"));
     }

@@ -47,6 +47,7 @@ class PlaybackSession:
         self._entry_id: int | None = None
         self._reporter: asyncio.Task | None = None
         self._setup: asyncio.Task | None = None
+        self._messages: set[asyncio.Task] = set()
 
     def snapshot(self) -> dict[str, Any]:
         return {
@@ -118,7 +119,11 @@ class PlaybackSession:
         elif ev == "client-message" and self.on_message:
             args = [str(a) for a in msg.get("args") or []]
             if args[:1] == ["meh"]:
-                await self.on_message(args[1:])
+                # In a task: the handler may command mpv (Back stops it), and mpv's replies arrive
+                # on the reader that is running this handler.
+                task = asyncio.create_task(self.on_message(args[1:]), name=f"mpv-message-{args[1:2]}")
+                self._messages.add(task)
+                task.add_done_callback(self._messages.discard)
 
     # ---- tracks ------------------------------------------------------------------------------
 
@@ -194,6 +199,8 @@ class PlaybackSession:
         if self.ended:
             return
         self.ended = True
+        # Tell the UI first, so it is back on the screen it came from before mpv's window closes.
+        await self.emit({"type": "playback", "state": "stopping", **self.snapshot()})
         for task in (self._reporter, self._setup):
             if task and not task.done():
                 task.cancel()

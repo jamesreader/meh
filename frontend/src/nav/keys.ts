@@ -15,12 +15,23 @@ export function isBack(e: KeyboardEvent): boolean {
 type BackHandler = () => boolean | void;
 const backStack: BackHandler[] = [];
 
-window.addEventListener("keydown", (e) => {
-  if (!isBack(e)) return;
-  e.preventDefault();
+function back(): void {
   for (let i = backStack.length - 1; i >= 0; i--) {
     if (backStack[i]() !== false) return;
   }
+}
+
+window.addEventListener("keydown", (e) => {
+  if (!isBack(e)) return;
+  e.preventDefault();
+  back();
+});
+
+// An air mouse's Back can arrive as the mouse "back" button (button 3) instead of a key.
+window.addEventListener("mouseup", (e) => {
+  if (e.button !== 3) return;
+  e.preventDefault();
+  back();
 });
 
 /** Register a Back handler while mounted. Return false from it to let the next one handle Back. */

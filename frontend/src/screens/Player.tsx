@@ -11,7 +11,8 @@ import { clock } from "../util";
 
 /**
  * Now playing: transport, audio and subtitle pickers, stop. On the TV the video plays in mpv's own
- * window on top; Back in mpv brings this screen up, and Back here returns to the video.
+ * window on top; Down or Menu in mpv brings this screen up. Back stops playback, here as in mpv,
+ * and goes straight back to the screen it started from (Plex's behavior).
  */
 export function Player({ toast }: { toast: (m: string) => void }) {
   const nav = useNav();
@@ -43,14 +44,14 @@ export function Player({ toast }: { toast: (m: string) => void }) {
 
   useInitialFocus(p !== null, "pl:pause");
 
-  const backToVideo = async () => {
-    const r = await api.player("front").catch(() => ({ ok: false }));
-    if (!r.ok) nav.pop(); // no video window to return to (a browser, not the TV): just leave
+  const backToVideo = () => api.player("front").catch(() => undefined);
+  const stop = () => {
+    nav.popIf("player"); // back where playback started, before the daemon's "stopping" arrives
+    api.player("stop").catch(() => undefined); // mehd reports the position to Plex, then closes mpv
   };
   useBack(() => {
-    if (picker) return false;
-    if (canFront) backToVideo();
-    else nav.pop();
+    if (picker) return false; // the picker closes first
+    stop();
   });
 
   const closePicker = (kind: "audio" | "subtitle") => {
@@ -89,19 +90,19 @@ export function Player({ toast }: { toast: (m: string) => void }) {
             </div>
           </div>
           <div className="actions">
-            {canFront && <Button focusKey="pl:video" onPress={backToVideo}>Back to video</Button>}
-            <Button focusKey="pl:back30" icon="↶" onPress={() => api.player("back30").then(refresh)}>30 s</Button>
-            <Button focusKey="pl:pause" primary icon={p.paused ? "▶" : "❚❚"} onPress={() => api.player("pause").then(refresh)}>
+            {canFront && <Button focusKey="pl:video" icon="video" onPress={backToVideo}>Back to video</Button>}
+            <Button focusKey="pl:back30" icon="back30" onPress={() => api.player("back30").then(refresh)}>Back 30 s</Button>
+            <Button focusKey="pl:pause" primary icon={p.paused ? "play" : "pause"} onPress={() => api.player("pause").then(refresh)}>
               {p.paused ? "Play" : "Pause"}
             </Button>
-            <Button focusKey="pl:fwd30" icon="↷" onPress={() => api.player("fwd30").then(refresh)}>30 s</Button>
-            <Button focusKey="pl:stop" icon="■" onPress={() => api.player("stop")}>Stop</Button>
+            <Button focusKey="pl:fwd30" icon="fwd30" onPress={() => api.player("fwd30").then(refresh)}>Forward 30 s</Button>
+            <Button focusKey="pl:stop" icon="stop" onPress={stop}>Stop</Button>
           </div>
           <div className="actions">
-            <Button focusKey="pl:audio" onPress={() => tracks?.audio.length && setPicker("audio")}>
+            <Button focusKey="pl:audio" icon="audio" onPress={() => tracks?.audio.length && setPicker("audio")}>
               Audio: {audio?.label ?? "—"}
             </Button>
-            <Button focusKey="pl:subs" onPress={() => tracks && setPicker("subtitle")}>
+            <Button focusKey="pl:subs" icon="subtitles" onPress={() => tracks && setPicker("subtitle")}>
               Subtitles: {sub?.label ?? "Off"}
             </Button>
           </div>

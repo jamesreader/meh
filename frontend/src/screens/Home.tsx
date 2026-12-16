@@ -1,12 +1,12 @@
 import { FocusContext, useFocusable } from "@noriginmedia/norigin-spatial-navigation";
 import { useEffect, useState } from "react";
-import { api } from "../api/client";
+import { api, useDataVersion } from "../api/client";
 import type { Hub, MediaItem, Section } from "../api/types";
 import { Hero } from "../components/Hero";
 import { Row, cardKey } from "../components/Row";
 import { TopNav } from "../components/TopNav";
 import { useCopy } from "../copy";
-import { useInitialFocus } from "../nav/focus";
+import { useInitialFocus, useKeepFocus } from "../nav/focus";
 import { routeFor, useNav } from "../nav/router";
 
 /** Continue Watching, On Deck, Recently Added, under a hero that follows focus. */
@@ -18,15 +18,18 @@ export function Home({ sections }: { sections: Section[] }) {
   const [hero, setHero] = useState<MediaItem | undefined>();
   const { ref, focusKey } = useFocusable<HTMLDivElement>({ focusKey: "home", trackChildren: true });
 
+  const version = useDataVersion();
   useEffect(() => {
     api.home().then((r) => {
       setHubs(r.hubs);
-      setHero(r.hubs[0]?.items[0]);
+      setHero((h) => h ?? r.hubs[0]?.items[0]);
     }, () => setFailed(true));
-  }, []);
+  }, [version]); // reload after playback: Continue Watching moves
 
   const first = hubs?.[0];
-  useInitialFocus(hubs !== null, first?.items[0] ? cardKey(first.id, first.items[0]) : "topnav");
+  const homeFocus = first?.items[0] ? cardKey(first.id, first.items[0]) : "topnav";
+  useInitialFocus(hubs !== null, homeFocus);
+  useKeepFocus(hubs, homeFocus);
   const open = (item: MediaItem) => nav.push(routeFor(item));
 
   return (

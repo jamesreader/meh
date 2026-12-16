@@ -73,6 +73,28 @@ def test_flip_between_plex_and_meh(tmp_path):
         assert c.post("/api/switch").json() == {"front": None}
 
 
+class StubSession:
+    ended = False
+
+    async def end(self, **_):
+        self.ended = True
+
+
+def test_back_in_mpv_stops_and_menu_shows_the_player_screen(tmp_path):
+    ws = FakeWindows(MEH)
+    with make(tmp_path, ws) as c:
+        d = c.app.state.d
+        d.session = s = StubSession()
+        c.portal.call(d.on_player_message, ["controls"])  # Menu: the player screen, video keeps going
+        assert not s.ended and ws.activated == [MEH.id]
+        c.portal.call(d.on_player_message, ["back"])  # Back: stop now
+        assert s.ended and d.session is None
+        ws.wins = []  # Menu with no MEH. window to show: stop rather than strand the remote
+        d.session = s = StubSession()
+        c.portal.call(d.on_player_message, ["controls"])
+        assert s.ended and d.session is None
+
+
 def test_settings_taglines_and_switch_key(tmp_path):
     with make(tmp_path, FakeWindows(PLEX)) as c:
         s = c.get("/api/settings").json()

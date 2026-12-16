@@ -1,9 +1,9 @@
 import { FocusContext, useFocusable } from "@noriginmedia/norigin-spatial-navigation";
 import { useEffect, useState } from "react";
-import { api } from "../api/client";
+import { api, useDataVersion } from "../api/client";
 import type { MediaItem } from "../api/types";
 import { useCopy } from "../copy";
-import { useInitialFocus, scrollToFocus } from "../nav/focus";
+import { useInitialFocus, useKeepFocus, scrollToFocus } from "../nav/focus";
 import { duration } from "../util";
 
 function EpisodeRow({ ep, focusKey, onPlay }: { ep: MediaItem; focusKey: string; onPlay: (e: MediaItem) => void }) {
@@ -37,14 +37,16 @@ export function Season({ id, showTitle, onPlay }: { id: string; showTitle: strin
   const [season, setSeason] = useState<string>("");
   const { ref, focusKey } = useFocusable<HTMLDivElement>({ focusKey: `season:${id}`, trackChildren: true });
 
+  const version = useDataVersion();
   useEffect(() => {
     api.children(id).then((r) => setEps(r.items), () => setEps([]));
     api.item(id).then((s) => setSeason(s.title), () => undefined);
-  }, [id]);
+  }, [id, version]); // reload after playback: progress bars and watched ticks
 
   // first unwatched (or half-watched) episode gets focus, like a bookmark
   const firstUp = eps ? Math.max(0, eps.findIndex((e) => !e.watched)) : 0;
   useInitialFocus(!!eps?.length, `ep:${id}:${firstUp}`);
+  useKeepFocus(eps, `ep:${id}:${firstUp}`);
 
   return (
     <FocusContext.Provider value={focusKey}>

@@ -28,34 +28,48 @@ interface Nav {
   /** Switch tab: the stack becomes just this root. */
   root: (route: Route) => void;
   remember: (memo: Record<string, unknown>) => void;
+  /** The top route's name right now, even before React re-renders. */
+  topName: () => Route["name"];
+  /** Pop only if `name` is on top: two sources of one Back (a key and a daemon event) pop once. */
+  popIf: (name: Route["name"]) => boolean;
 }
 
 const NavContext = createContext<Nav | null>(null);
 
 export function NavProvider({ children }: { children: ReactNode }) {
   const [stack, setStack] = useState<Entry[]>([{ route: { name: "home" } }]);
-  const depth = useRef(1);
-  depth.current = stack.length;
+  // The stack as of the last change, updated synchronously: a key handler and a daemon event in
+  // the same tick both see the pop the first one made.
+  const live = useRef(stack);
+  const set = useCallback((next: Entry[]) => {
+    live.current = next;
+    setStack(next);
+  }, []);
 
   const push = useCallback((route: Route) => {
+    const s = live.current;
     const focus = getCurrentFocusKey();
-    setStack((s) => [...s.slice(0, -1), { ...s[s.length - 1], focus }, { route }]);
-  }, []);
+    set([...s.slice(0, -1), { ...s[s.length - 1], focus }, { route }]);
+  }, [set]);
 
   const pop = useCallback(() => {
-    if (depth.current <= 1) return false;
-    depth.current -= 1;
-    setStack((s) => (s.length <= 1 ? s : s.slice(0, -1)));
+    if (live.current.length <= 1) return false;
+    set(live.current.slice(0, -1));
     return true;
-  }, []);
+  }, [set]);
 
-  const root = useCallback((route: Route) => setStack([{ route }]), []);
+  const topName = useCallback(() => live.current[live.current.length - 1].route.name, []);
+  const popIf = useCallback((name: Route["name"]) => topName() === name && pop(), [topName, pop]);
+
+  const root = useCallback((route: Route) => set([{ route }]), [set]);
 
   const remember = useCallback((memo: Record<string, unknown>) => {
-    setStack((s) => [...s.slice(0, -1), { ...s[s.length - 1], memo: { ...s[s.length - 1].memo, ...memo } }]);
-  }, []);
+    const s = live.current;
+    set([...s.slice(0, -1), { ...s[s.length - 1], memo: { ...s[s.length - 1].memo, ...memo } }]);
+  }, [set]);
 
-  const value = useMemo(() => ({ stack, top: stack[stack.length - 1], push, pop, root, remember }), [stack, push, pop, root, remember]);
+  const value = useMemo(() => ({ stack, top: stack[stack.length - 1], push, pop, root, remember, topName, popIf }),
+    [stack, push, pop, root, remember, topName, popIf]);
   return <NavContext.Provider value={value}>{children}</NavContext.Provider>;
 }
 
