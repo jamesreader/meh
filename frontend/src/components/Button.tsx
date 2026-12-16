@@ -1,19 +1,24 @@
 import { useFocusable } from "@noriginmedia/norigin-spatial-navigation";
-import type { ReactNode } from "react";
+import { Children, type ReactNode } from "react";
 import { scrollToFocus } from "../nav/focus";
+import { Icon, type IconName } from "./Icon";
 
 interface Props {
   focusKey: string;
   onPress: () => void;
+  icon: IconName;
+  /** The label, shown only while focused (James: icons unless highlighted). Plain: "Play" says Play. */
   children: ReactNode;
   primary?: boolean;
-  icon?: ReactNode;
   className?: string;
   onFocus?: () => void;
 }
 
-/** A plain, focusable button. Labels stay plain: "Play" says Play. */
-export function Button({ focusKey, onPress, children, primary, icon, className, onFocus }: Props) {
+/**
+ * A focusable button: just its icon until focused, then icon and label. The label stays in the
+ * DOM (collapsed, not hidden), so it is still the button's accessible name.
+ */
+export function Button({ focusKey, onPress, icon, children, primary, className, onFocus }: Props) {
   const { ref, focused } = useFocusable<HTMLButtonElement>({
     focusKey,
     onEnterPress: onPress,
@@ -22,16 +27,18 @@ export function Button({ focusKey, onPress, children, primary, icon, className, 
       onFocus?.();
     },
   });
+  const label = Children.toArray(children).join("");
   return (
     <button
       ref={ref}
       type="button"
       tabIndex={-1}
+      aria-label={label}
       className={`btn${primary ? " btn-primary" : ""}${focused ? " focused" : ""}${className ? ` ${className}` : ""}`}
       onClick={onPress}
     >
-      {icon && <span className="btn-icon" aria-hidden>{icon}</span>}
-      <span>{children}</span>
+      <Icon name={icon} className="btn-icon" />
+      <span className="btn-label"><span>{children}</span></span>
     </button>
   );
 }

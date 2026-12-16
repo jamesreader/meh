@@ -132,17 +132,26 @@ h1, h2, h3 { margin: 0; }
 .grid .card-poster { width: auto; }
 
 /* buttons */
-.actions { display: flex; gap: 1rem; flex-wrap: wrap; margin-top: 1.6rem; }
+/* Icon-only until focused; the focused one opens to icon + label (James, 2026-12-15). The label
+   column animates 0fr -> 1fr, so the row's other buttons slide over instead of jumping. */
+.actions { display: flex; align-items: center; gap: 1rem; margin-top: 1.6rem; }
 .btn {
-  display: inline-flex; align-items: center; gap: 0.7rem;
-  background: rgb(255 255 255 / 0.12); border: 0; border-radius: 0.5rem; padding: 0.85rem 1.6rem;
-  font-size: 1.35rem; font-weight: 600; white-space: nowrap;
-  transition: transform 150ms var(--ease), background 150ms var(--ease), color 150ms var(--ease);
+  display: inline-flex; align-items: center; justify-content: center; flex: none;
+  height: 3.6rem; min-width: 3.6rem; padding: 0 1.05rem; border: 0; border-radius: 1.8rem;
+  background: rgb(255 255 255 / 0.12); font-size: 1.35rem; font-weight: 600; white-space: nowrap;
+  transition: transform 150ms var(--ease), background 150ms var(--ease), color 150ms var(--ease),
+    padding 200ms var(--ease);
 }
 .btn-primary { background: rgb(255 255 255 / 0.22); }
-.btn.focused { background: var(--fg); color: var(--bg); transform: scale(1.05); }
+.btn.focused { background: var(--fg); color: var(--bg); transform: scale(1.05); padding: 0 1.5rem 0 1.25rem; }
 .btn-primary.focused { background: var(--accent); color: var(--accent-ink); }
-.btn-icon { font-size: 1.15rem; width: 1.2rem; text-align: center; }
+.btn-icon { width: 1.5rem; height: 1.5rem; flex: none; }
+.btn-label {
+  display: grid; grid-template-columns: 0fr; opacity: 0; margin-left: 0;
+  transition: grid-template-columns 200ms var(--ease), opacity 160ms var(--ease), margin-left 200ms var(--ease);
+}
+.btn-label > span { overflow: hidden; min-width: 0; }
+.btn.focused .btn-label { grid-template-columns: 1fr; opacity: 1; margin-left: 0.7rem; }
 
 /* title page */
 .title-page, .player, .season-page, .person-page { height: 100vh; position: relative; overflow: hidden; }
@@ -248,7 +257,6 @@ h1, h2, h3 { margin: 0; }
 .setting-actions { display: flex; gap: 1rem; }
 .setting-live { color: var(--accent) !important; font-weight: 600; }
 .setting-error { color: #ff7a6b !important; }
-.toggle { min-width: 6rem; justify-content: center; }
 .toggle.on:not(.focused) { background: rgb(255 176 32 / 0.25); color: var(--accent); }
 .about { padding: 3rem 0; }
 .about-tagline { font-size: 1.6rem; margin: 0.6rem 0 0.4rem; }

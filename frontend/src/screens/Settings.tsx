@@ -67,7 +67,7 @@ export function Settings({ sections, settings, onChange, server, toast }: Props)
               <h2>Taglines</h2>
               <p>Jokes in the loading screens, empty rows and errors. Off swaps every one for plain wording. Buttons are always plain.</p>
             </div>
-            <Button focusKey="set:taglines" onPress={toggleTaglines} className={`toggle${settings.taglines ? " on" : ""}`}>
+            <Button focusKey="set:taglines" icon={settings.taglines ? "on" : "off"} onPress={toggleTaglines} className={`toggle${settings.taglines ? " on" : ""}`}>
               {settings.taglines ? "On" : "Off"}
             </Button>
           </section>
@@ -83,8 +83,8 @@ export function Settings({ sections, settings, onChange, server, toast }: Props)
               {learnError && <p className="setting-error">{learnError}</p>}
             </div>
             <div className="setting-actions">
-              <Button focusKey="set:learn" onPress={learn}>{learning ? "Cancel" : settings.switch.key ? "Change button" : "Set button"}</Button>
-              {settings.switch.key !== null && !learning && <Button focusKey="set:clear" onPress={clear}>Clear</Button>}
+              <Button focusKey="set:learn" icon={learning ? "close" : "remote"} onPress={learn}>{learning ? "Cancel" : settings.switch.key ? "Change button" : "Set button"}</Button>
+              {settings.switch.key !== null && !learning && <Button focusKey="set:clear" icon="close" onPress={clear}>Clear</Button>}
             </div>
           </section>
 

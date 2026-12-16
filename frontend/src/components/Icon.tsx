@@ -1,0 +1,33 @@
+// Button icons: 24×24 line art in currentColor, so they follow the button's focus colors.
+// SVG rather than Unicode glyphs, which depend on whatever fonts the TV box has.
+const PATHS = {
+  play: <path d="M8 5.5v13l10.5-6.5z" fill="currentColor" stroke="none" />,
+  pause: <path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" fill="currentColor" stroke="none" />,
+  stop: <rect x="6" y="6" width="12" height="12" rx="1.5" fill="currentColor" stroke="none" />,
+  restart: <><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3" /><path d="M4.5 3.5v4h4" /></>,
+  back30: <><path d="M5 12a7 7 0 1 0 2-4.9" /><path d="M5 3.5V7h3.5" /><text x="12" y="15.3" fontSize="7.5" fontWeight="700" textAnchor="middle" fill="currentColor" stroke="none">30</text></>,
+  fwd30: <><path d="M19 12a7 7 0 1 1-2-4.9" /><path d="M19 3.5V7h-3.5" /><text x="12" y="15.3" fontSize="7.5" fontWeight="700" textAnchor="middle" fill="currentColor" stroke="none">30</text></>,
+  check: <path d="M5 12.5l4.5 4.5L19 7.5" />,
+  unwatched: <circle cx="12" cy="12" r="7" />,
+  seasons: <><rect x="4" y="5" width="16" height="4" rx="1" /><rect x="4" y="11" width="16" height="4" rx="1" /><path d="M6 19h12" /></>,
+  season: <><path d="M5 6h14M5 12h14M5 18h9" /></>,
+  show: <><rect x="3.5" y="5" width="17" height="11.5" rx="1.5" /><path d="M8.5 20h7M12 16.5V20" /></>,
+  video: <><rect x="3.5" y="5" width="17" height="14" rx="1.5" /><path d="M10.5 9.5v5l4-2.5z" fill="currentColor" /></>,
+  audio: <><path d="M4.5 9.5h3l4-3.5v12l-4-3.5h-3z" /><path d="M15 9a4.5 4.5 0 0 1 0 6M17.5 6.5a8 8 0 0 1 0 11" /></>,
+  subtitles: <><rect x="3.5" y="5.5" width="17" height="13" rx="2" /><path d="M7 11.5h4M13 11.5h4M7 14.5h7M16 14.5h1" /></>,
+  remote: <><rect x="8" y="2.5" width="8" height="19" rx="3" /><circle cx="12" cy="8" r="1.6" /><path d="M10.5 13h3M10.5 16h3" /></>,
+  close: <path d="M6.5 6.5l11 11M17.5 6.5l-11 11" />,
+  on: <><rect x="2.5" y="7" width="19" height="10" rx="5" /><circle cx="16.5" cy="12" r="3" fill="currentColor" /></>,
+  off: <><rect x="2.5" y="7" width="19" height="10" rx="5" /><circle cx="7.5" cy="12" r="3" /></>,
+} as const;
+
+export type IconName = keyof typeof PATHS;
+
+export function Icon({ name, className }: { name: IconName; className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
+      strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+      {PATHS[name]}
+    </svg>
+  );
+}
