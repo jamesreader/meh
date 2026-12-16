@@ -144,6 +144,7 @@ export interface Playing {
   duration_ms: number;
   paused: boolean;
   ended: boolean;
+  thumbs?: boolean; // Plex has preview thumbnails for this file
 }
 
 export interface Settings {

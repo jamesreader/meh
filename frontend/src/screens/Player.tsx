@@ -15,10 +15,14 @@ import { clock } from "../util";
 const IDLE_MS = 5000;
 
 /**
- * The scrub bar: Up from the controls. Left/Right move a marker, 10 s a press, faster while held
- * (30 s, then 1 min); it jumps there a moment after you stop, or at once on OK.
+ * The scrub bar: Up from the controls, or Left/Right straight from the video in the shell.
+ * Left/Right move a marker, 5 s a press and faster while held (15 s, 30 s, then a minute), with
+ * Plex's preview picture of that spot when the file has them; it jumps there a moment after you
+ * stop, or at once on OK.
  */
-function Scrubber({ p, onSeek }: { p: Playing; onSeek: (ms: number) => void }) {
+type Step = (d: "left" | "right") => void;
+
+function Scrubber({ p, onSeek, control }: { p: Playing; onSeek: (ms: number) => void; control: { current: Step | null } }) {
   const [target, setTarget] = useState<number | null>(null);
   const live = useRef({ p, target: null as number | null, at: 0, streak: 0, timer: 0 });
   live.current.p = p;
@@ -29,6 +33,21 @@ function Scrubber({ p, onSeek }: { p: Playing; onSeek: (ms: number) => void }) {
     onSeek(ms);
   };
   useEffect(() => () => window.clearTimeout(live.current.timer), []);
+  const step: Step = (d) => {
+    const s = live.current;
+    const now = performance.now();
+    if (now - s.at < 70) return; // a held key repeats ~25 times a second: take about 12
+    s.streak = now - s.at < 450 ? s.streak + 1 : 0;
+    s.at = now;
+    const by = s.streak > 20 ? 60_000 : s.streak > 10 ? 30_000 : s.streak > 3 ? 15_000 : 5_000;
+    const from = s.target ?? s.p.position_ms;
+    const next = Math.max(0, Math.min(from + (d === "left" ? -by : by), s.p.duration_ms - 1000));
+    s.target = next;
+    setTarget(next);
+    window.clearTimeout(s.timer);
+    s.timer = window.setTimeout(() => go(next), 900);
+  };
+  control.current = step;
   const { ref, focused } = useFocusable<HTMLDivElement>({
     focusKey: "pl:scrub",
     onArrowPress: (d) => {
@@ -37,17 +56,7 @@ function Scrubber({ p, onSeek }: { p: Playing; onSeek: (ms: number) => void }) {
         setFocus("pl:pause"); // straight back to Play/Pause, not whatever sits under the bar's left end
         return false;
       }
-      const s = live.current;
-      const now = performance.now();
-      s.streak = now - s.at < 450 ? s.streak + 1 : 0;
-      s.at = now;
-      const step = s.streak > 12 ? 60_000 : s.streak > 4 ? 30_000 : 10_000;
-      const from = s.target ?? s.p.position_ms;
-      const next = Math.max(0, Math.min(from + (d === "left" ? -step : step), s.p.duration_ms - 1000));
-      s.target = next;
-      setTarget(next);
-      window.clearTimeout(s.timer);
-      s.timer = window.setTimeout(() => go(next), 900);
+      step(d as "left" | "right");
       return false;
     },
     onEnterPress: () => {
@@ -58,6 +67,12 @@ function Scrubber({ p, onSeek }: { p: Playing; onSeek: (ms: number) => void }) {
   const pct = p.duration_ms ? Math.min(100, (at / p.duration_ms) * 100) : 0;
   return (
     <div ref={ref} className={`progress${focused ? " focused" : ""}${target !== null ? " scrubbing" : ""}`}>
+      {target !== null && p.thumbs && (
+        <div className="progress-preview" style={{ left: `clamp(8rem, ${pct}%, calc(100% - 8rem))` }}>
+          <img src={`/api/player/thumb?at=${Math.round(target / 2000) * 2000}`} alt="" />
+          <span>{clock(target)}</span>
+        </div>
+      )}
       <div className="progress-bar"><div style={{ width: `${pct}%` }} /></div>
       {focused && <div className="progress-knob" style={{ left: `${pct}%` }} />}
       <div className="progress-times">
@@ -122,8 +137,10 @@ export function Player({ toast }: { toast: (m: string) => void }) {
     if (paused) setShown(true); // paused: the controls stay
   }, [paused]);
 
+  const scrub = useRef<Step | null>(null);
+
   // Shell, controls away: the remote's keys act on the video. OK and Up/Down bring the controls
-  // back, Left/Right skip 10 s and bring them back, Play/Pause keys just pause. Back falls through
+  // back, Left/Right scrub, Play/Pause keys just pause. Back falls through
   // to useBack, which stops (Plex).
   useEffect(() => {
     if (!SHELL || shown) return;
@@ -131,8 +148,11 @@ export function Player({ toast }: { toast: (m: string) => void }) {
       const k = e.key;
       if (k === "Enter" || k === "ArrowUp" || k === "ArrowDown") reveal();
       else if (k === "ArrowLeft" || k === "ArrowRight") {
-        api.player(k === "ArrowLeft" ? "back10" : "fwd10").then(refresh, () => undefined);
-        reveal();
+        // Scrub right away (James): up come the controls with the scrub bar in focus, already
+        // moving; holding the key keeps it going from there.
+        setShown(true);
+        setFocus("pl:scrub");
+        scrub.current?.(k === "ArrowLeft" ? "left" : "right");
       } else if (k === " " || k === "MediaPlayPause" || k === "MediaPlay" || k === "MediaPause") {
         api.player("pause").then(refresh, () => undefined);
       } else return;
@@ -251,7 +271,7 @@ export function Player({ toast }: { toast: (m: string) => void }) {
           <div className="title-kicker">{p.paused ? "Paused" : "Now playing"}</div>
           <h1>{item.type === "episode" ? item.episode_title : item.title}</h1>
           {item.type === "episode" && <div className="player-sub">{item.title} · {item.subtitle.split("  ")[0]}</div>}
-          <Scrubber p={p} onSeek={(ms) => api.seekTo(ms).then(refresh, () => undefined)} />
+          <Scrubber p={p} control={scrub} onSeek={(ms) => api.seekTo(ms).then(refresh, () => undefined)} />
           <div className="player-bar">
             <div className="player-side">
               <Button focusKey="pl:subs" icon="subtitles" onPress={() => tracks && setPicker("subtitle")}>
