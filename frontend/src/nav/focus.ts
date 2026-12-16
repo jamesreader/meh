@@ -78,10 +78,24 @@ export function useInitialFocus(ready: boolean, fallback: string | (() => string
     if (isMenuKey(top.focus)) return;
     // after this commit's effects, so freshly rendered focusables have registered (not rAF: it
     // stalls while the window is hidden, and a kiosk window can be behind Plex HTPC)
+    const want = top.focus;
     setTimeout(() => {
-      const target = top.focus && doesFocusableExist(top.focus) ? top.focus : typeof fallback === "function" ? fallback() : fallback;
+      const there = !!want && doesFocusableExist(want);
+      const target = there ? want! : typeof fallback === "function" ? fallback() : fallback;
       instantUntil = performance.now() + 250; // the first focus on a screen jumps, no animation
       setFocus(target);
+      if (there || !want) return;
+      // what had focus is in a row that's still loading (Back to Search's results, or the page
+      // reloaded after a deploy): move there once it shows up, unless a press already moved on
+      const until = Date.now() + 5000;
+      const wait = () => {
+        if (getCurrentFocusKey() !== target) return;
+        if (doesFocusableExist(want!)) {
+          instantUntil = performance.now() + 250;
+          setFocus(want!);
+        } else if (Date.now() < until) setTimeout(wait, 100);
+      };
+      setTimeout(wait, 100);
     }, 0);
   }, [ready, top.focus, fallback]);
 }

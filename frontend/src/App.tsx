@@ -3,9 +3,10 @@ import { ApiError, api, invalidate, startEventSocket, useDaemonEvents } from "./
 import type { DaemonEvent, MediaItem, Section, Settings as SettingsT, TrailerChannel } from "./api/types";
 import { MenuContext } from "./components/MainNav";
 import { COPY, PLAIN_TAGLINE, TaglinesContext, pickTagline } from "./copy";
-import { itemUnderFocus, pagePlay } from "./nav/focus";
+import { doesFocusableExist, setFocus } from "@noriginmedia/norigin-spatial-navigation";
+import { isMenuKey, itemUnderFocus, pagePlay } from "./nav/focus";
 import { useBack, useMediaKeys } from "./nav/keys";
-import { NavProvider, useNav, videoPlayer } from "./nav/router";
+import { NavProvider, restored, useNav, videoPlayer } from "./nav/router";
 import { Home } from "./screens/Home";
 import { Library } from "./screens/Library";
 import { Link } from "./screens/Link";
@@ -67,7 +68,8 @@ function Shell() {
       setServer(link.server);
       const [{ sections }] = await Promise.all([api.sections(), api.home()]); // home warms the cache
       setSections(sections);
-      await new Promise((r) => setTimeout(r, Math.max(0, SPLASH_MIN_MS - (Date.now() - started))));
+      // a reload picking up where it was (nav/router.tsx) goes straight back, no splash to sit through
+      if (!restored) await new Promise((r) => setTimeout(r, Math.max(0, SPLASH_MIN_MS - (Date.now() - started))));
       setBoot("ready");
     } catch (e) {
       setBoot(e instanceof ApiError && e.status === 409 ? "link" : "down");
@@ -78,6 +80,17 @@ function Shell() {
     startEventSocket();
     load();
   }, [load]);
+
+  // Back after a reload with focus on the menu: screens leave the menu's focus to MainNav, which
+  // only sets it when a tab is picked, so put it back here.
+  const menuFocus = useRef(restored ? nav.top.focus : undefined);
+  useEffect(() => {
+    const f = menuFocus.current;
+    if (boot !== "ready" || !f || !isMenuKey(f)) return;
+    menuFocus.current = undefined;
+    const t = setTimeout(() => doesFocusableExist(f) && setFocus(f), 50);
+    return () => clearTimeout(t);
+  }, [boot]);
 
   // Daemon down: keep retrying quietly.
   useEffect(() => {

@@ -43,13 +43,55 @@ interface Nav {
 
 const NavContext = createContext<Nav | null>(null);
 
+// A reload (after a deploy, or the shell retrying a page that failed) comes back where it was:
+// the screens, each one's memo (the search text, how far a grid had loaded) and where focus was.
+// Session storage outlives a reload of this page, not a restart of the shell: that starts at Home.
+const SAVED = "meh.nav";
+const SAVED_FOR_MS = 6 * 3600_000;
+let liveStack: Entry[] = [];
+
+function saveStack(stack: Entry[], withFocus = false): void {
+  try {
+    const top = stack[stack.length - 1];
+    const focus = withFocus ? getCurrentFocusKey() : undefined;
+    const out = focus ? [...stack.slice(0, -1), { ...top, focus }] : stack;
+    sessionStorage.setItem(SAVED, JSON.stringify({ at: Date.now(), stack: out }));
+  } catch {
+    // storage full or off: a reload starts at Home, as it used to
+  }
+}
+
+/** The stack the page had before it reloaded, if it's recent. */
+function savedStack(): Entry[] | null {
+  try {
+    const raw = sessionStorage.getItem(SAVED);
+    if (!raw) return null;
+    const { at, stack } = JSON.parse(raw) as { at: number; stack: Entry[] };
+    if (Date.now() - at > SAVED_FOR_MS || !Array.isArray(stack) || !stack.length) return null;
+    if (!stack.every((e) => e && typeof e.route?.name === "string")) return null;
+    return stack;
+  } catch {
+    return null;
+  }
+}
+
+/** Whether this page load picked up where a reload left off (App skips the splash's wait then). */
+export const restored = savedStack() !== null;
+
+// focus at the moment the page goes away (a reload): pagehide fires for location.reload() and the
+// shell's own reload alike
+window.addEventListener("pagehide", () => liveStack.length && saveStack(liveStack, true));
+
 export function NavProvider({ children }: { children: ReactNode }) {
-  const [stack, setStack] = useState<Entry[]>([{ route: { name: "home" } }]);
+  const [stack, setStack] = useState<Entry[]>(() => savedStack() ?? [{ route: { name: "home" } }]);
   // The stack as of the last change, updated synchronously: a key handler and a daemon event in
   // the same tick both see the pop the first one made.
   const live = useRef(stack);
+  liveStack = live.current;
   const set = useCallback((next: Entry[]) => {
     live.current = next;
+    liveStack = next;
+    saveStack(next);
     setStack(next);
   }, []);
 
