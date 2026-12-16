@@ -102,15 +102,40 @@ EPISODES = [
     for i in range(1, 9)
 ]
 SECTIONS = [
-    {"key": "1", "title": "Movies", "type": "movie"},
-    {"key": "2", "title": "TV Shows", "type": "show"},
+    {"key": "1", "title": "Movies", "type": "movie", "agent": "tv.plex.agents.movie"},
+    {"key": "2", "title": "TV Shows", "type": "show", "agent": "tv.plex.agents.series"},
     {"key": "3", "title": "Music", "type": "artist"},
 ]
 METADATA = {"127876": GT_DETAIL, "899": SHOW, "901": {**NEXT_EP, "Media": [{"Part": [{"id": 9011, "key": "/library/parts/9011/1/e.mkv"}]}]},
             "70001": GT_DETAIL["Extras"]["Metadata"][0]}
 
 
+# Gran Turismo's poster choices: the current one (Plex's own copy), a TMDB one through Plex's
+# resizer, and one on a host the image proxy won't fetch (left out).
+POSTERS = [
+    {"ratingKey": "metadata://posters/tv.plex.agents.movie_abc", "selected": True, "provider": "gracenote",
+     "key": "/library/metadata/127876/file?url=metadata%3A%2F%2Fposters%2Fabc",
+     "thumb": "/library/metadata/127876/file?url=metadata%3A%2F%2Fposters%2Fabc"},
+    {"ratingKey": "https://image.tmdb.org/t/p/original/gt2.jpg", "selected": False, "provider": "tmdb",
+     "key": "https://image.tmdb.org/t/p/original/gt2.jpg",
+     "thumb": "https://images.plex.tv/photo?height=336&width=225&minSize=1&upscale=1&url=https%3A%2F%2Fimage.tmdb.org%2Ft%2Fp%2Foriginal%2Fgt2.jpg"},
+    {"ratingKey": "https://evil.example/p.jpg", "selected": False, "provider": "x",
+     "key": "https://evil.example/p.jpg", "thumb": "https://evil.example/p.jpg"},
+]
+GT_GUID = "plex://movie/gt-right"
+# Plex's manual search for "Gran Turismo": a joke entry first, the real one later
+MATCHES = [
+    {"guid": "plex://movie/gt-riff", "name": "RiffTrax: Gran Turismo", "year": 2023},
+    {"guid": "plex://movie/gt-short", "name": "Gran Turismo", "year": 2023, "summary": "A short."},
+    {"guid": "plex://movie/gt-other", "name": "Gran Turismo", "year": 2023, "summary": "The film.",
+     "thumb": "https://images.plex.tv/photo?height=336&width=225&url=https%3A%2F%2Fimage.tmdb.org%2Fa.jpg"},
+    {"guid": GT_GUID, "name": "Gran Turismo", "year": 2023, "summary": "The one we have."},
+]
+
+
 def fake_plex(calls: list[httpx.Request] | None = None) -> Callable[[httpx.Request], httpx.Response]:
+    matched = {"127876": GT_GUID}
+
     def handler(req: httpx.Request) -> httpx.Response:
         if calls is not None:
             calls.append(req)
@@ -202,6 +227,20 @@ def fake_plex(calls: list[httpx.Request] | None = None) -> Callable[[httpx.Reque
                 return httpx.Response(200, json={"MediaContainer": {"Metadata": SEASONS}})
             if path == "/library/metadata/900/children":
                 return httpx.Response(200, json={"MediaContainer": {"Metadata": EPISODES}})
+            if path == "/library/metadata/127876/posters":
+                return httpx.Response(200, json={"MediaContainer": {"Metadata": POSTERS}})
+            if path == "/library/metadata/127876/arts":
+                return httpx.Response(200, json={"MediaContainer": {}})
+            if path in ("/library/metadata/127876/poster", "/library/metadata/127876/art") and req.method == "PUT":
+                return httpx.Response(200)
+            if path == "/library/metadata/127876/matches":
+                return httpx.Response(200, json={"MediaContainer": {"SearchResult": MATCHES}})
+            if path == "/library/metadata/127876/match" and req.method == "PUT":
+                matched["127876"] = req.url.params["guid"]
+                return httpx.Response(200)
+            if path == "/library/metadata/127876":
+                return httpx.Response(200, json={"MediaContainer": {"Metadata": [
+                    {**GT_DETAIL, "guid": matched["127876"], "librarySectionID": 1}]}})
             if path.startswith("/library/metadata/"):
                 key = path.split("/")[3]
                 if key in METADATA:

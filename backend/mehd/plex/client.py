@@ -8,7 +8,7 @@ daemon: the UI gets normalized items and image URLs that point back at our own p
 import asyncio
 from dataclasses import dataclass, field
 from typing import Any
-from urllib.parse import quote, unquote
+from urllib.parse import parse_qsl, quote, unquote, urlencode, urlsplit, urlunsplit
 
 import httpx
 
@@ -175,6 +175,12 @@ class PlexServer:
         except ValueError:  # a few endpoints (timeline, scrobble) may answer with XML or nothing
             return {}
 
+    async def _put(self, path: str, **params: Any) -> None:
+        r = await self.http.put(
+            f"{self.base_url}{path}", params=params, headers=self.identity.headers(self.token)
+        )
+        r.raise_for_status()
+
     async def identity_info(self) -> dict[str, Any]:
         return await self._get("/identity")
 
@@ -239,6 +245,45 @@ class PlexServer:
         """Everything the title page shows: metadata, media facts, tracks, and a show's next episode."""
         meta = await self.metadata(rating_key, includeOnDeck=1, includeExtras=1)
         return normalize_detail(meta) if meta else None
+
+    async def artwork(self, rating_key: str, kind: str) -> list[dict[str, Any]]:
+        """The posters (kind "poster") or backgrounds ("art") Plex's agents offer for a title."""
+        mc = await self._get(f"/library/metadata/{quote(rating_key)}/{ART_KINDS[kind]}")
+        return [a for m in mc.get("Metadata", []) if (a := normalize_artwork(m, kind))]
+
+    async def set_artwork(self, rating_key: str, kind: str, art_id: str) -> None:
+        await self._put(f"/library/metadata/{quote(rating_key)}/{kind}", url=art_id)
+
+    async def matches(self, rating_key: str, title: str = "", year: int | None = None) -> dict[str, Any] | None:
+        """What Plex's agent finds for a title, best guesses first. None if it isn't a movie or show."""
+        meta = await self.metadata(rating_key)
+        if not meta or meta.get("type") not in ("movie", "show"):
+            return None
+        sections = (await self._get("/library/sections")).get("Directory", [])
+        agent = next((d.get("agent") for d in sections if str(d.get("key")) == str(meta.get("librarySectionID"))), None)
+        params: dict[str, Any] = {"manual": 1, "title": title or meta.get("title", "")}
+        if agent:
+            params["agent"] = agent
+        if year:
+            params["year"] = year
+        mc = await self._get(f"/library/metadata/{quote(rating_key)}/matches", **params)
+        current = meta.get("guid")
+        found = [normalize_match(m, current) for m in mc.get("SearchResult", []) if m.get("guid")]
+        return {"current": current, "items": rank_matches(found, params["title"], year)}
+
+    async def fix_match(self, rating_key: str, guid: str, name: str, year: int | None,
+                        wait: float = 10.0, every: float = 0.5) -> bool:
+        """Rematch, then wait (a little) for Plex to switch over. True once it reports the new guid."""
+        params: dict[str, Any] = {"guid": guid, "name": name}
+        if year:
+            params["year"] = year
+        await self._put(f"/library/metadata/{quote(rating_key)}/match", **params)
+        for _ in range(max(1, int(wait / every))):
+            meta = await self.metadata(rating_key)
+            if meta and meta.get("guid") == guid:
+                return True
+            await asyncio.sleep(every)
+        return False
 
     async def children(self, rating_key: str) -> list[dict[str, Any]]:
         mc = await self._get(f"/library/metadata/{quote(rating_key)}/children")
@@ -370,7 +415,9 @@ VIDEO_TYPES = ("movie", "show", "season", "episode")
 
 IMAGE_PREFIXES = ("/library/metadata/", "/library/collections/", "/:/resources/")
 # Cast photos are absolute URLs on Plex's (and TMDB's) image hosts; the server's transcoder fetches them.
-IMAGE_HOSTS = ("https://metadata-static.plex.tv/", "https://image.tmdb.org/")
+IMAGE_HOSTS = ("https://metadata-static.plex.tv/", "https://image.tmdb.org/",
+               # Plex's own resizer, which poster/background/match choices point at
+               "https://images.plex.tv/photo?")
 
 
 def is_allowed_image_path(path: str) -> bool:
@@ -383,6 +430,54 @@ def _img(path: str | None, w: int, h: int) -> str | None:
     if not path:
         return None
     return f"/api/plex/image?w={w}&h={h}&path={quote(path, safe='')}"
+
+
+ART_KINDS = {"poster": "posters", "art": "arts"}
+ART_SIZES = {"poster": (300, 450), "art": (480, 270)}
+
+
+def _choice_image(url: str | None, w: int, h: int) -> str | None:
+    """A poster/background/match choice's picture through our image proxy, or None."""
+    if not url:
+        return None
+    if url.startswith("https://images.plex.tv/photo?"):
+        # already sized by Plex's resizer: ask it for our size instead
+        u = urlsplit(url)
+        q = dict(parse_qsl(u.query))
+        q.update(width=str(w), height=str(h))
+        url = urlunsplit(u._replace(query=urlencode(q)))
+    return _img(url, w, h) if is_allowed_image_path(url) else None
+
+
+def normalize_artwork(m: dict[str, Any], kind: str) -> dict[str, Any] | None:
+    w, h = ART_SIZES[kind]
+    image = _choice_image(m.get("thumb"), w, h) or _choice_image(m.get("key"), w, h)
+    if not m.get("ratingKey") or not image:
+        return None
+    return {"id": m["ratingKey"], "image": image, "selected": bool(m.get("selected")), "provider": m.get("provider")}
+
+
+def normalize_match(m: dict[str, Any], current: str | None) -> dict[str, Any]:
+    return {
+        "guid": m["guid"],
+        "title": m.get("name", ""),
+        "year": m.get("year"),
+        "summary": m.get("summary", ""),
+        "image": _choice_image(m.get("thumb"), 200, 300),
+        "current": m["guid"] == current,
+    }
+
+
+def rank_matches(found: list[dict[str, Any]], title: str, year: int | None) -> list[dict[str, Any]]:
+    """Plex lists its guesses in no useful order: the current match first, then exact titles from
+    the right year, then anything with a poster (real films have posters; joke entries rarely do)."""
+    t = title.strip().casefold()
+
+    def key(ix: tuple[int, dict[str, Any]]) -> tuple[Any, ...]:
+        i, m = ix
+        return (not m["current"], m["title"].casefold() != t, bool(year) and m["year"] != year, m["image"] is None, i)
+
+    return [m for _, m in sorted(enumerate(found), key=key)]
 
 
 def normalize_item(m: dict[str, Any]) -> dict[str, Any]:
@@ -550,6 +645,7 @@ def normalize_detail(m: dict[str, Any]) -> dict[str, Any]:
         subtitle_tracks=[s for s in streams if s["kind"] == "subtitle"],
         on_deck=normalize_item(on_deck[0]) if on_deck else None,
         extras=[normalize_extra(x) for x in ((m.get("Extras") or {}).get("Metadata") or []) if x.get("ratingKey")],
+        guid=m.get("guid"),
         poster_large=_img(m.get("thumb") if m.get("type") != "episode" else
                           (m.get("grandparentThumb") or m.get("thumb")), 600, 900),
     )

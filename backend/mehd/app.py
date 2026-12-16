@@ -35,6 +35,20 @@ log = logging.getLogger(__name__)
 # Library views: Plex sort keys look like titleSort, addedAt, episode.addedAt.
 SORT_PATTERN = r"^[A-Za-z.]{1,40}$"
 # What a library can be grouped by (each one a Plex filter with a list of values).
+ArtKind = Literal["poster", "art"]
+
+
+class ArtworkChoice(BaseModel):
+    kind: ArtKind
+    id: str = Field(min_length=1, max_length=2000)
+
+
+class MatchChoice(BaseModel):
+    guid: str = Field(pattern=r"^[a-z][a-z0-9.+-]*://\S+$", max_length=300)
+    title: str = Field(max_length=300)
+    year: int | None = Field(default=None, ge=1870, le=2200)
+
+
 Group = Literal["genre", "decade", "year", "contentRating", "resolution", "network", "studio", "collection", "country"]
 
 
@@ -355,6 +369,31 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
     async def plex_mark_unwatched(rating_key: str) -> dict[str, Any]:
         await server().set_watched(rating_key, False)
         return {"ok": True}
+
+    @app.get("/api/plex/items/{rating_key}/artwork")
+    async def plex_artwork(rating_key: str, kind: ArtKind = "poster") -> dict[str, Any]:
+        return {"items": await server().artwork(rating_key, kind)}
+
+    @app.put("/api/plex/items/{rating_key}/artwork")
+    async def plex_set_artwork(rating_key: str, choice: ArtworkChoice) -> dict[str, Any]:
+        # only one of the title's own choices: never make Plex fetch a URL the UI made up
+        if not any(a["id"] == choice.id for a in await server().artwork(rating_key, choice.kind)):
+            raise HTTPException(404, "not one of this title's choices")
+        await server().set_artwork(rating_key, choice.kind, choice.id)
+        return {"ok": True}
+
+    @app.get("/api/plex/items/{rating_key}/matches")
+    async def plex_matches(rating_key: str, title: str = Query("", max_length=200),
+                           year: int | None = Query(None, ge=1870, le=2200)) -> dict[str, Any]:
+        found = await server().matches(rating_key, title, year)
+        if found is None:
+            raise HTTPException(404, "only movies and shows can be matched")
+        return found
+
+    @app.put("/api/plex/items/{rating_key}/match")
+    async def plex_fix_match(rating_key: str, choice: MatchChoice) -> dict[str, Any]:
+        refreshed = await server().fix_match(rating_key, choice.guid, choice.title, choice.year)
+        return {"ok": True, "refreshed": refreshed}
 
     @app.get("/api/plex/items/{rating_key}/children")
     async def plex_children(rating_key: str) -> dict[str, Any]:

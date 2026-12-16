@@ -141,3 +141,36 @@ def test_token_without_server_rediscovers(tmp_path, plex_transport):
     StateStore(tmp_path / "state").update(plex_token=USER_TOKEN)
     with make_client(tmp_path, transport) as c:
         assert c.get("/api/health").json()["plex"] == {"linked": True, "server": "Test Server"}
+
+
+def test_artwork_and_fix_match(tmp_path, plex_transport):
+    transport, calls = plex_transport
+    with linked_client(tmp_path, transport) as c:
+        posters = c.get("/api/plex/items/127876/artwork", params={"kind": "poster"}).json()["items"]
+        # the evil host is dropped; Plex's resized TMDB poster comes through our proxy at our size
+        assert [p["provider"] for p in posters] == ["gracenote", "tmdb"] and posters[0]["selected"]
+        assert "width%3D300" in posters[1]["image"] and c.get(posters[1]["image"]).status_code == 200
+        assert c.get("/api/plex/items/127876/artwork", params={"kind": "art"}).json() == {"items": []}
+        assert c.get("/api/plex/items/127876/artwork", params={"kind": "banner"}).status_code == 422
+
+        ok = c.put("/api/plex/items/127876/artwork", json={"kind": "poster", "id": posters[1]["id"]})
+        assert ok.json() == {"ok": True}
+        put = calls[-1]
+        assert put.method == "PUT" and put.url.path == "/library/metadata/127876/poster"
+        assert put.url.params["url"] == "https://image.tmdb.org/t/p/original/gt2.jpg"
+        # never a URL that isn't one of the title's choices
+        assert c.put("/api/plex/items/127876/artwork", json={"kind": "poster", "id": "https://evil.example/p.jpg"}).status_code == 404
+
+        m = c.get("/api/plex/items/127876/matches", params={"title": "Gran Turismo", "year": 2023}).json()
+        assert m["current"] == "plex://movie/gt-right"
+        # current first, then the exact title with a poster, the posterless one, the joke last
+        assert [x["guid"].rsplit("/", 1)[1] for x in m["items"]] == ["gt-right", "gt-other", "gt-short", "gt-riff"]
+        assert m["items"][0]["current"] and m["items"][1]["image"].startswith("/api/plex/image")
+        q = [r for r in calls if r.url.path.endswith("/matches")][-1].url.params
+        assert (q["agent"], q["title"], q["year"], q["manual"]) == ("tv.plex.agents.movie", "Gran Turismo", "2023", "1")
+        assert c.get("/api/plex/items/900/matches").status_code == 404  # a season can't be matched
+
+        r = c.put("/api/plex/items/127876/match", json={"guid": "plex://movie/gt-other", "title": "Gran Turismo", "year": 2023})
+        assert r.json() == {"ok": True, "refreshed": True}
+        assert c.get("/api/plex/items/127876").json()["guid"] == "plex://movie/gt-other"
+        assert c.put("/api/plex/items/127876/match", json={"guid": "not a guid", "title": "x"}).status_code == 422
