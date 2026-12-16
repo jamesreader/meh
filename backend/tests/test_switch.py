@@ -100,6 +100,9 @@ def test_settings_taglines_and_switch_key(tmp_path):
         s = c.get("/api/settings").json()
         assert s["taglines"] is True and s["switch"] == {"key": None, "label": None, "learning": False}
         assert c.patch("/api/settings", json={"taglines": False}).json()["taglines"] is False
+        assert s["menu"] == "side"  # Plex's left-hand menu unless James picks the top bar
+        assert c.patch("/api/settings", json={"menu": "top"}).json()["menu"] == "top"
+        assert c.patch("/api/settings", json={"menu": "sideways"}).status_code == 422
         assert c.patch("/api/settings", json={"switch_key": 103}).status_code == 400  # Up arrow is taken
         s = c.patch("/api/settings", json={"switch_key": 172}).json()
         assert s["switch"]["label"] == "Home page"
@@ -109,6 +112,7 @@ def test_settings_taglines_and_switch_key(tmp_path):
         assert c.delete("/api/switch/learn").json()["switch"]["learning"] is False
     with make(tmp_path, FakeWindows(PLEX)) as c:  # settings survive a restart
         assert c.get("/api/settings").json()["taglines"] is False
+        assert c.get("/api/settings").json()["menu"] == "top"
     assert oct((tmp_path / "state" / "settings.json").stat().st_mode & 0o777) == "0o600"
 
 

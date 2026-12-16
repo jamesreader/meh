@@ -17,6 +17,11 @@ const PATHS = {
   subtitles: <><rect x="3.5" y="5.5" width="17" height="13" rx="2" /><path d="M7 11.5h4M13 11.5h4M7 14.5h7M16 14.5h1" /></>,
   remote: <><rect x="8" y="2.5" width="8" height="19" rx="3" /><circle cx="12" cy="8" r="1.6" /><path d="M10.5 13h3M10.5 16h3" /></>,
   close: <path d="M6.5 6.5l11 11M17.5 6.5l-11 11" />,
+  home: <><path d="M4 11l8-6.5 8 6.5" /><path d="M6.5 9.5V19h11V9.5" /><path d="M10.5 19v-5h3v5" /></>,
+  film: <><rect x="4" y="4" width="16" height="16" rx="1.5" /><path d="M8 4v16M16 4v16M4 8h4M4 12h4M4 16h4M16 8h4M16 12h4M16 16h4" /></>,
+  gear: <><circle cx="12" cy="12" r="3" /><path d="M12 3.5v2.2M12 18.3v2.2M3.5 12h2.2M18.3 12h2.2M6 6l1.6 1.6M16.4 16.4L18 18M6 18l1.6-1.6M16.4 7.6L18 6" /></>,
+  menu: <><rect x="3.5" y="4.5" width="5" height="15" rx="1" /><path d="M11.5 8h9M11.5 12h9M11.5 16h6" /></>,
+  tabs: <><rect x="3.5" y="4.5" width="17" height="4" rx="1" /><path d="M5 13h14M5 17h10" /></>,
   on: <><rect x="2.5" y="7" width="19" height="10" rx="5" /><circle cx="16.5" cy="12" r="3" fill="currentColor" /></>,
   off: <><rect x="2.5" y="7" width="19" height="10" rx="5" /><circle cx="7.5" cy="12" r="3" /></>,
 } as const;

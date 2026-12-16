@@ -5,7 +5,7 @@ import type { Hub, MediaItem, Section } from "../api/types";
 import { Hero } from "../components/Hero";
 import { Row, cardKey } from "../components/Row";
 import { Backdrop } from "../components/Backdrop";
-import { TopNav } from "../components/TopNav";
+import { MainNav } from "../components/MainNav";
 import { useCopy } from "../copy";
 import { useInitialFocus, useKeepFocus } from "../nav/focus";
 import { routeFor, useNav } from "../nav/router";
@@ -37,7 +37,7 @@ export function Home({ sections }: { sections: Section[] }) {
     <FocusContext.Provider value={focusKey}>
       <div className="home">
         <Backdrop url={hero?.backdrop} />
-        <TopNav sections={sections} current="home" />
+        <MainNav sections={sections} current="home" />
         <Hero item={hero} />
         <div ref={ref} className="rows">
           {failed && <p className="row-empty">{copy("error")}</p>}

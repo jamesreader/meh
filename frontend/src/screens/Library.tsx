@@ -4,7 +4,7 @@ import { api } from "../api/client";
 import type { MediaItem, Section } from "../api/types";
 import { Grid, gridCardKey } from "../components/Grid";
 import { Backdrop } from "../components/Backdrop";
-import { TopNav } from "../components/TopNav";
+import { MainNav } from "../components/MainNav";
 import { useCopy } from "../copy";
 import { useInitialFocus } from "../nav/focus";
 import { routeFor, useNav } from "../nav/router";
@@ -64,7 +64,7 @@ export function Library({ sectionId, title, sections }: { sectionId: string; tit
     <FocusContext.Provider value={focusKey}>
       <div className="library">
         <Backdrop url={focused?.backdrop} dim />
-        <TopNav sections={sections} current={`lib-${sectionId}`} />
+        <MainNav sections={sections} current={`lib-${sectionId}`} />
         <div ref={ref} className="library-scroll">
           <header className="library-head">
             <h1>{title}</h1>

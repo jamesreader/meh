@@ -79,7 +79,7 @@ export const liveApi = {
   tracks: () => call<PlayerTracks>("/api/player/tracks"),
   setTrack: (kind: "audio" | "subtitle", id: number | null) => call<PlayerTracks>("/api/player/tracks", json("POST", { kind, id })),
   settings: () => call<Settings>("/api/settings"),
-  patchSettings: (patch: { taglines?: boolean; switch_key?: number | null }) =>
+  patchSettings: (patch: { taglines?: boolean; switch_key?: number | null; menu?: "side" | "top" }) =>
     call<Settings>("/api/settings", json("PATCH", patch)),
   switchStatus: () => call<SwitchStatus>("/api/switch"),
   flip: () => call<{ front: string | null }>("/api/switch", { method: "POST" }),

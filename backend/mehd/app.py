@@ -4,7 +4,7 @@ import asyncio
 import contextlib
 import logging
 from contextlib import asynccontextmanager
-from typing import Any
+from typing import Any, Literal
 
 import httpx
 from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
@@ -46,6 +46,7 @@ class TrackRequest(BaseModel):
 class SettingsPatch(BaseModel):
     taglines: bool | None = None
     switch_key: int | None = None
+    menu: Literal["side", "top"] | None = None
 
 
 class Hub:
@@ -424,6 +425,7 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
         return {
             "taglines": prefs["taglines"],
             "subtitle_languages": prefs["subtitle_languages"],
+            "menu": prefs["menu"],
             "switch": {"key": key, "label": key_label(key), "learning": d.switch_button.learning},
         }
 
@@ -437,6 +439,8 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
         values = patch.model_dump(exclude_unset=True)
         if "taglines" in values and values["taglines"] is not None:
             d.prefs.update(taglines=values["taglines"])
+        if values.get("menu") is not None:
+            d.prefs.update(menu=values["menu"])
         if "switch_key" in values:
             code = values["switch_key"]
             if code is not None and is_reserved(code):

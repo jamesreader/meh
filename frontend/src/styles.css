@@ -50,6 +50,39 @@ h1, h2, h3 { margin: 0; }
 .tab.active { color: var(--fg); }
 .tab.focused { background: var(--fg); color: var(--bg); }
 .clock { font-size: 1.4rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.clock-corner { position: fixed; top: 1.8rem; right: var(--gutter); z-index: 4; }
+
+/* side menu (Plex-style, the default): a rail of icons that opens over the screen while focused */
+.app.menu-side { --rail: 6.4rem; }
+.menu-side .home, .menu-side .library, .menu-side .settings { padding-left: var(--rail); }
+.menu-side .library-scroll, .menu-side .settings-body { padding-top: 1.2rem; }
+/* The nav box itself always stays rail-wide (spatial navigation measures it: Right from the open
+   menu must find the screen beside it); the open panel is drawn by ::before, over the screen. */
+.sidenav {
+  position: fixed; left: 0; top: 0; bottom: 0; z-index: 5; width: var(--rail); box-sizing: border-box;
+  display: flex; flex-direction: column; gap: 2.4rem; padding: 1.9rem 0.9rem 2rem;
+}
+.sidenav::before {
+  content: ""; position: absolute; inset: 0 auto 0 0; width: var(--rail); z-index: -1;
+  background: linear-gradient(to right, rgb(10 12 17 / 0.7), rgb(10 12 17 / 0.25));
+  transition: width 200ms var(--ease), background 200ms var(--ease), box-shadow 200ms var(--ease);
+}
+.sidenav.open::before { width: 24rem; background: rgb(14 16 22 / 0.96); box-shadow: 1rem 0 4rem rgb(0 0 0 / 0.6); }
+.side-item { width: 4.6rem; overflow: hidden; transition: width 200ms var(--ease), background 150ms var(--ease), color 150ms var(--ease); }
+.sidenav.open .side-item { width: 22.2rem; }
+.side-logo { font-size: 1.45rem; padding-left: 0.6rem; white-space: nowrap; }
+.side-items { display: flex; flex-direction: column; gap: 0.5rem; }
+.side-bottom { margin-top: auto; }
+.side-item {
+  display: flex; align-items: center; gap: 1.2rem; height: 3.6rem; padding: 0 1.05rem; border: 0; border-radius: 1.8rem;
+  background: none; color: var(--muted); font-size: 1.4rem; font-weight: 600; white-space: nowrap; text-align: left;
+  transition: background 150ms var(--ease), color 150ms var(--ease);
+}
+.side-item.active { color: var(--accent); }
+.side-item.focused { background: var(--fg); color: var(--bg); }
+.side-icon { width: 1.6rem; height: 1.6rem; flex: none; }
+.side-label { opacity: 0; transition: opacity 150ms var(--ease); }
+.sidenav.open .side-label { opacity: 1; }
 
 /* home */
 .home { height: 100vh; display: flex; flex-direction: column; position: relative; }
@@ -68,7 +101,7 @@ h1, h2, h3 { margin: 0; }
     linear-gradient(to bottom, rgb(10 12 17 / 0.35) 0%, rgb(10 12 17 / 0) 20%, rgb(10 12 17 / 0.55) 50%, rgb(10 12 17 / 0.88) 100%);
 }
 .backdrop-dim::after { background: rgb(10 12 17 / 0.82); }
-.home > :not(.backdrop), .library > :not(.backdrop) { position: relative; z-index: 1; }
+.home > :not(.backdrop, .sidenav, .clock-corner), .library > :not(.backdrop, .sidenav, .clock-corner) { position: relative; z-index: 1; }
 .home > .topnav { position: absolute; z-index: 2; }
 
 /* hero */

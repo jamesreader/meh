@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ApiError, api, invalidate, startEventSocket, useDaemonEvents } from "./api/client";
 import type { DaemonEvent, MediaItem, Section, Settings as SettingsT } from "./api/types";
+import { MenuContext } from "./components/MainNav";
 import { COPY, PLAIN_TAGLINE, TaglinesContext, pickTagline } from "./copy";
 import { useBack, useMediaKeys } from "./nav/keys";
 import { NavProvider, useNav } from "./nav/router";
@@ -15,7 +16,7 @@ import { Title } from "./screens/Title";
 
 type Boot = "splash" | "link" | "ready" | "down";
 
-const DEFAULT_SETTINGS: SettingsT = { taglines: true, subtitle_languages: ["en"], switch: { key: null, label: null, learning: false } };
+const DEFAULT_SETTINGS: SettingsT = { taglines: true, menu: "side", subtitle_languages: ["en"], switch: { key: null, label: null, learning: false } };
 const SPLASH_MIN_MS = 900;
 
 export function App() {
@@ -82,7 +83,7 @@ function Shell() {
     if (e.type === "playback" && (e.state === "stopping" || e.state === "ended")) nav.popIf("player");
     if (e.type === "playback" && e.state === "ended") invalidate(); // Resume points, Continue Watching, progress bars
     if (e.type === "ui" && e.show === "player" && nav.topName() !== "player") nav.push({ name: "player" });
-    if (e.type === "settings") setSettings({ taglines: e.taglines, subtitle_languages: e.subtitle_languages, switch: e.switch });
+    if (e.type === "settings") setSettings({ taglines: e.taglines, menu: e.menu, subtitle_languages: e.subtitle_languages, switch: e.switch });
     if (e.type === "link" && e.state === "linked") load();
   }, [nav, load]);
   useDaemonEvents(onEvent);
@@ -130,8 +131,12 @@ function Shell() {
 
   return (
     <TaglinesContext.Provider value={taglines}>
-      {screen}
-      {toast && <div className="toast">{toast}</div>}
+      <MenuContext.Provider value={settings.menu}>
+        <div className={`app menu-${settings.menu}`}>
+          {screen}
+          {toast && <div className="toast">{toast}</div>}
+        </div>
+      </MenuContext.Provider>
     </TaglinesContext.Provider>
   );
 }

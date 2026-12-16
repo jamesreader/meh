@@ -125,6 +125,7 @@ export interface Playing {
 
 export interface Settings {
   taglines: boolean;
+  menu: "side" | "top";
   subtitle_languages: string[];
   switch: { key: number | null; label: string | null; learning: boolean };
 }

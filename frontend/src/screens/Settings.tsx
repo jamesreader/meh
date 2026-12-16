@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { api, useDaemonEvents } from "../api/client";
 import type { Section, Settings as SettingsT } from "../api/types";
 import { Button } from "../components/Button";
-import { TopNav } from "../components/TopNav";
+import { MainNav } from "../components/MainNav";
 import { PLAIN_TAGLINE, pickTagline, useCopy, useTaglines } from "../copy";
 import { useInitialFocus } from "../nav/focus";
 
@@ -53,12 +53,13 @@ export function Settings({ sections, settings, onChange, server, toast }: Props)
     setLearnError(null);
     onChange(learning ? await api.cancelLearn() : await api.learnSwitch());
   };
+  const toggleMenu = async () => onChange(await api.patchSettings({ menu: settings.menu === "top" ? "side" : "top" }));
   const clear = async () => onChange(await api.patchSettings({ switch_key: null }));
 
   return (
     <FocusContext.Provider value={focusKey}>
       <div className="settings">
-        <TopNav sections={sections} current="settings" />
+        <MainNav sections={sections} current="settings" />
         <div ref={ref} className="settings-body">
           <h1>Settings</h1>
 
@@ -69,6 +70,16 @@ export function Settings({ sections, settings, onChange, server, toast }: Props)
             </div>
             <Button focusKey="set:taglines" icon={settings.taglines ? "on" : "off"} onPress={toggleTaglines} className={`toggle${settings.taglines ? " on" : ""}`}>
               {settings.taglines ? "On" : "Off"}
+            </Button>
+          </section>
+
+          <section className="setting">
+            <div className="setting-text">
+              <h2>Menu</h2>
+              <p>Down the left side, like Plex, or as a bar of tabs across the top.</p>
+            </div>
+            <Button focusKey="set:menu" icon={settings.menu === "top" ? "tabs" : "menu"} onPress={toggleMenu}>
+              {settings.menu === "top" ? "Across the top" : "Left side"}
             </Button>
           </section>
 
@@ -91,7 +102,7 @@ export function Settings({ sections, settings, onChange, server, toast }: Props)
           <section className="setting">
             <div className="setting-text">
               <h2>Subtitles</h2>
-              <p>On by default for everything, in {settings.subtitle_languages.join(", ").toUpperCase() || "EN"} when the file has it. Change them while playing from the player screen (Back during a video).</p>
+              <p>On by default for everything, in {settings.subtitle_languages.join(", ").toUpperCase() || "EN"} when the file has it. Change them while playing: Down (or Menu) during a video brings up audio and subtitles.</p>
             </div>
           </section>
 
