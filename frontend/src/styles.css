@@ -336,7 +336,13 @@ h1, h2, h3 { margin: 0; }
 .player-panel { position: absolute; left: var(--gutter); right: var(--gutter); bottom: 5rem; z-index: 1; }
 /* In the native shell: no art, the movie itself is behind; a shade at the bottom for the text,
    and the whole thing fades away over the picture. */
-html.meh-video, html.meh-video body, html.meh-video #root, html.meh-video .app { background: transparent !important; }
+/* In the native shell the video is under the page, so the page's own background stays unpainted
+   from the first frame on: once Chromium has seen an opaque page background it treats the page as
+   opaque for good and stops clearing it, and the "transparent" player then shows stale frames
+   instead of the movie. The dark backdrop sits on #root instead, and the player takes it away. */
+html.meh-shell, html.meh-shell body { background: transparent; }
+html.meh-shell #root { background: var(--bg); }
+html.meh-video #root, html.meh-video .app { background: transparent !important; }
 .player-shell { background: linear-gradient(to top, rgb(0 0 0 / 0.85) 0%, rgb(0 0 0 / 0.55) 35%, transparent 65%); transition: opacity 300ms var(--ease); }
 .player-shell.player-away { opacity: 0; }
 .player-panel h1 { font-size: 3.6rem; font-weight: 780; letter-spacing: -0.02em; }
