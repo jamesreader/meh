@@ -15,6 +15,7 @@ import httpx
 from .. import __version__
 
 PLEX_TV = "https://plex.tv"
+DISCOVER = "https://discover.provider.plex.tv"
 LIBRARY_ID = "com.plexapp.plugins.library"
 
 
@@ -39,6 +40,10 @@ class ClientIdentity:
         if token:
             h["X-Plex-Token"] = token
         return h
+
+
+class PinExpired(Exception):
+    pass
 
 
 @dataclass(frozen=True)
@@ -86,6 +91,8 @@ class PlexAccount:
     async def check_pin(self, pin_id: int) -> str | None:
         """Returns the auth token once the user has entered the code at plex.tv/link."""
         r = await self.http.get(f"{PLEX_TV}/api/v2/pins/{pin_id}", headers=self.identity.headers())
+        if r.status_code == 404:  # plex.tv forgets a pin once it expires (15 min for 4-character codes)
+            raise PinExpired(pin_id)
         r.raise_for_status()
         return r.json().get("authToken") or None
 
@@ -114,6 +121,22 @@ class PlexAccount:
                 )
             )
         return out
+
+    async def person_bio(self, token: str, tag_key: str) -> dict[str, Any] | None:
+        """Biography from Plex's Discover service (what Plex's own apps show on a person page)."""
+        r = await self.http.get(f"{DISCOVER}/library/people/{quote(tag_key)}", headers=self.identity.headers(token))
+        if r.status_code != 200:
+            return None
+        m = next(iter(r.json().get("MediaContainer", {}).get("Metadata") or []), None)
+        if not m:
+            return None
+        return {
+            "bio": (m.get("summary") or "").replace("\xa0", " ").strip() or None,
+            "born": m.get("bornAt"),
+            "birthplace": m.get("birthPlace"),
+            "died": m.get("diedAt"),
+            "known_for": m.get("knownFor"),
+        }
 
     async def pick_connection(self, server: ServerResource, timeout: float = 3.0) -> str | None:
         """First connection whose /identity answers, in preference order."""
@@ -199,12 +222,24 @@ class PlexServer:
         mc = await self._get(f"/library/metadata/{quote(rating_key)}/related", count=20)
         return [normalize_hub(h) for h in mc.get("Hub", []) if h.get("Metadata")]
 
+    async def person(self, person_id: str) -> dict[str, Any] | None:
+        """A cast member as the library knows them: name, photo, and Plex's global id (tagKey)."""
+        mc = await self._get(f"/library/people/{quote(person_id)}")
+        d = next(iter(mc.get("Directory") or []), None)
+        if not d:
+            return None
+        thumb = d.get("thumb")
+        return {
+            "id": person_id,
+            "name": d.get("tag", ""),
+            "tag_key": d.get("tagKey"),
+            "photo": _img(thumb, 600, 600) if thumb and is_allowed_image_path(thumb) else None,
+        }
+
     async def person_items(self, person_id: str) -> list[dict[str, Any]]:
-        """Everything in the video libraries with this actor, newest first."""
-        items: list[dict[str, Any]] = []
-        for sec in await self.sections():
-            mc = await self._get(f"/library/sections/{quote(sec['id'])}/all", actor=person_id)
-            items += [normalize_item(m) for m in mc.get("Metadata", [])]
+        """Everything in the library with this person, movies and shows, newest first."""
+        mc = await self._get(f"/library/people/{quote(person_id)}/media")
+        items = [normalize_item(m) for m in mc.get("Metadata", []) if m.get("type") in VIDEO_TYPES]
         return sorted(items, key=lambda i: i.get("year") or 0, reverse=True)
 
     async def search(self, query: str, limit: int = 12) -> list[dict[str, Any]]:
@@ -225,7 +260,8 @@ class PlexServer:
         """Direct-play URL for mpv. Contains the token: hand it only to the local player."""
         if part_key.startswith(("http://", "https://")):  # e.g. a Plex-hosted trailer: already a full URL
             return part_key
-        return f"{self.base_url}{part_key}?X-Plex-Token={quote(self.token)}"
+        sep = "&" if "?" in part_key else "?"
+        return f"{self.base_url}{part_key}{sep}X-Plex-Token={quote(self.token)}"
 
     def stream_url(self, stream_key: str) -> str:
         """URL of a sidecar subtitle (e.g. a Bazarr .srt) for mpv's sub-add. Token inside: player only."""
@@ -267,7 +303,10 @@ class PlexServer:
 async def poll_pin(account: PlexAccount, pin: Pin, interval: float = 2.0, attempts: int = 450) -> str | None:
     """Poll until linked (default ~15 min, the pin's lifetime). Returns the token or None."""
     for _ in range(attempts):
-        token = await account.check_pin(pin.id)
+        try:
+            token = await account.check_pin(pin.id)
+        except PinExpired:
+            return None
         if token:
             return token
         await asyncio.sleep(interval)
@@ -275,6 +314,8 @@ async def poll_pin(account: PlexAccount, pin: Pin, interval: float = 2.0, attemp
 
 
 # ---- normalization: Plex metadata -> what the UI renders ------------------------------------
+
+VIDEO_TYPES = ("movie", "show", "season", "episode")
 
 IMAGE_PREFIXES = ("/library/metadata/", "/library/collections/", "/:/resources/")
 # Cast photos are absolute URLs on Plex's (and TMDB's) image hosts; the server's transcoder fetches them.
@@ -319,7 +360,8 @@ def normalize_item(m: dict[str, Any]) -> dict[str, Any]:
         "summary": m.get("summary", ""),
         "year": m.get("year"),
         "poster": _img(poster, 300, 450),
-        "still": _img(m.get("thumb"), 480, 270) if episode else None,
+        # 16:9 artwork for landscape cards: the episode's frame, else the title's background art
+        "still": _img(m.get("thumb"), 480, 270) if episode else _img(m.get("art"), 480, 270),
         "backdrop": _img(backdrop, 1920, 1080),
         "duration_ms": duration,
         "view_offset_ms": offset,
@@ -377,12 +419,19 @@ def normalize_extra(m: dict[str, Any]) -> dict[str, Any]:
 RESOLUTIONS = {"4k": "4K", "2160": "4K", "1080": "1080p", "720": "720p", "576": "576p", "480": "480p", "sd": "SD"}
 
 
+def _stream_label(st: dict[str, Any]) -> str:
+    ext = (st.get("extendedDisplayTitle") or "").strip()
+    if ext.startswith("(") and ext.endswith(")"):  # " (English AAC 5.1)": untitled track
+        ext = (st.get("displayTitle") or "").strip() or ext[1:-1]
+    return ext or (st.get("displayTitle") or "").strip() or st.get("language") or "Unknown"
+
+
 def normalize_stream(st: dict[str, Any]) -> dict[str, Any]:
     """A Plex audio or subtitle stream, as the track pickers show it."""
     return {
         "id": int(st["id"]),
         "kind": "audio" if st.get("streamType") == 2 else "subtitle",
-        "label": st.get("extendedDisplayTitle") or st.get("displayTitle") or st.get("language") or "Unknown",
+        "label": _stream_label(st),
         "language": st.get("languageTag") or st.get("languageCode") or st.get("language"),
         "language_code": st.get("languageCode"),
         "codec": st.get("codec"),
@@ -430,7 +479,10 @@ def media_facts(meta: dict[str, Any]) -> dict[str, Any] | None:
 def normalize_detail(m: dict[str, Any]) -> dict[str, Any]:
     item = normalize_item(m)
     part, streams = part_streams(m)
+    # a show sends OnDeck.Metadata as a list, a season as one object
     on_deck = (m.get("OnDeck") or {}).get("Metadata") or []
+    if isinstance(on_deck, dict):
+        on_deck = [on_deck]
     item.update(
         tagline=m.get("tagline"),
         studio=m.get("studio"),
@@ -494,7 +546,11 @@ def organize_home(hubs: list[dict[str, Any]]) -> list[dict[str, Any]]:
         out.append({"id": "meh.continue", "title": "Continue Watching", "items": started})
     if next_up:
         out.append({"id": "meh.ondeck", "title": "On Deck", "items": next_up})
-    out += [h for h in hubs if _is_recent(h["id"]) and h["items"]]
+    for h in hubs:
+        if _is_recent(h["id"]):
+            items = [it for it in h["items"] if it["type"] in VIDEO_TYPES]
+            if items:
+                out.append({**h, "items": items})
     return out
 
 

@@ -37,6 +37,8 @@ HUBS = {
             {"hubIdentifier": "home.playlists", "title": "Playlists", "Metadata": [{"ratingKey": "5", "type": "playlist", "title": "P"}]},
             {"hubIdentifier": "home.movies.recent", "title": "Recently Added Movies",
              "Metadata": [{"ratingKey": "7", "type": "movie", "title": "Arrival", "year": 2016}]},
+            {"hubIdentifier": "home.music.recent", "title": "Recently Added Music",
+             "Metadata": [{"ratingKey": "17", "type": "album", "title": "Venom"}]},
         ]
     }
 }
@@ -60,7 +62,7 @@ GT_DETAIL = {
             "Stream": [
                 {"id": 1, "streamType": 1, "index": 0, "codec": "hevc", "colorTrc": "smpte2084"},
                 {"id": 2, "streamType": 2, "index": 1, "codec": "eac3", "languageCode": "eng", "selected": True,
-                 "extendedDisplayTitle": "English (EAC3 5.1)"},
+                 "displayTitle": "English (EAC3 5.1)", "extendedDisplayTitle": " (English EAC3 5.1)"},
                 {"id": 3, "streamType": 2, "index": 2, "codec": "ac3", "languageCode": "spa",
                  "extendedDisplayTitle": "Español (AC3 5.1)"},
                 {"id": 4, "streamType": 3, "index": 3, "codec": "subrip", "languageCode": "eng", "forced": True,
@@ -77,7 +79,8 @@ GT_DETAIL = {
          "thumb": "/library/metadata/70001/thumb/1", "duration": 300000,
          "Media": [{"Part": [{"id": 7001, "key": "/library/parts/7001/1/bts.mkv"}]}]},
         {"ratingKey": "70002", "type": "clip", "extraType": 3, "title": "Cast Interviews",
-         "thumb": "/library/metadata/70002/thumb/1", "duration": 600000},
+         "thumb": "/library/metadata/70002/thumb/1", "duration": 600000,
+         "Media": [{"Part": [{"id": 7002, "key": "/services/iva/assets/58693/video.mp4?fmt=4&bitrate=5000"}]}]},
     ]},
 }
 
@@ -114,6 +117,11 @@ def fake_plex(calls: list[httpx.Request] | None = None) -> Callable[[httpx.Reque
             return httpx.Response(201, json={"id": 42, "code": "ABCD", "expiresAt": "soon"})
         if url.startswith("https://plex.tv/api/v2/pins/42"):
             return httpx.Response(200, json={"id": 42, "authToken": USER_TOKEN})
+        if url.startswith("https://discover.provider.plex.tv/library/people/5d7768harbour"):
+            assert req.headers["X-Plex-Token"] == USER_TOKEN  # the account token, not the server's
+            return httpx.Response(200, json={"MediaContainer": {"Metadata": [{
+                "title": "David Harbour", "summary": "David\u00a0Harbour is an American actor.",
+                "bornAt": "1975-04-10", "birthPlace": "White Plains, New York, USA"}]}})
         if url.startswith("https://plex.tv/api/v2/resources"):
             assert req.headers["X-Plex-Token"] == USER_TOKEN
             return httpx.Response(200, json=[
@@ -139,11 +147,15 @@ def fake_plex(calls: list[httpx.Request] | None = None) -> Callable[[httpx.Reque
                 return httpx.Response(200, content=b"\xff\xd8jpeg", headers={"content-type": "image/jpeg"})
             if path == "/library/sections":
                 return httpx.Response(200, json={"MediaContainer": {"Directory": SECTIONS}})
-            if path.startswith("/library/sections/") and path.endswith("/all") and "actor" in req.url.params:
-                sec = path.split("/")[3]
-                found = {"1": [GT, {"ratingKey": "8", "type": "movie", "title": "Hellboy", "year": 2019}],
-                         "2": [{**SHOW, "year": 2016, "title": "Stranger Things"}]}.get(sec, [])
-                return httpx.Response(200, json={"MediaContainer": {"Metadata": found}})
+            if path == "/library/people/31":
+                return httpx.Response(200, json={"MediaContainer": {"Directory": [
+                    {"id": 31, "tag": "David Harbour", "tagKey": "5d7768harbour",
+                     "thumb": "https://metadata-static.plex.tv/people/5d7768.jpg"}]}})
+            if path == "/library/people/31/media":
+                return httpx.Response(200, json={"MediaContainer": {"Metadata": [
+                    {"ratingKey": "8", "type": "movie", "title": "Hellboy", "year": 2019}, GT,
+                    {**SHOW, "year": 2016, "title": "Stranger Things"},
+                    {"ratingKey": "9", "type": "album", "title": "Not a video"}]}})
             if path.startswith("/library/sections/") and path.endswith("/all"):
                 start = int(req.url.params.get("X-Plex-Container-Start", 0))
                 size = int(req.url.params.get("X-Plex-Container-Size", 60))

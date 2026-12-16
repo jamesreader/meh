@@ -168,9 +168,17 @@ class Daemon:
         self.server = PlexServer(self.http, url, server.access_token, self.identity)
         self.server_name = server.name
 
-    async def run_link(self, pin: Pin) -> None:
+    async def run_link(self, pin: Pin, renewals: int = 8) -> None:
+        """Wait for the code to be entered. When it expires, get a fresh one (up to ~2 h of codes)."""
         try:
+            log.info("Plex link code %s (enter it at plex.tv/link)", pin.code)
             token = await poll_pin(self.account, pin)
+            while not token and renewals > 0:
+                renewals -= 1
+                pin = self.pending_pin = await self.account.create_pin()
+                log.info("Plex link code expired; new code %s", pin.code)
+                await self.events.broadcast({"type": "link", "state": "pending", "code": pin.code})
+                token = await poll_pin(self.account, pin)
             if not token:
                 await self.events.broadcast({"type": "link", "state": "expired"})
                 return
@@ -281,10 +289,21 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
         return {"hubs": await server().related(rating_key)}
 
     @app.get("/api/plex/people/{person_id}")
-    async def plex_person(person_id: str, name: str = "", photo: str | None = None) -> dict[str, Any]:
-        """A cast member's page: who they are and what of theirs is in the library."""
-        return {"id": person_id, "name": name, "photo": photo, "bio": None,
-                "items": await server().person_items(person_id)}
+    async def plex_person(person_id: str, name: str = "") -> dict[str, Any]:
+        """A cast member's page: who they are (bio from Plex Discover) and what of theirs is in the library."""
+        d, s = daemon(), server()
+        who, items = await asyncio.gather(s.person(person_id), s.person_items(person_id))
+        page: dict[str, Any] = {"id": person_id, "name": (who or {}).get("name") or name,
+                                "photo": (who or {}).get("photo"), "bio": None, "born": None,
+                                "birthplace": None, "died": None, "items": items}
+        token = d.state.get("plex_token")
+        if who and who.get("tag_key") and token:
+            try:
+                page.update(await d.account.person_bio(token, who["tag_key"]) or {})
+            except httpx.HTTPError as e:
+                log.info("no bio for %s: %s", person_id, e)
+        page.pop("known_for", None)
+        return page
 
     @app.post("/api/plex/items/{rating_key}/watched")
     async def plex_mark_watched(rating_key: str) -> dict[str, Any]:

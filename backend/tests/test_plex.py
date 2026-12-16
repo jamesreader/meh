@@ -30,7 +30,7 @@ async def test_home_hubs_normalized_and_token_kept_out(plex_transport):
     async with httpx.AsyncClient(transport=transport) as http:
         hubs = await PlexServer(http, LOCAL, SERVER_TOKEN, IDENT).home_hubs()
     # merged Plex hub split in two; empty hubs and playlists dropped; Recently Added kept
-    assert [h["title"] for h in hubs] == ["Continue Watching", "On Deck", "Recently Added Movies"]
+    assert [h["title"] for h in hubs] == ["Continue Watching", "On Deck", "Recently Added Movies"]  # no music
     assert [i["title"] for i in hubs[1]["items"]] == ["Homestead"]
     item = hubs[0]["items"][0]
     assert item["title"] == "Gran Turismo" and item["subtitle"] == "2023"
@@ -108,4 +108,27 @@ async def test_sections_and_detail(plex_transport):
 def test_absolute_part_urls_pass_through():
     s = PlexServer(httpx.AsyncClient(), LOCAL, SERVER_TOKEN, IDENT)
     assert s.part_url("https://trailers.example/t.mp4") == "https://trailers.example/t.mp4"
+    # Plex-hosted extras already carry a query string
+    assert s.part_url("/services/iva/assets/1/video.mp4?fmt=4") == f"{LOCAL}/services/iva/assets/1/video.mp4?fmt=4&X-Plex-Token={SERVER_TOKEN}"
     assert s.stream_url("/library/streams/6").endswith("/library/streams/6?X-Plex-Token=tok-server")
+
+
+async def test_expired_pin_stops_polling():
+    from mehd.plex.client import Pin
+
+    def handler(req):
+        return httpx.Response(404)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+        assert await poll_pin(PlexAccount(http, IDENT), Pin(1, "WXYZ", None), interval=0, attempts=5) is None
+
+
+def test_detail_on_deck_as_object():
+    """Plex sends a season's OnDeck.Metadata as one object, not a list."""
+    from .conftest import NEXT_EP
+    from mehd.plex import normalize_detail
+    season = {"ratingKey": "40767", "type": "season", "title": "Season 2", "index": 2,
+              "OnDeck": {"Metadata": NEXT_EP}}
+    d = normalize_detail(season)
+    assert d["title"] == "Season 2"
+    assert d["on_deck"]["id"] == NEXT_EP["ratingKey"]

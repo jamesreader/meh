@@ -71,7 +71,9 @@ def test_library_detail_and_watched(tmp_path, plex_transport):
         related = c.get("/api/plex/items/127876/related").json()["hubs"]
         assert [h["title"] for h in related] == ["More Like This"]
         person = c.get("/api/plex/people/31", params={"name": "David Harbour"}).json()
-        assert person["name"] == "David Harbour"
+        assert person["name"] == "David Harbour" and person["bio"] == "David Harbour is an American actor."
+        assert person["born"] == "1975-04-10" and person["photo"].startswith("/api/plex/image?w=600")
+        # newest first, music left out
         assert [i["title"] for i in person["items"]] == ["Gran Turismo", "Hellboy", "Stranger Things"]
         assert c.post("/api/plex/items/127876/watched").json() == {"ok": True}
         assert c.delete("/api/plex/items/127876/watched").json() == {"ok": True}
