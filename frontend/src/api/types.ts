@@ -1,7 +1,7 @@
 export interface MediaItem {
   source: "plex" | "youtube";
   id: string;
-  type: string;
+  type: string; // movie, show, season, episode, clip (an extra)
   title: string;
   subtitle: string;
   summary: string;
@@ -13,6 +13,68 @@ export interface MediaItem {
   view_offset_ms: number;
   progress: number;
   watched: boolean;
+  leaf_count?: number | null;
+  viewed_leaf_count?: number | null;
+  child_count?: number | null;
+  index?: number | null;
+  parent_index?: number | null;
+  episode_title?: string | null;
+  parent_id?: string | null;
+  grandparent_id?: string | null;
+  content_rating?: string | null;
+  extra_kind?: string;
+}
+
+export interface Track {
+  id: number;
+  kind: "audio" | "subtitle";
+  label: string;
+  language: string | null;
+  forced: boolean;
+  external: boolean;
+  selected: boolean;
+}
+
+export interface Person {
+  id: string | null;
+  name: string;
+  role?: string | null;
+  photo: string | null;
+}
+
+export interface MediaFacts {
+  resolution: string | null;
+  video_codec: string | null;
+  audio_codec: string | null;
+  audio_channels: number | null;
+  hdr: string | null;
+}
+
+export interface TitleDetail extends MediaItem {
+  tagline: string | null;
+  studio: string | null;
+  originally_available: string | null;
+  rating: number | null;
+  genres: string[];
+  directors: string[];
+  cast: Person[];
+  media: MediaFacts | null;
+  audio_tracks: Track[];
+  subtitle_tracks: Track[];
+  on_deck: MediaItem | null;
+  extras: MediaItem[];
+  poster_large: string | null;
+}
+
+export interface PersonPage {
+  id: string;
+  name: string;
+  photo: string | null;
+  bio: string | null;
+  born?: string | null;
+  birthplace?: string | null;
+  died?: string | null;
+  items: MediaItem[];
 }
 
 export interface Hub {
@@ -21,21 +83,70 @@ export interface Hub {
   items: MediaItem[];
 }
 
+export interface Section {
+  id: string;
+  title: string;
+  type: "movie" | "show";
+}
+
+export interface SectionPage {
+  total: number;
+  items: MediaItem[];
+}
+
 export type LinkState =
   | { state: "linked"; server: string | null }
   | { state: "pending"; code: string; url: string }
   | { state: "unlinked" };
 
-export interface PlaybackEvent {
-  type: "playback";
-  state: "started" | "playing" | "paused" | "ended";
+export interface PlayerTrack {
+  id: number;
+  label: string;
+  language: string | null;
+  forced: boolean;
+  external: boolean;
+  selected: boolean;
+}
+
+export interface PlayerTracks {
+  audio: PlayerTrack[];
+  subtitle: PlayerTrack[];
+}
+
+export interface Playing {
   id: string;
   title: string;
+  item: MediaItem;
   position_ms: number;
   duration_ms: number;
   paused: boolean;
+  ended: boolean;
+}
+
+export interface Settings {
+  taglines: boolean;
+  subtitle_languages: string[];
+  switch: { key: number | null; label: string | null; learning: boolean };
+}
+
+export interface SwitchStatus {
+  available: boolean;
+  front: "plex" | "meh" | "mpv" | null;
+  running: string[];
+  key: number | null;
+  label: string | null;
+}
+
+export interface PlaybackEvent extends Playing {
+  type: "playback";
+  state: "started" | "playing" | "paused" | "ended";
 }
 
 export type DaemonEvent =
   | PlaybackEvent
-  | { type: "link"; state: "linked" | "expired" | "error"; server?: string; error?: string };
+  | ({ type: "tracks"; id: string } & PlayerTracks)
+  | { type: "link"; state: "linked" | "pending" | "expired" | "error"; server?: string; code?: string; error?: string }
+  | ({ type: "settings" } & Settings)
+  | { type: "switch"; front: string | null }
+  | { type: "switch-learn"; key: number | null; label: string | null; error: string | null }
+  | { type: "ui"; show: "player" };

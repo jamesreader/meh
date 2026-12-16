@@ -1,5 +1,9 @@
-import { useEffect } from "react";
-import type { DaemonEvent, Hub, LinkState } from "./types";
+import { useEffect, useRef } from "react";
+import { demoApi, isDemo } from "./demo";
+import type {
+  DaemonEvent, Hub, LinkState, PersonPage, Playing, PlayerTracks, Section, SectionPage, Settings,
+  SwitchStatus, TitleDetail, MediaItem,
+} from "./types";
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) {
@@ -13,39 +17,97 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
   return r.json() as Promise<T>;
 }
 
-export const api = {
+const json = (method: string, body: unknown): RequestInit => ({
+  method,
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(body),
+});
+
+// Library reads are cached for a minute so Back is instant; anything that changes watch state clears it.
+const cache = new Map<string, { at: number; value: Promise<unknown> }>();
+const TTL_MS = 60_000;
+
+function cached<T>(path: string): Promise<T> {
+  const hit = cache.get(path);
+  if (hit && Date.now() - hit.at < TTL_MS) return hit.value as Promise<T>;
+  const value = call<T>(path);
+  cache.set(path, { at: Date.now(), value });
+  value.catch(() => cache.delete(path));
+  return value;
+}
+
+export function invalidate(): void {
+  cache.clear();
+}
+
+const enc = encodeURIComponent;
+
+export const liveApi = {
   linkStatus: () => call<LinkState>("/api/plex/link"),
   startLink: () => call<LinkState>("/api/plex/link", { method: "POST" }),
-  home: () => call<{ hubs: Hub[] }>("/api/plex/home"),
-  play: (id: string, resume = true) =>
-    call<{ ok: boolean }>("/api/play", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ source: "plex", id, resume }),
-    }),
-  player: (action: "pause" | "stop" | "back30" | "fwd30") =>
+  home: () => cached<{ hubs: Hub[] }>("/api/plex/home"),
+  sections: () => cached<{ sections: Section[] }>("/api/plex/sections"),
+  sectionItems: (id: string, start: number, size: number) =>
+    cached<SectionPage>(`/api/plex/sections/${enc(id)}/items?start=${start}&size=${size}`),
+  item: (id: string) => cached<TitleDetail>(`/api/plex/items/${enc(id)}`),
+  children: (id: string) => cached<{ items: MediaItem[] }>(`/api/plex/items/${enc(id)}/children`),
+  related: (id: string) => cached<{ hubs: Hub[] }>(`/api/plex/items/${enc(id)}/related`),
+  person: (id: string, name: string) => cached<PersonPage>(`/api/plex/people/${enc(id)}?name=${enc(name)}`),
+  setWatched: async (id: string, watched: boolean) => {
+    const r = await call<{ ok: boolean }>(`/api/plex/items/${enc(id)}/watched`, { method: watched ? "POST" : "DELETE" });
+    invalidate();
+    return r;
+  },
+  play: (id: string, resume = true) => call<{ ok: boolean; playing: Playing }>("/api/play", json("POST", { source: "plex", id, resume })),
+  playing: () => call<{ playing: Playing | null }>("/api/player"),
+  player: (action: "pause" | "stop" | "back30" | "fwd30" | "front") =>
     call<{ ok: boolean }>(`/api/player/${action}`, { method: "POST" }),
+  tracks: () => call<PlayerTracks>("/api/player/tracks"),
+  setTrack: (kind: "audio" | "subtitle", id: number | null) => call<PlayerTracks>("/api/player/tracks", json("POST", { kind, id })),
+  settings: () => call<Settings>("/api/settings"),
+  patchSettings: (patch: { taglines?: boolean; switch_key?: number | null }) =>
+    call<Settings>("/api/settings", json("PATCH", patch)),
+  switchStatus: () => call<SwitchStatus>("/api/switch"),
+  flip: () => call<{ front: string | null }>("/api/switch", { method: "POST" }),
+  learnSwitch: () => call<Settings>("/api/switch/learn", { method: "POST" }),
+  cancelLearn: () => call<Settings>("/api/switch/learn", { method: "DELETE" }),
 };
 
-/** Daemon events over a WebSocket, reconnecting with backoff. */
-export function useDaemonEvents(onEvent: (e: DaemonEvent) => void): void {
+export type Api = typeof liveApi;
+export const api: Api = isDemo ? demoApi : liveApi;
+
+type Listener = (e: DaemonEvent) => void;
+const listeners = new Set<Listener>();
+
+/** Lets the demo fake daemon events (playback start/end) through the same path as the WebSocket. */
+export function dispatchEvent(e: DaemonEvent): void {
+  listeners.forEach((l) => l(e));
+}
+
+/** Daemon events over one shared WebSocket, reconnecting with backoff. */
+export function useDaemonEvents(onEvent: Listener): void {
+  const ref = useRef(onEvent);
+  ref.current = onEvent;
   useEffect(() => {
-    let ws: WebSocket | null = null;
-    let closed = false;
-    let delay = 500;
-    const connect = () => {
-      const proto = location.protocol === "https:" ? "wss" : "ws";
-      ws = new WebSocket(`${proto}://${location.host}/api/events`);
-      ws.onopen = () => (delay = 500);
-      ws.onmessage = (m) => onEvent(JSON.parse(m.data) as DaemonEvent);
-      ws.onclose = () => {
-        if (!closed) setTimeout(connect, (delay = Math.min(delay * 2, 10_000)));
-      };
-    };
-    connect();
+    const l: Listener = (e) => ref.current(e);
+    listeners.add(l);
     return () => {
-      closed = true;
-      ws?.close();
+      listeners.delete(l);
     };
-  }, [onEvent]);
+  }, []);
+}
+
+let socketStarted = false;
+export function startEventSocket(): void {
+  if (socketStarted || isDemo) return;
+  socketStarted = true;
+  let delay = 500;
+  const connect = () => {
+    const proto = location.protocol === "https:" ? "wss" : "ws";
+    const ws = new WebSocket(`${proto}://${location.host}/api/events`);
+    ws.onopen = () => (delay = 500);
+    ws.onmessage = (m) => dispatchEvent(JSON.parse(m.data) as DaemonEvent);
+    ws.onclose = () => setTimeout(connect, (delay = Math.min(delay * 2, 10_000)));
+  };
+  connect();
 }

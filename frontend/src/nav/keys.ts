@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 
 // Remote buttons arrive as keyboard events. The air mouse's Back lands as one of these
 // depending on the shell (X11 keysym XF86Back -> "BrowserBack" in Chromium).
@@ -8,19 +8,48 @@ export function isBack(e: KeyboardEvent): boolean {
   return BACK_KEYS.has(e.key);
 }
 
-/** Global handlers for keys the spatial-navigation layer doesn't own. */
-export function useGlobalKeys(handlers: { onBack?: () => void; onPlayPause?: () => void }): void {
+/**
+ * Back, handled by the innermost screen or overlay that registered last. A picker open on top
+ * of the player closes before the player does, and so on down to the root screen.
+ */
+type BackHandler = () => boolean | void;
+const backStack: BackHandler[] = [];
+
+window.addEventListener("keydown", (e) => {
+  if (!isBack(e)) return;
+  e.preventDefault();
+  for (let i = backStack.length - 1; i >= 0; i--) {
+    if (backStack[i]() !== false) return;
+  }
+});
+
+/** Register a Back handler while mounted. Return false from it to let the next one handle Back. */
+export function useBack(handler: BackHandler, active = true): void {
+  const ref = useRef(handler);
+  ref.current = handler;
+  useEffect(() => {
+    if (!active) return;
+    const h: BackHandler = () => ref.current();
+    backStack.push(h);
+    return () => {
+      const i = backStack.lastIndexOf(h);
+      if (i >= 0) backStack.splice(i, 1);
+    };
+  }, [active]);
+}
+
+/** Global media keys the spatial-navigation layer doesn't own. */
+export function useMediaKeys(handlers: { onPlayPause?: () => void }): void {
+  const ref = useRef(handlers);
+  ref.current = handlers;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (isBack(e) && handlers.onBack) {
+      if (e.key === "MediaPlayPause" && ref.current.onPlayPause) {
         e.preventDefault();
-        handlers.onBack();
-      } else if (e.key === "MediaPlayPause" && handlers.onPlayPause) {
-        e.preventDefault();
-        handlers.onPlayPause();
+        ref.current.onPlayPause();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [handlers]);
+  }, []);
 }

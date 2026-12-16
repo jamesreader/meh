@@ -1,21 +1,227 @@
-import type { Hub, MediaItem } from "./types";
+import type { Api } from "./client";
+import { dispatchEvent } from "./client";
+import type {
+  Hub, MediaItem, PersonPage, Playing, PlayerTracks, Section, Settings, TitleDetail, Track,
+} from "./types";
 
-// ?demo=1 renders the UI without a daemon or Plex, for layout work in any browser.
-const item = (id: string, title: string, subtitle: string, progress = 0): MediaItem => ({
-  source: "plex", id, type: "movie", title, subtitle, summary: "Demo item: no daemon running.",
-  poster: null, still: null, backdrop: null, duration_ms: 7_200_000,
-  view_offset_ms: progress * 7_200_000, progress, watched: false,
-});
+// ?demo=1 renders the whole UI without a daemon or Plex, for layout work in any browser.
+export const isDemo = new URLSearchParams(location.search).has("demo");
 
-export const demoHubs: Hub[] = [
-  { id: "home.continue", title: "Continue Watching", items: [
-    item("d1", "Gran Turismo", "2023", 0.32), item("d2", "Homestead", "S1 · E3  Pilot", 0.6),
-    item("d3", "Arrival", "2016", 0.1),
-  ] },
-  { id: "home.movies.recent", title: "Recently Added Movies", items: Array.from({ length: 14 }, (_, i) =>
-    item(`m${i}`, `Movie ${i + 1}`, `${2010 + i}`)) },
-  { id: "home.television.recent", title: "Recently Added TV", items: Array.from({ length: 10 }, (_, i) =>
-    item(`t${i}`, `Show ${i + 1}`, `S${i + 1} · E1`)) },
+/** Placeholder artwork: a gradient with the title on it, as an SVG data URI. */
+function art(title: string, w: number, h: number, label = true): string {
+  let hash = 0;
+  for (const c of title) hash = (hash * 31 + c.charCodeAt(0)) >>> 0;
+  const hue = hash % 360;
+  const esc = title.replace(/[&<>"]/g, "");
+  const text = label
+    ? `<text x="50%" y="58%" font-family="sans-serif" font-size="${Math.round(w / 9)}" font-weight="700" fill="rgba(255,255,255,.85)" text-anchor="middle">${esc}</text>`
+    : "";
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="hsl(${hue},55%,38%)"/><stop offset="1" stop-color="hsl(${(hue + 60) % 360},45%,12%)"/></linearGradient></defs><rect width="100%" height="100%" fill="url(#g)"/>${text}</svg>`;
+  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+}
+
+const SUMMARY = "Demo item: no daemon running. In real use this is the Plex summary, clamped to three lines so it never shoves the rows off the screen.";
+
+function movie(id: string, title: string, year: number, progress = 0, watched = false): MediaItem {
+  return {
+    source: "plex", id, type: "movie", title, subtitle: String(year), summary: SUMMARY, year,
+    poster: art(title, 300, 450), still: null, backdrop: art(title, 1920, 1080, false), duration_ms: 7_200_000,
+    view_offset_ms: progress * 7_200_000, progress, watched, content_rating: "PG-13",
+  };
+}
+
+function show(id: string, title: string, year: number): MediaItem {
+  return {
+    source: "plex", id, type: "show", title, subtitle: String(year), summary: SUMMARY, year,
+    poster: art(title, 300, 450), still: null, backdrop: art(title, 1920, 1080, false), duration_ms: 0,
+    view_offset_ms: 0, progress: 0, watched: false, child_count: 2, leaf_count: 16, viewed_leaf_count: 3,
+  };
+}
+
+function episode(showId: string, showTitle: string, season: number, n: number, progress = 0): MediaItem {
+  const t = ["Pilot", "The Barn", "Frost", "Fences", "The Well", "Harvest", "Smoke", "Thaw"][(n - 1) % 8];
+  return {
+    source: "plex", id: `${showId}-s${season}e${n}`, type: "episode", title: showTitle,
+    subtitle: `S${season} · E${n}  ${t}`, episode_title: t, summary: SUMMARY, year: 2024,
+    poster: art(showTitle, 300, 450), still: art(`${t}`, 480, 270), backdrop: art(showTitle, 1920, 1080, false),
+    duration_ms: 3_000_000, view_offset_ms: progress * 3_000_000, progress, watched: n < 3 && season === 1,
+    index: n, parent_index: season, parent_id: `${showId}-s${season}`, grandparent_id: showId,
+  };
+}
+
+function season(showId: string, showTitle: string, n: number): MediaItem {
+  return {
+    source: "plex", id: `${showId}-s${n}`, type: "season", title: `Season ${n}`, subtitle: showTitle,
+    summary: "", poster: art(`${showTitle} S${n}`, 300, 450), still: null, backdrop: art(showTitle, 1920, 1080, false),
+    duration_ms: 0, view_offset_ms: 0, progress: 0, watched: false, index: n, parent_id: showId,
+    leaf_count: 8, viewed_leaf_count: n === 1 ? 2 : 0,
+  };
+}
+
+const GT = movie("d1", "Gran Turismo", 2023, 0.32);
+const HOMESTEAD = show("s1", "Homestead", 2024);
+const MOVIES = [GT, movie("d3", "Arrival", 2016, 0.1), ...Array.from({ length: 58 }, (_, i) =>
+  movie(`m${i}`, `Movie ${String(i + 1).padStart(2, "0")}`, 1990 + (i % 34), 0, i % 5 === 0))];
+const SHOWS = [HOMESTEAD, ...Array.from({ length: 11 }, (_, i) => show(`t${i}`, `Show ${i + 1}`, 2010 + i))];
+
+const hubs: Hub[] = [
+  { id: "meh.continue", title: "Continue Watching", items: [GT, episode("s1", "Homestead", 1, 3, 0.6), MOVIES[1]] },
+  { id: "meh.ondeck", title: "On Deck", items: [episode("s1", "Homestead", 1, 4), episode("t0", "Show 1", 2, 1)] },
+  { id: "home.movies.recent", title: "Recently Added Movies", items: MOVIES.slice(2, 16) },
+  { id: "home.television.recent", title: "Recently Added TV", items: SHOWS.slice(0, 10) },
 ];
 
-export const isDemo = new URLSearchParams(location.search).has("demo");
+const sections: Section[] = [
+  { id: "1", title: "Movies", type: "movie" },
+  { id: "2", title: "TV Shows", type: "show" },
+];
+
+const track = (id: number, kind: Track["kind"], label: string, selected = false, forced = false, external = false): Track =>
+  ({ id, kind, label, language: "en", forced, external, selected });
+
+const CAST = [
+  { id: "p1", name: "David Harbour", role: "Jack Salter", photo: art("DH", 300, 300) },
+  { id: "p2", name: "Archie Madekwe", role: "Jann Mardenborough", photo: art("AM", 300, 300) },
+  { id: "p3", name: "Orlando Bloom", role: "Danny Moore", photo: null },
+  { id: "p4", name: "Djimon Hounsou", role: "Steve Mardenborough", photo: art("DJ", 300, 300) },
+  { id: "p5", name: "Geri Horner", role: "Lesley Mardenborough", photo: art("GH", 300, 300) },
+];
+
+const EXTRAS: MediaItem[] = [
+  ["x1", "Trailer", "Official Trailer"], ["x2", "Behind the Scenes", "Building the Track"],
+  ["x3", "Interview", "Cast Interviews"], ["x4", "Deleted Scene", "Pit Stop"], ["x5", "Featurette", "Sim to Real"],
+].map(([id, kind, title]) => ({
+  source: "plex", id, type: "clip", title, subtitle: kind, extra_kind: kind, summary: "", poster: art(title, 480, 270),
+  still: art(title, 480, 270), backdrop: null, duration_ms: 240_000, view_offset_ms: 0, progress: 0, watched: false,
+}));
+
+function detail(item: MediaItem): TitleDetail {
+  const base: TitleDetail = {
+    ...item, tagline: item.type === "movie" ? "From gamer to racer." : null, studio: "Demo Pictures",
+    originally_available: "2023-08-25", rating: 6.9, genres: ["Action", "Drama", "Sport"], directors: ["Neill Blomkamp"],
+    cast: CAST, media: { resolution: "4K", video_codec: "HEVC", audio_codec: "EAC3", audio_channels: 6, hdr: "HDR" },
+    audio_tracks: [track(2, "audio", "English (EAC3 5.1)", true), track(3, "audio", "Español (AC3 5.1)")],
+    subtitle_tracks: [track(4, "subtitle", "English Forced (SRT)", false, true), track(5, "subtitle", "English (SRT)", true),
+      track(6, "subtitle", "English SDH (SRT External)", false, false, true)],
+    on_deck: null, extras: item.type === "movie" || item.type === "show" ? EXTRAS : [], poster_large: item.poster,
+  };
+  if (item.type === "show") return { ...base, media: null, audio_tracks: [], subtitle_tracks: [], on_deck: episode(item.id, item.title, 1, 4) };
+  if (item.type === "episode") return { ...base, cast: CAST.slice(0, 3) };
+  return base;
+}
+
+function find(id: string): MediaItem | undefined {
+  const m = /^(.+)-s(\d+)e(\d+)$/.exec(id);
+  if (m) {
+    const s = SHOWS.find((x) => x.id === m[1]);
+    return s && episode(s.id, s.title, Number(m[2]), Number(m[3]));
+  }
+  return [...MOVIES, ...SHOWS, ...EXTRAS].find((x) => x.id === id);
+}
+
+let settings: Settings = { taglines: true, subtitle_languages: ["en"], switch: { key: null, label: null, learning: false } };
+let playing: Playing | null = null;
+let ticker: ReturnType<typeof setInterval> | undefined;
+let tracks: PlayerTracks = { audio: [], subtitle: [] };
+
+const later = <T>(v: T, ms = 120): Promise<T> => new Promise((r) => setTimeout(() => r(v), ms));
+
+function endPlayback() {
+  if (!playing) return;
+  clearInterval(ticker);
+  const ended = { ...playing, ended: true };
+  playing = null;
+  dispatchEvent({ type: "playback", state: "ended", ...ended });
+}
+
+export const demoApi: Api = {
+  linkStatus: () => later({ state: "linked" as const, server: "Demo" }),
+  startLink: () => later({ state: "linked" as const, server: "Demo" }),
+  home: () => later({ hubs }),
+  sections: () => later({ sections }),
+  sectionItems: (id, start, size) => {
+    const all = id === "1" ? MOVIES : SHOWS;
+    return later({ total: all.length, items: all.slice(start, start + size) });
+  },
+  item: (id) => {
+    const it = find(id);
+    return it ? later(detail(it)) : Promise.reject(new Error("not found"));
+  },
+  children: (id) => {
+    const s = SHOWS.find((x) => x.id === id);
+    if (s) return later({ items: [season(s.id, s.title, 1), season(s.id, s.title, 2)] });
+    const m = /^(.+)-s(\d+)$/.exec(id);
+    const sh = m && SHOWS.find((x) => x.id === m[1]);
+    return later({ items: sh ? Array.from({ length: 8 }, (_, i) => episode(sh.id, sh.title, Number(m![2]), i + 1, i === 2 ? 0.6 : 0)) : [] });
+  },
+  related: () => later({ hubs: [{ id: "movie.similar", title: "More Like This", items: MOVIES.slice(4, 14) }] }),
+  person: (id, name): Promise<PersonPage> => later({
+    id, name, photo: CAST.find((c) => c.id === id)?.photo ?? null,
+    bio: id === "p1" ? "Demo bio. Real ones come from Plex's own people pages." : null,
+    born: id === "p1" ? "1975-04-10" : null, birthplace: id === "p1" ? "White Plains, New York, USA" : null,
+    items: id === "p3" ? [] : [GT, MOVIES[7], HOMESTEAD],
+  }),
+  setWatched: () => later({ ok: true }),
+  play: (id, resume = true) => {
+    const it = find(id);
+    if (!it) return Promise.reject(new Error("not found"));
+    endPlayback();
+    const dur = it.duration_ms || 3_000_000;
+    playing = { id, title: it.title, item: it, position_ms: resume ? it.view_offset_ms : 0, duration_ms: dur, paused: false, ended: false };
+    tracks = {
+      audio: [{ id: 1, label: "English (EAC3 5.1)", language: "en", forced: false, external: false, selected: true },
+        { id: 2, label: "Español (AC3 5.1)", language: "es", forced: false, external: false, selected: false }],
+      subtitle: [{ id: 1, label: "English Forced (SRT)", language: "en", forced: true, external: false, selected: false },
+        { id: 2, label: "English (SRT)", language: "en", forced: false, external: false, selected: true },
+        { id: 3, label: "English SDH (SRT External)", language: "en", forced: false, external: true, selected: false }],
+    };
+    ticker = setInterval(() => {
+      if (playing && !playing.paused) playing = { ...playing, position_ms: Math.min(playing.position_ms + 1000, playing.duration_ms) };
+    }, 1000);
+    const p = playing;
+    setTimeout(() => dispatchEvent({ type: "playback", state: "started", ...p }), 50);
+    return later({ ok: true, playing: p });
+  },
+  playing: () => later({ playing }, 10),
+  player: (action) => {
+    if (playing && action === "pause") {
+      playing = { ...playing, paused: !playing.paused };
+      dispatchEvent({ type: "playback", state: playing.paused ? "paused" : "playing", ...playing });
+    } else if (playing && (action === "back30" || action === "fwd30")) {
+      playing = { ...playing, position_ms: Math.max(0, playing.position_ms + (action === "fwd30" ? 30_000 : -30_000)) };
+    } else if (action === "stop") {
+      endPlayback();
+    }
+    return later({ ok: action !== "front" }, 10);
+  },
+  tracks: () => later(tracks, 10),
+  setTrack: (kind, id) => {
+    tracks = { ...tracks, [kind]: tracks[kind].map((t) => ({ ...t, selected: t.id === id })) };
+    return later(tracks, 10);
+  },
+  settings: () => later(settings, 10),
+  patchSettings: (patch) => {
+    settings = {
+      ...settings,
+      ...(patch.taglines !== undefined ? { taglines: patch.taglines } : {}),
+      ...(patch.switch_key !== undefined ? { switch: { key: patch.switch_key, label: patch.switch_key ? "Home page" : null, learning: false } } : {}),
+    };
+    return later(settings, 10);
+  },
+  switchStatus: () => later({ available: false, front: null, running: [], key: settings.switch.key, label: settings.switch.label }),
+  flip: () => later({ front: null }),
+  learnSwitch: () => {
+    settings = { ...settings, switch: { ...settings.switch, learning: true } };
+    // In the demo, "pressing" the remote button: learn Home page after 2 s.
+    setTimeout(() => {
+      if (!settings.switch.learning) return;
+      settings = { ...settings, switch: { key: 172, label: "Home page", learning: false } };
+      dispatchEvent({ type: "switch-learn", key: 172, label: "Home page", error: null });
+    }, 2000);
+    return later(settings, 10);
+  },
+  cancelLearn: () => {
+    settings = { ...settings, switch: { ...settings.switch, learning: false } };
+    return later(settings, 10);
+  },
+};
