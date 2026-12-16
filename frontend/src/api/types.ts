@@ -237,6 +237,8 @@ export interface Playing {
   continuing?: boolean; // ending, and the next episode starts right after
   transcoding?: boolean; // direct play failed: Plex is converting it
   trailer_park?: ParkView; // Trailer Park is on
+  loading?: boolean; // no picture yet: the loading screen is up
+  error?: string | null; // why mpv gave up on the file
 }
 
 /** What the trailer playing now is for, and what the one button does. */
@@ -415,7 +417,10 @@ export interface SwitchStatus {
 
 export interface PlaybackEvent extends Playing {
   type: "playback";
-  state: "started" | "playing" | "paused" | "stopping" | "ended" | "transcoding";
+  // loading: mehd has the item, mpv doesn't have the file yet. ready: the first real frame, or the
+  // picture moving again after a seek or a stall (buffering).
+  state: "loading" | "started" | "ready" | "buffering" | "playing" | "paused" | "stopping" | "ended" | "transcoding";
+  why?: "seek" | "cache";
 }
 
 export type DaemonEvent =

@@ -13,6 +13,7 @@ import { PLAY_PAUSE_KEYS, useBack } from "../nav/keys";
 import { useNav } from "../nav/router";
 import { SHELL } from "../shell";
 import { clock } from "../util";
+import { beginLoading, failLoading, loadState, wasCancelled } from "../player/loading";
 
 const IDLE_MS = 5000;
 
@@ -252,9 +253,16 @@ export function Player({ toast }: { toast: (m: string) => void }) {
   const [canFront, setCanFront] = useState(false);
   const { ref, focusKey } = useFocusable<HTMLDivElement>({ focusKey: "player", trackChildren: true });
 
+  // Nothing playing and nothing on its way (mehd restarted under it, say): don't sit here over
+  // the last frame; back where it started, after a second look.
+  const gone = useRef(0);
   const refresh = useCallback(() => {
-    api.playing().then((r) => setP(r.playing), () => undefined);
-  }, []);
+    api.playing().then((r) => {
+      setP(r.playing);
+      gone.current = r.playing || loadState() ? 0 : gone.current + 1;
+      if (gone.current >= 2) nav.popIf("player");
+    }, () => undefined);
+  }, [nav]);
   const loadTracks = useCallback(() => {
     api.tracks().then(setTracks, () => undefined);
   }, []);
@@ -353,12 +361,14 @@ export function Player({ toast }: { toast: (m: string) => void }) {
     return () => window.removeEventListener("keydown", onKey, true);
   }, [shown, reveal, refresh, skip]);
 
-  // The page itself goes see-through while this screen is up, so the video shows behind it.
+  // The page itself goes see-through while something plays, so the video shows behind it (and
+  // with nothing playing, mpv's last frame stays hidden).
+  const hasVideo = p !== null;
   useEffect(() => {
-    if (!SHELL) return;
+    if (!SHELL || !hasVideo) return;
     document.documentElement.classList.add("meh-video");
     return () => document.documentElement.classList.remove("meh-video");
-  }, []);
+  }, [hasVideo]);
   useEffect(() => {
     arm();
     const onKey = () => arm();
@@ -472,7 +482,9 @@ export function Player({ toast }: { toast: (m: string) => void }) {
     window.setTimeout(() => nav.push(ch), 0);
   };
   const playMovie = (id: string) => {
-    api.play(id, true).catch(() => toast("That didn't play."));
+    const m = park?.match;
+    const n = beginLoading({ kicker: "Starting", title: m?.title ?? "The movie", sub: m?.year ? String(m.year) : undefined }, id);
+    api.play(id, true).catch(() => !wasCancelled(n) && failLoading(n, "That didn't play."));
   };
   const audio = tracks?.audio.find((t) => t.selected);
   const sub = tracks?.subtitle.find((t) => t.selected);

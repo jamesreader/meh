@@ -18,6 +18,8 @@ import { RemoteTitle } from "./screens/RemoteTitle";
 import { MatchReview } from "./screens/MatchReview";
 import { VoiceBubble } from "./components/VoiceBubble";
 import { Screensaver } from "./components/Screensaver";
+import { LoadingOverlay } from "./components/LoadingOverlay";
+import { beginLoading, failLoading, lookOf, startKicker, wasCancelled } from "./player/loading";
 import { Title } from "./screens/Title";
 import { Channel, YouTube } from "./screens/YouTube";
 import { ArtworkPicker } from "./screens/ArtworkPicker";
@@ -128,51 +130,61 @@ function Shell() {
     if (nav.top.route.name !== "home") nav.root({ name: "home" });
   });
 
-  const onPlay = useCallback(async (item: MediaItem, resume: boolean) => {
+  // Every play puts the loading screen up on the press itself (player/loading.ts), before mehd
+  // answers; mehd's "ready" (the first real frame) takes it down. Back on it cancels.
+  const playError = (e: unknown, fallback: string = plain("playFailed")) =>
+    e instanceof ApiError && e.status === 503 ? plain("playerMissing")
+      : e instanceof ApiError && e.status === 404 ? "Plex doesn't have a file it can play for this." : fallback;
+  const started = async (n: number, request: Promise<unknown>, fallback?: string) => {
     try {
-      await api.play(item.id, resume);
+      await request;
+      if (wasCancelled(n)) {
+        api.player("stop").catch(() => undefined); // Back got there before mehd did
+        return;
+      }
       if (nav.topName() !== "player") nav.push({ name: "player" });
     } catch (e) {
-      setToast(e instanceof ApiError && e.status === 503 ? plain("playerMissing") : plain("playFailed"));
+      if (!wasCancelled(n)) failLoading(n, playError(e, fallback));
     }
+  };
+
+  const onPlay = useCallback(async (item: MediaItem, resume: boolean) => {
+    const n = beginLoading(lookOf(item, startKicker(item, resume)), item.id);
+    await started(n, api.play(item.id, resume));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nav, taglines]);
 
   const playVideo = useCallback(async (video: MediaItem) => {
-    try {
-      await api.playVideo(video);
-      if (nav.topName() !== "player") nav.push({ name: "player" });
-    } catch (e) {
-      setToast(e instanceof ApiError && e.status === 503 ? plain("playerMissing") : plain("playFailed"));
-    }
+    const n = beginLoading(lookOf(video, "YouTube"), video.id);
+    await started(n, api.playVideo(video), "YouTube isn't answering right now.");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nav, taglines]);
   videoPlayer.current = (v) => void playVideo(v);
   const startPark = useCallback(async (c: TrailerChannel) => {
-    setToast(`Trailer Park: ${c.title}. Rolling…`);
-    try {
-      await api.trailerPark(c.id);
-      if (nav.topName() !== "player") nav.push({ name: "player" });
-    } catch (e) {
-      setToast(e instanceof ApiError && e.status === 503 ? plain("playerMissing") : "YouTube isn't answering right now.");
-    }
+    // which trailer comes first is mehd's pick: its art and name arrive with mehd's "loading"
+    const n = beginLoading({ kicker: `Trailer Park · ${c.title}`, title: "Rolling…" });
+    await started(n, api.trailerPark(c.id), "YouTube isn't answering right now.");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nav, taglines]);
 
   const playNow = async (item: MediaItem) => {
     if (item.source === "youtube") return playVideo(item);
+    if (item.type === "movie" || item.type === "episode") return onPlay(item, true);
+    if (item.type === "clip") return onPlay(item, false);
+    if (item.type !== "show" && item.type !== "season") return;
+    const n = beginLoading(lookOf(item, "Starting")); // up while we find the episode
     try {
-      if (item.type === "show") {
-        const d = await api.item(item.id);
-        if (d.on_deck) return onPlay(d.on_deck, true);
-      } else if (item.type === "season") {
+      let ep: MediaItem | null | undefined;
+      if (item.type === "show") ep = (await api.item(item.id)).on_deck;
+      else {
         const eps = (await api.children(item.id)).items;
-        const ep = eps.find((e) => !e.watched) ?? eps[0];
-        if (ep) return onPlay(ep, true);
-      } else if (item.type === "movie" || item.type === "episode") return onPlay(item, true);
-      else if (item.type === "clip") return onPlay(item, false);
+        ep = eps.find((e) => !e.watched) ?? eps[0];
+      }
+      if (wasCancelled(n)) return;
+      if (ep) return onPlay(ep, true);
+      failLoading(n, "Nothing in it to play yet.");
     } catch {
-      setToast(plain("playFailed"));
+      failLoading(n, plain("playFailed"));
     }
   };
 
@@ -213,6 +225,7 @@ function Shell() {
         <div className={`app menu-${settings.menu}`}>
           {screen}
           {toast && <div className="toast">{toast}</div>}
+          <LoadingOverlay taglines={taglines} />
           <VoiceBubble />
           <Screensaver enabled={settings.screensaver} minutes={settings.screensaver_minutes} ready={boot === "ready"} />
         </div>

@@ -610,3 +610,30 @@ html.meh-video #root, html.meh-video .app { background: transparent !important; 
 .ss-title { font-size: 2.2rem; font-weight: 650; }
 .ss-year { margin-left: 0.8rem; font-weight: 400; color: rgb(238 241 247 / 0.7); }
 .ss-tagline { margin-top: 0.4rem; font-size: 1.3rem; color: rgb(238 241 247 / 0.7); font-style: italic; }
+
+/* the loading screen: from the press to the first real frame (player/loading.ts). Opaque at once,
+   so the last video's last frame never shows; the art comes up over black, and it all fades away
+   quickly when the new picture is there. */
+.ld { position: fixed; inset: 0; z-index: 9; overflow: hidden; background: #000; }
+.ld-stall { animation: fade-in 150ms ease-out; }
+.ld-leaving { opacity: 0; transition: opacity 300ms ease-out; }
+.ld-art {
+  position: absolute; inset: 0; background-size: cover; background-position: center;
+  opacity: 0.38;
+}
+.ld-scrim { position: absolute; inset: 0; background: radial-gradient(ellipse 70% 60% at 0% 100%, rgb(0 0 0 / 0.75), transparent 75%); }
+.ld-body { position: absolute; left: var(--gutter); bottom: 6rem; max-width: 70rem; text-shadow: 0 0.15rem 1rem rgb(0 0 0 / 0.7); }
+.ld-kicker { font-size: 1.35rem; color: var(--accent); font-weight: 650; text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 0.5rem; }
+.ld-title { font-size: 3.6rem; font-weight: 780; letter-spacing: -0.02em; line-height: 1.05; }
+.ld-sub { font-size: 1.5rem; color: var(--muted); margin-top: 0.4rem; }
+.ld-status { display: flex; align-items: center; gap: 1.1rem; margin-top: 2rem; font-size: 1.5rem; }
+.ld-spinner {
+  width: 2.2rem; height: 2.2rem; border-radius: 50%; flex: none;
+  border: 0.28rem solid rgb(255 255 255 / 0.18); border-top-color: var(--accent);
+  animation: ld-spin 0.8s linear infinite; will-change: transform;
+}
+@keyframes ld-spin { to { transform: rotate(360deg); } }
+.ld-error .ld-line { color: #ffd2c2; }
+.ld-ok { margin-top: 1.6rem; }
+.ld-ok .btn { display: inline-flex; padding: 0 2.2rem; }
+.ld-hint { margin-top: 1.2rem; font-size: 1.1rem; color: rgb(238 241 247 / 0.55); }

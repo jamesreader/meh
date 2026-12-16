@@ -234,11 +234,44 @@ function endPlayback(continuing = false) {
 }
 
 // Demo stand-ins for the remote inside mpv's window (there is none in a browser): Back and Menu.
+// slowNext / failNext: the next play takes 12 s to show a picture, or never opens.
+const demoKnobs = { slowNext: false, failNext: false };
 if (isDemo) {
   (window as unknown as { mehDemo: object }).mehDemo = {
     mpvBack: () => endPlayback(),
     mpvMenu: () => dispatchEvent({ type: "ui", show: "player" }),
+    knobs: demoKnobs,
   };
+}
+
+/** mehd's sequence for a new play: loading, started, then the first frame a moment later. */
+function announce(p: Playing): void {
+  const slow = demoKnobs.slowNext;
+  const fail = demoKnobs.failNext;
+  demoKnobs.slowNext = demoKnobs.failNext = false;
+  const still = () => playing?.id === p.id && !playing.ended; // the ticker swaps the object every second
+  setTimeout(() => still() && dispatchEvent({ type: "playback", state: "loading", ...playing!, loading: true }), 100); // after the last play's "ended" (80 ms), as mehd orders them
+  setTimeout(() => still() && dispatchEvent({ type: "playback", state: "started", ...playing!, loading: true }), 120);
+  if (fail) {
+    setTimeout(() => {
+      if (!still()) return;
+      clearInterval(ticker);
+      const ended = { ...playing!, ended: true, continuing: false, loading: false, error: "loading failed" };
+      playing = null;
+      dispatchEvent({ type: "playback", state: "stopping", ...ended });
+      setTimeout(() => dispatchEvent({ type: "playback", state: "ended", ...ended }), 80);
+    }, 2500);
+    return;
+  }
+  setTimeout(() => still() && dispatchEvent({ type: "playback", state: "ready", ...playing!, loading: false }), slow ? 12_000 : 1600);
+}
+
+/** A seek: buffering until the picture moves again (a big jump takes a while, like a 4K remux). */
+function demoSeek(from: number, to: number): void {
+  const p = playing;
+  if (!p) return;
+  dispatchEvent({ type: "playback", state: "buffering", why: "seek", ...p });
+  setTimeout(() => playing && dispatchEvent({ type: "playback", state: "ready", ...playing }), Math.abs(to - from) > 300_000 ? 1500 : 150);
 }
 
 function playDemoVideo(v: MediaItem): Playing {
@@ -256,7 +289,7 @@ function playDemoVideo(v: MediaItem): Playing {
     if (park && playing.position_ms >= playing.duration_ms) void nextDemoTrailer();
   }, 1000);
   const p = playing;
-  setTimeout(() => dispatchEvent({ type: "playback", state: "started", ...p }), 50);
+  announce(p);
   return p;
 }
 
@@ -590,7 +623,7 @@ export const demoApi: Api = {
       if (playing && !playing.paused) playing = { ...playing, position_ms: Math.min(playing.position_ms + 1000, playing.duration_ms) };
     }, 1000);
     const p = playing;
-    setTimeout(() => dispatchEvent({ type: "playback", state: "started", ...p }), 50);
+    announce(p);
     return later({ ok: true, playing: p });
   },
   playing: () => later({ playing }, 10),
@@ -610,14 +643,20 @@ export const demoApi: Api = {
       dispatchEvent({ type: "playback", state: playing.paused ? "paused" : "playing", ...playing });
     } else if (playing && action !== "front" && action !== "stop") {
       const step = Number(action.slice(-2)) * 1000;
+      const from = playing.position_ms;
       playing = { ...playing, position_ms: Math.max(0, playing.position_ms + (action.startsWith("fwd") ? step : -step)) };
+      demoSeek(from, playing.position_ms);
     } else if (action === "stop") {
       endPlayback();
     }
     return later({ ok: action !== "front" }, 10);
   },
   seekTo: (ms) => {
-    if (playing) playing = { ...playing, position_ms: Math.max(0, Math.min(ms, playing.duration_ms)) };
+    if (playing) {
+      const from = playing.position_ms;
+      playing = { ...playing, position_ms: Math.max(0, Math.min(ms, playing.duration_ms)) };
+      demoSeek(from, playing.position_ms);
+    }
     return later({ ok: !!playing }, 10);
   },
   tracks: () => later(tracks, 10),
