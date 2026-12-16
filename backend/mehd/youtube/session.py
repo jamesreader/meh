@@ -11,7 +11,7 @@ from typing import Any
 import httpx
 
 from ..playback import OBS_PAUSE, OBS_TIME, PlaybackSession
-from .client import YTDL_FORMAT, cookies, watch_url, ytdlp_path
+from .client import YTDL_FALLBACK, YTDL_FORMAT, cookies, watch_url, ytdlp_path
 
 log = logging.getLogger(__name__)
 
@@ -48,6 +48,7 @@ class YouTubeSession(PlaybackSession):
         self.queue = queue  # Trailer Park: what plays next, and the overlay's extra info
         self._skipped: set[int] = set()
         self._sb_task: asyncio.Task | None = None
+        self._retried = False
 
     def snapshot(self) -> dict[str, Any]:
         snap = super().snapshot()
@@ -57,6 +58,7 @@ class YouTubeSession(PlaybackSession):
 
     async def start(self, video_id: str, resume: bool = False, video: dict[str, Any] | None = None) -> None:  # type: ignore[override]
         self.rating_key = video_id
+        self._retried = False
         self.item = video or {"source": "youtube", "id": video_id, "type": "video", "title": "", "subtitle": ""}
         self.title = self.item.get("title") or video_id
         self.duration_ms = int(self.item.get("duration_ms") or 0)
@@ -93,6 +95,16 @@ class YouTubeSession(PlaybackSession):
             await self.emit({"type": "playback", "state": "paused" if self.paused else "playing", **self.snapshot()})
 
     async def _on_event(self, msg: dict[str, Any]) -> None:
+        if (msg.get("event") == "end-file" and msg.get("reason") == "error" and not self.loaded
+                and not self._retried and self._ours(msg)):
+            # YouTube refused a stream (a 403 on one client's URLs): once more, HLS streams only
+            self._retried = True
+            log.warning("YouTube %s didn't open (%s): trying its HLS streams", self.rating_key,
+                        msg.get("file_error"))
+            task = asyncio.create_task(self._retry(), name=f"youtube-retry-{self.rating_key}")
+            self._messages.add(task)
+            task.add_done_callback(self._messages.discard)
+            return
         await super()._on_event(msg)
         if msg.get("event") == "file-loaded" and not self.duration_ms:
             with contextlib.suppress(Exception):
@@ -107,6 +119,16 @@ class YouTubeSession(PlaybackSession):
                     task = asyncio.create_task(self.mpv.seek(m["end_ms"] / 1000, "absolute"), name="sponsorblock-skip")
                     self._messages.add(task)
                     task.add_done_callback(self._messages.discard)
+
+    async def _retry(self) -> None:
+        try:
+            await self.mpv.set("ytdl-format", YTDL_FALLBACK)
+            res = await self.mpv.load(watch_url(self.rating_key), None, self.title)
+            if isinstance(res, dict) and isinstance(res.get("playlist_entry_id"), int):
+                self._entry_id = res["playlist_entry_id"]
+        except Exception as e:
+            log.warning("YouTube %s retry failed: %s", self.rating_key, e)
+            await self.end(stop_player=False)
 
     async def setup_tracks(self) -> None:
         # no Plex sidecars and no subtitle default for YouTube: just tell the UI what mpv has

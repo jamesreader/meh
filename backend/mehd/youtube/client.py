@@ -23,7 +23,14 @@ from urllib.parse import quote_plus
 log = logging.getLogger(__name__)
 
 # Renoir (lilfucker's APU) decodes VP9 and HEVC in hardware but not AV1: never pick AV1.
-YTDL_FORMAT = "bv*[vcodec!^=av01][height<=2160]+ba/b[vcodec!^=av01]/b"
+# No AV1 (the Ryzen iGPU can't decode it). Audio from the HLS manifest first: since 2026-12 the TV
+# client's https audio (251 and friends) answers 403 for some videos, even to yt-dlp's own headers,
+# and mpv then fails the whole file. The HLS audio (233/234) comes from the same client as the HLS
+# video that does play. Measured on lilfucker: 3 of 8 new trailers failed before, 0 after.
+YTDL_FORMAT = ("bv*[vcodec!^=av01][height<=2160]+ba[protocol^=m3u8]"
+               "/bv*[vcodec!^=av01][height<=2160]+ba/b[vcodec!^=av01]/b")
+# A second try when a video still won't open: video and audio both from the HLS manifest.
+YTDL_FALLBACK = "bv*[protocol^=m3u8][vcodec!^=av01]+ba[protocol^=m3u8]/b[vcodec!^=av01]/b"
 CACHE_S = 600
 COOKIES = Path.home() / ".config" / "meh" / "youtube-cookies.txt"
 

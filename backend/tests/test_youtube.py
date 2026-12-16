@@ -153,6 +153,7 @@ async def test_a_youtube_video_plays_on_our_player_with_sponsorblock(tmp_path):
         await s.start("vid00000001", video=normalize_video(entry(1, "A video")))
         assert fake.sent("loadfile")[0][1] == "https://www.youtube.com/watch?v=vid00000001"
         assert "av01" in fake.props["ytdl-format"] and fake.props["ytdl-format"].startswith("bv*[vcodec!^=av01]")
+        assert "+ba[protocol^=m3u8]" in fake.props["ytdl-format"]  # the TV client's https audio can 403
         assert fake.props["ytdl-raw-options"] == ""  # no cookies here: nothing marked watched
         await until(lambda: len(s.markers) == 2)
         assert [m["type"] for m in s.markers] == ["sponsor", "credits"]
@@ -199,3 +200,26 @@ async def test_the_daemon_runs_trailer_park_until_it_runs_out():
     await d.on_playback(nxt)
     await d._next_play
     assert d.park is None and sent[-1] == {"show": "meh"} and sent[-2]["continuing"] is False
+
+
+async def test_a_video_that_wont_open_is_tried_once_more_with_hls_streams(tmp_path):
+    from mehd.youtube.client import YTDL_FALLBACK
+
+    events = []
+
+    async def emit(e):
+        events.append(e)
+
+    async with FakeMpv(tmp_path / "mpv.sock") as fake, httpx.AsyncClient() as http:
+        mpv = Mpv(tmp_path / "mpv.sock", spawn=False)
+        s = YouTubeSession(mpv, None, emit, http=http, sponsorblock="off")
+        await s.start("vid00000001", video=normalize_video(entry(1, "A video")))
+        # a 403 on the TV client's audio: mpv gives up on the file before loading it
+        await fake.send({"event": "end-file", "reason": "error", "file_error": "loading failed",
+                         "playlist_entry_id": 1})
+        await until(lambda: len(fake.sent("loadfile")) == 2)
+        assert fake.props["ytdl-format"] == YTDL_FALLBACK and not s.ended
+        # it fails again: now the session ends (back to MEH.)
+        await fake.send({"event": "end-file", "reason": "error", "playlist_entry_id": 1})
+        await until(lambda: s.ended)
+        await mpv.close(quit_player=False)
