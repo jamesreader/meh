@@ -1,6 +1,6 @@
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { demoApi, isDemo } from "./demo";
-import type {
+import type { SettingsPatch,
   DaemonEvent, GroupAttr, SearchResults, GroupValue, Hub, Letter, LibraryView, LinkState, PersonPage, SortOption, Playing, PlayerTracks, Section, SectionPage, Settings,
   SwitchStatus, TitleDetail, MediaItem, ArtKind, Artwork, MatchResults,
 } from "./types";
@@ -114,7 +114,7 @@ export const liveApi = {
   tracks: () => call<PlayerTracks>("/api/player/tracks"),
   setTrack: (kind: "audio" | "subtitle", id: number | null) => call<PlayerTracks>("/api/player/tracks", json("POST", { kind, id })),
   settings: () => call<Settings>("/api/settings"),
-  patchSettings: (patch: { taglines?: boolean; switch_key?: number | null; menu?: "side" | "top" }) =>
+  patchSettings: (patch: SettingsPatch) =>
     call<Settings>("/api/settings", json("PATCH", patch)),
   switchStatus: () => call<SwitchStatus>("/api/switch"),
   flip: () => call<{ front: string | null }>("/api/switch", { method: "POST" }),

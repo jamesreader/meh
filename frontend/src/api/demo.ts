@@ -143,7 +143,10 @@ function find(id: string): MediaItem | undefined {
   return [...MOVIES, ...SHOWS, ...EXTRAS].find((x) => x.id === id);
 }
 
-let settings: Settings = { taglines: true, menu: "top", subtitle_languages: ["en"], switch: { key: null, label: null, learning: false } };
+let settings: Settings = {
+  taglines: true, menu: "top", subtitle_languages: ["en"], match_frame_rate: false, audio_passthrough: "off",
+  audio_channels: "auto", switch: { key: null, label: null, learning: false },
+};
 let playing: Playing | null = null;
 let ticker: ReturnType<typeof setInterval> | undefined;
 let tracks: PlayerTracks = { audio: [], subtitle: [] };
@@ -320,6 +323,9 @@ export const demoApi: Api = {
       ...settings,
       ...(patch.taglines !== undefined ? { taglines: patch.taglines } : {}),
       ...(patch.menu !== undefined ? { menu: patch.menu } : {}),
+      ...(patch.match_frame_rate !== undefined ? { match_frame_rate: patch.match_frame_rate } : {}),
+      ...(patch.audio_passthrough !== undefined ? { audio_passthrough: patch.audio_passthrough } : {}),
+      ...(patch.audio_channels !== undefined ? { audio_channels: patch.audio_channels } : {}),
       ...(patch.switch_key !== undefined ? { switch: { key: patch.switch_key, label: patch.switch_key ? "Home page" : null, learning: false } } : {}),
     };
     return later(settings, 10);

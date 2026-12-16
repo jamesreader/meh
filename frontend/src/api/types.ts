@@ -177,6 +177,7 @@ export interface Playing {
   markers?: Marker[]; // intro and credits (Plex Pass detection), for Skip
   next?: MediaItem | null; // the episode after this one
   continuing?: boolean; // ending, and the next episode starts right after
+  transcoding?: boolean; // direct play failed: Plex is converting it
 }
 
 /** Where Plex found an intro or the credits. `final`: the credits run to the end of the file. */
@@ -196,8 +197,16 @@ export interface Settings {
   taglines: boolean;
   menu: "side" | "top";
   subtitle_languages: string[];
+  match_frame_rate: boolean;
+  audio_passthrough: Passthrough;
+  audio_channels: Channels;
   switch: { key: number | null; label: string | null; learning: boolean };
 }
+export type Passthrough = "off" | "dd" | "ddp";
+export type Channels = "auto" | "stereo" | "5.1" | "7.1";
+export type SettingsPatch = Partial<Pick<Settings, "taglines" | "menu" | "match_frame_rate" | "audio_passthrough" | "audio_channels">> & {
+  switch_key?: number | null;
+};
 
 export interface SwitchStatus {
   available: boolean;
@@ -209,7 +218,7 @@ export interface SwitchStatus {
 
 export interface PlaybackEvent extends Playing {
   type: "playback";
-  state: "started" | "playing" | "paused" | "stopping" | "ended";
+  state: "started" | "playing" | "paused" | "stopping" | "ended" | "transcoding";
 }
 
 export type DaemonEvent =

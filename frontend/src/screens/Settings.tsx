@@ -1,7 +1,7 @@
 import { FocusContext, useFocusable } from "@noriginmedia/norigin-spatial-navigation";
 import { useEffect, useState } from "react";
 import { api, useDaemonEvents } from "../api/client";
-import type { Section, Settings as SettingsT } from "../api/types";
+import type { Channels, Passthrough, Section, Settings as SettingsT } from "../api/types";
 import { Button } from "../components/Button";
 import { MainNav } from "../components/MainNav";
 import { PLAIN_TAGLINE, pickTagline, useCopy, useTaglines } from "../copy";
@@ -16,6 +16,13 @@ interface Props {
 }
 
 const LEARN_SECONDS = 15;
+
+const PASS: Record<Passthrough, string> = { off: "Off", dd: "Dolby Digital", ddp: "Dolby Digital Plus" };
+const CHANNELS: Record<Channels, string> = { auto: "Automatic", stereo: "Stereo", "5.1": "5.1", "7.1": "7.1" };
+const cycle = <K extends string>(opts: Record<K, string>, cur: K): K => {
+  const ks = Object.keys(opts) as K[];
+  return ks[(ks.indexOf(cur) + 1) % ks.length];
+};
 
 export function Settings({ sections, settings, onChange, server, toast }: Props) {
   const copy = useCopy();
@@ -55,6 +62,9 @@ export function Settings({ sections, settings, onChange, server, toast }: Props)
   };
   const toggleMenu = async () => onChange(await api.patchSettings({ menu: settings.menu === "top" ? "side" : "top" }));
   const clear = async () => onChange(await api.patchSettings({ switch_key: null }));
+  const toggleRate = async () => onChange(await api.patchSettings({ match_frame_rate: !settings.match_frame_rate }));
+  const nextPass = async () => onChange(await api.patchSettings({ audio_passthrough: cycle(PASS, settings.audio_passthrough) }));
+  const nextChannels = async () => onChange(await api.patchSettings({ audio_channels: cycle(CHANNELS, settings.audio_channels) }));
 
   return (
     <FocusContext.Provider value={focusKey}>
@@ -65,7 +75,7 @@ export function Settings({ sections, settings, onChange, server, toast }: Props)
 
           <section className="setting">
             <div className="setting-text">
-              <h2>Taglines</h2>
+              <h2>Taglines <span className="setting-now">{settings.taglines ? "On" : "Off"}</span></h2>
               <p>Jokes in the loading screens, empty rows and errors. Off swaps every one for plain wording. Buttons are always plain.</p>
             </div>
             <Button focusKey="set:taglines" icon={settings.taglines ? "on" : "off"} onPress={toggleTaglines} className={`toggle${settings.taglines ? " on" : ""}`}>
@@ -75,7 +85,7 @@ export function Settings({ sections, settings, onChange, server, toast }: Props)
 
           <section className="setting">
             <div className="setting-text">
-              <h2>Menu</h2>
+              <h2>Menu <span className="setting-now">{settings.menu === "top" ? "Across the top" : "Left side"}</span></h2>
               <p>Down the left side, like Plex, or as a bar of tabs across the top.</p>
             </div>
             <Button focusKey="set:menu" icon={settings.menu === "top" ? "tabs" : "menu"} onPress={toggleMenu}>
@@ -104,6 +114,32 @@ export function Settings({ sections, settings, onChange, server, toast }: Props)
               <h2>Subtitles</h2>
               <p>On by default for everything, in {settings.subtitle_languages.join(", ").toUpperCase() || "EN"} when the file has it. Change them while playing: Down (or Menu) during a video brings up audio and subtitles.</p>
             </div>
+          </section>
+
+          <section className="setting">
+            <div className="setting-text">
+              <h2>Match frame rate <span className="setting-now">{settings.match_frame_rate ? "On" : "Off"}</span></h2>
+              <p>The TV switches to the video's own rate while it plays (23.976 for most films), so pans don't judder, then back. The screen goes dark for a moment at each switch; playback waits for it.</p>
+            </div>
+            <Button focusKey="set:rate" icon={settings.match_frame_rate ? "on" : "off"} onPress={toggleRate} className={`toggle${settings.match_frame_rate ? " on" : ""}`}>
+              {settings.match_frame_rate ? "On" : "Off"}
+            </Button>
+          </section>
+
+          <section className="setting">
+            <div className="setting-text">
+              <h2>Audio passthrough <span className="setting-now">{PASS[settings.audio_passthrough]}</span></h2>
+              <p>Sends Dolby audio to the TV as it is, for the TV or soundbar to decode. If a movie goes silent, the TV can't take that format: turn this down a step.</p>
+            </div>
+            <Button focusKey="set:pass" icon="audio" onPress={nextPass}>{PASS[settings.audio_passthrough]}</Button>
+          </section>
+
+          <section className="setting">
+            <div className="setting-text">
+              <h2>Audio channels <span className="setting-now">{CHANNELS[settings.audio_channels]}</span></h2>
+              <p>What everything else is mixed to. Automatic follows the TV.</p>
+            </div>
+            <Button focusKey="set:channels" icon="audio" onPress={nextChannels}>{CHANNELS[settings.audio_channels]}</Button>
           </section>
 
           <section className="setting">

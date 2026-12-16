@@ -244,3 +244,64 @@ async def test_the_daemon_starts_the_next_episode_and_lets_go_if_it_cant():
     await d._next_play
     assert sent[-2] == {"type": "playback", "state": "ended", "id": "bad", "continuing": False}
     assert sent[-1] == {"show": "meh"}
+
+
+async def test_audio_settings_quiet_osd_and_frame_rate(tmp_path, plex_transport):
+    transport, _ = plex_transport
+    events = []
+
+    async def emit(e):
+        events.append(e)
+
+    class Matcher:
+        settle_s = 0
+        calls: list[float] = []
+
+        async def match(self, fps):
+            self.calls.append(fps)
+            return 23.98
+
+    async with FakeMpv(tmp_path / "mpv.sock", [dict(t) for t in GT_TRACKS]) as fake, \
+            httpx.AsyncClient(transport=transport) as http:
+        fake.props["container-fps"] = 23.976
+        mpv = Mpv(tmp_path / "mpv.sock", spawn=False)
+        matcher = Matcher()
+        s = PlaybackSession(mpv, PlexServer(http, LOCAL, SERVER_TOKEN, IDENT), emit,
+                            display=matcher, passthrough="ddp", channels="5.1")
+        await s.start("127876")
+        assert fake.props["audio-spdif"] == "ac3,eac3" and fake.props["audio-channels"] == "5.1"
+        assert fake.props["osd-level"] == 0  # MEH. draws the controls; mpv draws nothing
+        await fake.send({"event": "file-loaded", "playlist_entry_id": 1})
+        await until(lambda: any(e.get("type") == "tracks" for e in events))
+        assert matcher.calls == [23.976]
+        # paused while the TV re-synced, then playing again; the UI never heard of that pause
+        pauses = [c[2] for c in fake.sent("set_property") if c[1] == "pause"]
+        assert pauses[-2:] == [True, False]
+        await fake.send({"event": "property-change", "id": 102, "name": "pause", "data": True})
+        await asyncio.sleep(0.05)
+        await s.end()
+
+
+async def test_direct_play_failure_falls_back_to_plex_transcoding(tmp_path, plex_transport):
+    transport, calls = plex_transport
+    events = []
+
+    async def emit(e):
+        events.append(e)
+
+    async with FakeMpv(tmp_path / "mpv.sock", [dict(t) for t in GT_TRACKS]) as fake, \
+            httpx.AsyncClient(transport=transport) as http:
+        mpv = Mpv(tmp_path / "mpv.sock", spawn=False)
+        s = PlaybackSession(mpv, PlexServer(http, LOCAL, SERVER_TOKEN, IDENT), emit)
+        await s.start("127876")
+        await fake.send({"event": "end-file", "reason": "error", "file_error": "unrecognized file format",
+                         "playlist_entry_id": 1})
+        await until(lambda: any(e.get("state") == "transcoding" for e in events))
+        url = fake.sent("loadfile")[-1][1]
+        assert "/video/:/transcode/universal/start.m3u8?" in url
+        assert "path=%2Flibrary%2Fmetadata%2F127876" in url and "offset=2561" in url  # from the resume point
+        assert not s.ended and s.snapshot()["transcoding"]
+        # a second failure ends it rather than looping
+        await fake.send({"event": "end-file", "reason": "error", "playlist_entry_id": 1})
+        await until(lambda: s.ended)
+        assert any(c.url.path == "/video/:/transcode/universal/stop" for c in calls)

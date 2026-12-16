@@ -144,7 +144,7 @@ Sources are matched on **external IDs**, not titles: Plex items carry `Guid` ent
 - [x] Spike A: stock mpv on lilfucker plays 4K HEVC with `hwdec=vaapi` (not `-copy`) and zero drops. **Passed 2026-12-15**, live in MEH. (F1: The Movie, 3840×1604 HEVC 23.976, vo=gpu-next): hwdec-current=vaapi, 0 dropped frames, mpv ~12% CPU, GPU ~26% busy. Plex HTPC needed ~80% CPU for the same class of file and stutters after resumes.
 - [x] Spike B: kiosk browser candidates run the UI at 4K. Chromium ran it through Phase 1; **superseded by the native shell** (Phase 2), which carries its own Chromium (Qt WebEngine)
 - [x] Spike C: UI ⇄ mpv window switching. **Superseded by the native shell**: one window, so there is nothing to switch and nothing to flash
-- [ ] Spike D: `xrandr` refresh switching to 23.976: how long the HDMI/ARC re-sync takes on the Hisense (moved to Phase 3, refresh-rate matching)
+- [ ] Spike D: `xrandr` refresh switching to 23.976: how long the HDMI/ARC re-sync takes on the Hisense (switching built in Phase 3; the re-sync time needs the TV on)
 - [x] Plex PIN link works end to end against FuturePlex (2026-12-15)
 
 ### Phase 1: Plex MVP *(done 2026-12-15; the on-TV checks wait for the TV)*
@@ -171,7 +171,11 @@ Sources are matched on **external IDs**, not titles: Plex items carry `Guid` ent
 ### Phase 3: playback polish
 - Done 2026-12-15: **Skip intro / Skip credits** from Plex's markers (OK skips while the pill is up, as in Plex), **auto-play the next episode** (at the end, or Next episode over the final credits; Back still stops), seek thumbnails from Plex's index files (the scrub bar).
 - Markers come from Plex Pass detection, which FuturePlex runs as a scheduled task (2–5 AM), so a show added today has none until tomorrow. Plex's "as a scheduled task and when media is added" setting would close that gap (James's call).
-- Still to do: refresh-rate matching, themed OSD, PipeWire-native audio, transcode fallback
+- Done overnight 2026-12-15/16:
+  - **Refresh-rate matching** (Settings → Match frame rate, off until tried on the TV): mehd switches HDMI-A-0 with xrandr to the video's rate at 4K (23.976 → 23.98, 24 → 24, 29.97 → 59.94; no 50 Hz on the Hisense, so 25/50 fps stays at 60), pauses while the TV re-syncs (2 s), and switches back when playback ends; auto-play keeps the rate. The xrandr side takes 0.2–0.3 s on lilfucker; the TV's own re-sync time (Spike D) still needs eyes on the TV.
+  - **Audio** (PipeWire-native: mpv 0.41's default `ao=pipewire`): Settings → Audio passthrough (Off / Dolby Digital / Dolby Digital Plus; PipeWire's HDMI sink already advertises AC3 and E-AC3) and Audio channels (Automatic / Stereo / 5.1 / 7.1). Off until James hears it.
+  - **Themed OSD:** mpv draws nothing over the video (`osd-level=0`); MEH.'s own controls cover pause and seeking.
+  - **Transcode fallback:** when mpv can't open a file, Plex's transcoder takes over from the same spot (HLS, H.264 up to 1080p, audio copied where possible), with a toast saying so.
 
 ### Phase 4: the title page
 - `titles/` merge layer keyed by external IDs; one title page for movies and shows; the dynamic primary button (Plex-only states first)

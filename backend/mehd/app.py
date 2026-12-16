@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 
 from . import __version__
 from .config import Settings
+from .display import RefreshMatcher
 from .player import Mpv, MpvError
 from .playback import PlaybackSession
 from .plex import (
@@ -71,6 +72,9 @@ class SettingsPatch(BaseModel):
     taglines: bool | None = None
     switch_key: int | None = None
     menu: Literal["side", "top"] | None = None
+    match_frame_rate: bool | None = None
+    audio_passthrough: Literal["off", "dd", "ddp"] | None = None
+    audio_channels: Literal["auto", "stereo", "5.1", "7.1"] | None = None
 
 
 class Hub:
@@ -110,6 +114,7 @@ class Daemon:
         self._next_play: asyncio.Task | None = None
         self.tv = RokuTV(self.http, settings.tv_host) if settings.tv_host else None
         self.prefs = Prefs(settings.state_dir)
+        self.display = RefreshMatcher()
         self.switcher = switcher if switcher is not None else Switcher.from_env()
         self.switch_button = SwitchButton(self.flip, self._learned, settings.remote_name,
                                           **({"listener_factory": listener_factory} if listener_factory else {}))
@@ -174,7 +179,10 @@ class Daemon:
         with contextlib.suppress(MpvError, OSError):
             await self.mpv.use_shell_if_up()
         session = PlaybackSession(self.mpv, self.server, self.on_playback, self.on_player_message,
-                                  tuple(self.prefs.get("subtitle_languages")))
+                                  tuple(self.prefs.get("subtitle_languages")),
+                                  display=self.display if self.prefs.get("match_frame_rate") else None,
+                                  passthrough=self.prefs.get("audio_passthrough"),
+                                  channels=self.prefs.get("audio_channels"))
         self.session = session
         try:
             await session.start(rating_key, resume=resume)
@@ -205,6 +213,9 @@ class Daemon:
             self._next_play = asyncio.create_task(self._play_next(str(nxt.get("id"))), name="play-next")
             return
         if event.get("type") == "playback" and event.get("state") == "ended":
+            # back to the TV's own refresh rate (auto-play keeps the video's: it's the same show)
+            with contextlib.suppress(Exception):
+                await self.display.restore()
             # mpv's window is gone; make sure the TV lands on MEH., not on whatever was under it.
             front = await asyncio.to_thread(self.switcher.front)
             if front != "plex":
@@ -553,6 +564,9 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
             "taglines": prefs["taglines"],
             "subtitle_languages": prefs["subtitle_languages"],
             "menu": prefs["menu"],
+            "match_frame_rate": prefs["match_frame_rate"],
+            "audio_passthrough": prefs["audio_passthrough"],
+            "audio_channels": prefs["audio_channels"],
             "switch": {"key": key, "label": key_label(key), "learning": d.switch_button.learning},
         }
 
@@ -566,8 +580,9 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
         values = patch.model_dump(exclude_unset=True)
         if "taglines" in values and values["taglines"] is not None:
             d.prefs.update(taglines=values["taglines"])
-        if values.get("menu") is not None:
-            d.prefs.update(menu=values["menu"])
+        for k in ("menu", "match_frame_rate", "audio_passthrough", "audio_channels"):
+            if values.get(k) is not None:
+                d.prefs.update(**{k: values[k]})
         if "switch_key" in values:
             code = values["switch_key"]
             if code is not None and is_reserved(code):

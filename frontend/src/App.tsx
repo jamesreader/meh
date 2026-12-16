@@ -20,7 +20,10 @@ import { FixMatch } from "./screens/FixMatch";
 
 type Boot = "splash" | "link" | "ready" | "down";
 
-const DEFAULT_SETTINGS: SettingsT = { taglines: true, menu: "top", subtitle_languages: ["en"], switch: { key: null, label: null, learning: false } };
+const DEFAULT_SETTINGS: SettingsT = {
+  taglines: true, menu: "top", subtitle_languages: ["en"], match_frame_rate: false, audio_passthrough: "off",
+  audio_channels: "auto", switch: { key: null, label: null, learning: false },
+};
 const SPLASH_MIN_MS = 900;
 
 export function App() {
@@ -88,7 +91,11 @@ function Shell() {
     if (e.type === "playback" && (e.state === "stopping" || e.state === "ended") && !e.continuing) nav.popIf("player");
     if (e.type === "playback" && e.state === "ended") invalidate(); // Resume points, Continue Watching, progress bars
     if (e.type === "ui" && e.show === "player" && nav.topName() !== "player") nav.push({ name: "player" });
-    if (e.type === "settings") setSettings({ taglines: e.taglines, menu: e.menu, subtitle_languages: e.subtitle_languages, switch: e.switch });
+    if (e.type === "settings") {
+      const { type: _type, ...s } = e;
+      setSettings(s as SettingsT);
+    }
+    if (e.type === "playback" && e.state === "transcoding") setToast("This file won't play directly. Plex is converting it.");
     if (e.type === "link" && e.state === "linked") load();
   }, [nav, load]);
   useDaemonEvents(onEvent);

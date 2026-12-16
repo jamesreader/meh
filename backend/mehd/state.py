@@ -43,6 +43,9 @@ class Prefs:
         "switch_key": None,  # evdev key code of the Plex HTPC <-> MEH. button; unbound until James picks
         "subtitle_languages": ["en"],
         "menu": "top",  # "top": a bar of tabs across the top; "side": Plex's left-hand menu
+        "match_frame_rate": False,  # the TV switches to the video's rate while it plays (off until tried on the TV)
+        "audio_passthrough": "off",  # "off", "dd" (AC3), "ddp" (AC3 + E-AC3): sent to the TV to decode
+        "audio_channels": "auto",  # "auto", "stereo", "5.1", "7.1": what mpv mixes PCM to
     }
 
     def __init__(self, state_dir: Path):

@@ -418,6 +418,26 @@ class PlexServer:
         sep = "&" if "?" in part_key else "?"
         return f"{self.base_url}{part_key}{sep}X-Plex-Token={quote(self.token)}"
 
+    def transcode_url(self, rating_key: str, session: str, offset_s: float = 0, max_kbps: int = 20000,
+                      resolution: str = "1920x1080") -> str:
+        """HLS from Plex's transcoder, for a file mpv can't play directly. Video is converted
+        (to H.264 at most `resolution`), audio copied where it can be. Token inside: player only.
+        Plex's child playlists and segments are tied to `session`, not the token."""
+        params = {
+            "path": f"/library/metadata/{rating_key}", "mediaIndex": 0, "partIndex": 0, "protocol": "hls",
+            "fastSeek": 1, "directPlay": 0, "directStream": 1, "directStreamAudio": 1, "videoQuality": 100,
+            "maxVideoBitrate": max_kbps, "videoResolution": resolution, "subtitles": "none",
+            "offset": int(offset_s), "session": session, "X-Plex-Session-Identifier": session,
+            "X-Plex-Client-Identifier": self.identity.client_id, "X-Plex-Product": self.identity.product,
+            # Plex picks its conversion profile by platform: Chrome's is the plain H.264/AAC one
+            "X-Plex-Platform": "Chrome", "X-Plex-Device": self.identity.platform, "X-Plex-Token": self.token,
+        }
+        return f"{self.base_url}/video/:/transcode/universal/start.m3u8?{urlencode(params)}"
+
+    async def stop_transcode(self, session: str) -> None:
+        await self.http.get(f"{self.base_url}/video/:/transcode/universal/stop", params={"session": session},
+                            headers=self.identity.headers(self.token))
+
     def stream_url(self, stream_key: str) -> str:
         """URL of a sidecar subtitle (e.g. a Bazarr .srt) for mpv's sub-add. Token inside: player only."""
         return f"{self.base_url}{stream_key}?X-Plex-Token={quote(self.token)}"

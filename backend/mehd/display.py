@@ -1,0 +1,112 @@
+"""Refresh-rate matching: the TV runs at the video's frame rate while it plays, so 23.976 film
+doesn't judder at 60 Hz, then goes back to what it was.
+
+xrandr on the box's X display does the switching. Only modes the TV offers at the current
+resolution are used (lilfucker's Hisense: 60, 59.94, 30, 29.97, 24, 23.98; no 50, so 25/50 fps
+video stays at 60). Of the rates that are a whole multiple of the video's, the highest wins:
+29.97 video gets 59.94 rather than 29.97, which keeps the UI over it smooth.
+"""
+
+import asyncio
+import logging
+import os
+import re
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+
+log = logging.getLogger(__name__)
+
+# 23.976 and 24 differ by 0.1 %: tight enough to tell them apart, loose enough for xrandr's
+# two-decimal rates (23.98 for 23.976).
+TOLERANCE = 0.0004
+
+Run = Callable[[list[str]], Awaitable[str]]
+
+
+@dataclass(frozen=True)
+class Mode:
+    output: str
+    size: str  # "3840x2160"
+    rate: float  # the current rate
+    rates: tuple[float, ...]  # every rate the output offers at this size
+
+
+def parse_xrandr(text: str) -> Mode | None:
+    """The connected output's current mode (the primary one if there are several)."""
+    output = size = None
+    current: float | None = None
+    rates: list[float] = []
+    primary_found = False
+    for line in text.splitlines():
+        if m := re.match(r"^(\S+) connected( primary)?", line):
+            if output and (primary_found or not m.group(2)):
+                continue  # keep the first connected output, or the primary one
+            output, primary_found, size, current, rates = m.group(1), bool(m.group(2)), None, None, []
+            continue
+        if re.match(r"^\S", line):
+            continue  # another output, or the Screen line
+        if output and size is None and (m := re.match(r"^\s+(\d+x\d+)\s+(.*)$", line)) and "*" in m.group(2):
+            size = m.group(1)
+            for tok in m.group(2).split():
+                rate = float(tok.rstrip("*+"))
+                rates.append(rate)
+                if "*" in tok:
+                    current = rate
+    if not output or not size or current is None:
+        return None
+    return Mode(output, size, current, tuple(rates))
+
+
+def pick_rate(fps: float, rates: tuple[float, ...]) -> float | None:
+    """The best rate for this frame rate, or None when no rate is a whole multiple of it."""
+    if not fps or fps <= 0:
+        return None
+    fits = [r for r in rates for k in (1, 2, 3) if abs(r - k * fps) / (k * fps) <= TOLERANCE]
+    return max(fits) if fits else None
+
+
+async def _xrandr(args: list[str]) -> str:
+    proc = await asyncio.create_subprocess_exec("xrandr", *args, stdout=asyncio.subprocess.PIPE,
+                                                stderr=asyncio.subprocess.PIPE, env=os.environ.copy())
+    out, err = await proc.communicate()
+    if proc.returncode:
+        raise RuntimeError(f"xrandr {' '.join(args)}: {err.decode(errors='replace').strip()}")
+    return out.decode(errors="replace")
+
+
+class RefreshMatcher:
+    """Switches the display to suit a video, and back when playback is over."""
+
+    def __init__(self, run: Run = _xrandr, settle_s: float = 2.0):
+        self.run = run
+        self.settle_s = settle_s  # the TV re-syncs after a switch: playback waits this long
+        self.original: Mode | None = None  # the mode before the first switch, to go back to
+
+    async def current(self) -> Mode | None:
+        return parse_xrandr(await self.run(["--query"]))
+
+    async def match(self, fps: float) -> float | None:
+        """Switch for a video at `fps`. Returns the new rate, or None if nothing changed."""
+        mode = await self.current()
+        if not mode:
+            return None
+        rate = pick_rate(fps, mode.rates)
+        if rate is None or abs(rate - mode.rate) < 0.005:
+            return None
+        if self.original is None:
+            self.original = mode
+        await self.run(["--output", mode.output, "--mode", mode.size, "--rate", f"{rate:.2f}"])
+        log.info("display %s %s: %.2f Hz -> %.2f Hz for %.3f fps", mode.output, mode.size, mode.rate, rate, fps)
+        return rate
+
+    async def restore(self) -> bool:
+        """Back to the rate from before playback. True if it switched."""
+        if self.original is None:
+            return False
+        orig, self.original = self.original, None
+        mode = await self.current()
+        if mode and abs(mode.rate - orig.rate) < 0.005:
+            return False
+        await self.run(["--output", orig.output, "--mode", orig.size, "--rate", f"{orig.rate:.2f}"])
+        log.info("display %s back to %.2f Hz", orig.output, orig.rate)
+        return True

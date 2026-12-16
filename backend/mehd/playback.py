@@ -9,10 +9,12 @@ are added to mpv, then the default subtitle is chosen explicitly once the file i
 import asyncio
 import contextlib
 import logging
+import uuid
 from collections.abc import Awaitable, Callable
 from typing import Any
 
 from . import tracks as tr
+from .display import RefreshMatcher
 from .player import Mpv
 from .plex import PlexServer, normalize_item, normalize_markers, part_streams
 
@@ -26,10 +28,16 @@ SKIP_LEAD_MS = 1000  # Skip shows a second early, and not for the last second of
 WATCHED_AT = 0.90  # fraction of the runtime that counts as watched
 OBS_TIME, OBS_PAUSE = 101, 102
 
+# Settings → Audio → Passthrough: the formats sent to the TV untouched (it decodes them). PipeWire's
+# HDMI sink on lilfucker advertises AC3 and E-AC3; DTS would need the TV to take it.
+SPDIF = {"off": "", "dd": "ac3", "ddp": "ac3,eac3"}
+CHANNELS = {"auto": "auto-safe", "stereo": "stereo", "5.1": "5.1", "7.1": "7.1"}
+
 
 class PlaybackSession:
     def __init__(self, mpv: Mpv, server: PlexServer, emit: Emit, on_message: OnMessage | None = None,
-                 sub_langs: tuple[str, ...] = tr.DEFAULT_SUB_LANGS, auto_next: bool = True):
+                 sub_langs: tuple[str, ...] = tr.DEFAULT_SUB_LANGS, auto_next: bool = True,
+                 display: RefreshMatcher | None = None, passthrough: str = "off", channels: str = "auto"):
         self.mpv = mpv
         self.server = server
         self.emit = emit
@@ -55,6 +63,11 @@ class PlaybackSession:
         self.next: dict[str, Any] | None = None  # the episode after this one
         self.finished = False  # played to the end (or Skip past the final credits)
         self._next_task: asyncio.Task | None = None
+        self.display = display  # refresh-rate matching, when Settings has it on
+        self.passthrough = passthrough
+        self.channels = channels
+        self.transcode: str | None = None  # Plex transcode session, once direct play has failed
+        self._settling = False  # paused by us while the TV switches rate: not the viewer's pause
 
     def snapshot(self) -> dict[str, Any]:
         return {
@@ -70,6 +83,7 @@ class PlaybackSession:
             "next": self.next,
             # ending, and the next episode starts right after: the UI keeps the player up
             "continuing": self.continuing,
+            "transcoding": self.transcode is not None,
         }
 
     @property
@@ -106,6 +120,11 @@ class PlaybackSession:
         # Plex flip pausing it, would otherwise load this one paused at the resume point.
         await self.mpv.set("pause", False)
         self.paused = False
+        # MEH. draws its own controls over the video: none of mpv's text or bars (subtitles stay)
+        with contextlib.suppress(Exception):
+            await self.mpv.set("osd-level", 0)
+            await self.mpv.set("audio-spdif", SPDIF.get(self.passthrough, ""))
+            await self.mpv.set("audio-channels", CHANNELS.get(self.channels, "auto-safe"))
         res = await self.mpv.load(self.server.part_url(part["key"]), offset_ms / 1000 or None, self.title)
         if isinstance(res, dict) and isinstance(res.get("playlist_entry_id"), int):
             self._entry_id = res["playlist_entry_id"]
@@ -132,7 +151,7 @@ class PlaybackSession:
         if ev == "property-change":
             if msg.get("id") == OBS_TIME and isinstance(msg.get("data"), (int, float)):
                 self.position_ms = int(msg["data"] * 1000)
-            elif msg.get("id") == OBS_PAUSE and isinstance(msg.get("data"), bool):
+            elif msg.get("id") == OBS_PAUSE and isinstance(msg.get("data"), bool) and not self._settling:
                 if msg["data"] != self.paused:
                     self.paused = msg["data"]
                     await self._report("paused" if self.paused else "playing")
@@ -142,6 +161,13 @@ class PlaybackSession:
             self.loaded = True
             # Don't block mpv's event reader on our own commands: set tracks up in a task.
             self._setup = asyncio.create_task(self.setup_tracks(), name=f"tracks-{self.rating_key}")
+        elif ev == "end-file" and self._ours(msg) and msg.get("reason") == "error" and not self.loaded \
+                and self.transcode is None and self.item.get("type") != "clip":
+            # mpv couldn't open the file as it is: ask Plex to convert it, from the same spot
+            log.warning("direct play failed (%s): falling back to Plex's transcoder", msg.get("file_error"))
+            task = asyncio.create_task(self._transcode(), name=f"transcode-{self.rating_key}")
+            self._messages.add(task)
+            task.add_done_callback(self._messages.discard)
         elif ev == "end-file" and self._ours(msg):
             await self.end(stop_player=False, finished=msg.get("reason") == "eof")
         elif ev == "ipc-closed":
@@ -155,10 +181,47 @@ class PlaybackSession:
                 self._messages.add(task)
                 task.add_done_callback(self._messages.discard)
 
+    async def _transcode(self) -> None:
+        self.transcode = uuid.uuid4().hex
+        try:
+            url = self.server.transcode_url(self.rating_key, self.transcode, self.position_ms / 1000)
+            # Plex's HLS starts at the offset already: mpv plays it from its own zero
+            res = await self.mpv.load(url, None, self.title)
+            if isinstance(res, dict) and isinstance(res.get("playlist_entry_id"), int):
+                self._entry_id = res["playlist_entry_id"]
+            await self.emit({"type": "playback", "state": "transcoding", **self.snapshot()})
+        except Exception as e:
+            log.warning("transcode fallback failed: %s", e)
+            await self.end(stop_player=False)
+
+    async def match_display(self) -> None:
+        """The TV to the video's frame rate (Settings → Match frame rate). Playback waits while
+        the TV re-syncs, so the first seconds aren't lost to a black screen."""
+        if not self.display:
+            return
+        try:
+            fps = await self.mpv.get("container-fps")
+            if not isinstance(fps, (int, float)):
+                return
+            was_paused = self.paused
+            self._settling = True
+            try:
+                if not was_paused:
+                    await self.mpv.set("pause", True)
+                if await self.display.match(float(fps)):
+                    await asyncio.sleep(self.display.settle_s)
+            finally:
+                if not was_paused:
+                    await self.mpv.set("pause", False)
+                self._settling = False
+        except Exception as e:
+            log.warning("refresh-rate matching failed: %s", e)
+
     # ---- tracks ------------------------------------------------------------------------------
 
     async def setup_tracks(self) -> None:
         """Add Plex's sidecar subtitles, then pick the default subtitle (on) and audio."""
+        await self.match_display()
         try:
             for s in self.streams:
                 if s["kind"] == "subtitle" and s["external"] and s["key"]:
@@ -259,6 +322,9 @@ class PlaybackSession:
                 with contextlib.suppress(asyncio.CancelledError):
                     await task
         await self._report("stopped")
+        if self.transcode:
+            with contextlib.suppress(Exception):
+                await self.server.stop_transcode(self.transcode)
         is_extra = self.item.get("type") == "clip"  # trailers and featurettes don't get watch state
         if not is_extra and (finished or (self.duration_ms and self.position_ms >= WATCHED_AT * self.duration_ms)):
             with contextlib.suppress(Exception):
