@@ -1,7 +1,7 @@
 import { FocusContext, useFocusable } from "@noriginmedia/norigin-spatial-navigation";
 import { useEffect, useState } from "react";
 import { api, useDaemonEvents } from "../api/client";
-import type { Channels, Passthrough, ReclinarrSettings, Section, Settings as SettingsT, TvMonitor, SponsorBlock, YouTubeStatus, MatchReport } from "../api/types";
+import type { Channels, Passthrough, ReclinarrSettings, Section, Settings as SettingsT, TvMonitor, SponsorBlock, YouTubeStatus, MatchReport, VoiceStatus } from "../api/types";
 import { Button } from "../components/Button";
 import { MainNav } from "../components/MainNav";
 import { PLAIN_TAGLINE, pickTagline, useCopy, useTaglines } from "../copy";
@@ -40,6 +40,15 @@ export function Settings({ sections, settings, onChange, server, toast }: Props)
   }, []);
   const patchRec = async (p: Parameters<typeof api.patchReclinarr>[0]) => setRec(await api.patchReclinarr(p));
   const nav = useNav();
+  const [voice, setVoice] = useState<VoiceStatus | null>(null);
+  const [talkError, setTalkError] = useState<string | null>(null);
+  useEffect(() => {
+    api.voice().then(setVoice, () => undefined);
+  }, []);
+  const learnTalk = async () => {
+    setTalkError(null);
+    setVoice(voice?.talk.learning ? await api.cancelTalkLearn() : await api.learnTalk());
+  };
   const [mc, setMc] = useState<MatchReport | null>(null);
   useEffect(() => {
     api.matchReport().then(setMc, () => undefined);
@@ -80,6 +89,18 @@ export function Settings({ sections, settings, onChange, server, toast }: Props)
       setYt(st);
       setYtCode(null);
       toast(state === "linked" ? `Signed in to YouTube${st.account?.name ? ` as ${st.account.name}` : ""}.` : "That code ran out. Try again.");
+      return;
+    }
+    if (e.type === "talk-learn") {
+      if (e.key !== null) {
+        setTalkError(null);
+        setVoice((v) => v && { ...v, talk: { key: e.key, label: e.label, learning: false } });
+        toast(`Hold ${e.label} and talk.`);
+      } else if (e.error === "timeout") {
+        setTalkError(null);
+        setVoice((v) => v && { ...v, talk: { ...v.talk, learning: false } });
+        toast("No button pressed. Nothing changed.");
+      } else setTalkError(e.error);
       return;
     }
     if (e.type !== "switch-learn") return;
@@ -181,6 +202,30 @@ export function Settings({ sections, settings, onChange, server, toast }: Props)
               <p>What everything else is mixed to. Automatic follows the TV.</p>
             </div>
             <Button focusKey="set:channels" icon="audio" onPress={nextChannels}>{CHANNELS[settings.audio_channels]}</Button>
+          </section>
+
+          <section className="setting">
+            <div className="setting-text">
+              <h2>Voice <span className="setting-now">{voice === null ? "" : voice.available ? "On" : "Not set up"}</span></h2>
+              <p>
+                {voice?.available
+                  ? <>Hold the voice remote's talk button and say it: “play Gran Turismo”, “get me Dune Part Three”, “turn it up”, “skip ahead five minutes”. Talk button: <strong>{voice.talk.label ?? "not set"}</strong></>
+                  : "Needs a speech-to-text server (MEH_STT_URL in the box's env file)."}
+              </p>
+              {voice?.talk.learning && <p className="setting-live">Press the remote's talk button…</p>}
+              {talkError && <p className="setting-error">{talkError}</p>}
+            </div>
+            {voice?.available && (
+              <div className="setting-actions">
+                <Button focusKey="set:talk" icon="mic" onPress={() => void api.voiceListen().catch(() => undefined)}>Try it</Button>
+                <Button focusKey="set:talkkey" icon={voice.talk.learning ? "close" : "remote"} onPress={() => void learnTalk()}>
+                  {voice.talk.learning ? "Cancel" : voice.talk.key ? "Change talk button" : "Set talk button"}
+                </Button>
+                {voice.talk.key !== null && !voice.talk.learning && (
+                  <Button focusKey="set:talkclear" icon="close" onPress={async () => setVoice(await api.clearTalkKey())}>Clear</Button>
+                )}
+              </div>
+            )}
           </section>
 
           <section className="setting">

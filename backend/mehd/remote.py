@@ -1,4 +1,5 @@
-"""The remote's buttons, read straight from evdev, for the Plex HTPC <-> MEH. test switch.
+"""The remote's buttons, read straight from evdev: the Plex HTPC <-> MEH. test switch and the
+voice remote's talk button.
 
 mehd listens (never grabs) to key devices, so whichever app has the screen still gets every
 key, and the switch works while Plex HTPC is in front. It only listens while a switch button
@@ -20,6 +21,7 @@ log = logging.getLogger(__name__)
 EV_KEY = 1
 EVENT = struct.Struct("qqHHi")  # struct input_event on 64-bit Linux: timeval, type, code, value
 PRESS = 1
+RELEASE = 0
 
 # Labels for the buttons a TV remote or air mouse is likely to have (linux/input-event-codes.h).
 KEY_NAMES = {
@@ -75,17 +77,19 @@ OnKey = Callable[[int], Awaitable[None]]
 
 
 class KeyListener:
-    """Calls on_key(code) for every key press on the matching devices. Rescans every few seconds."""
+    """Calls on_key(code) for every key press on the matching devices, and on_release(code) for
+    every release when that's set. Rescans every few seconds."""
 
     def __init__(self, on_key: OnKey, name_prefix: str | None = None, rescan_s: float = 5.0,
                  devices: Callable[[], list[str]] | None = None):
         self.on_key = on_key
+        self.on_release: OnKey | None = None
         self.name_prefix = name_prefix
         self.rescan_s = rescan_s
         self._devices = devices or (lambda: key_devices(self.name_prefix))
         self._fds: dict[str, int] = {}
         self._task: asyncio.Task | None = None
-        self._queue: asyncio.Queue[int] = asyncio.Queue()
+        self._queue: asyncio.Queue[tuple[int, int]] = asyncio.Queue()
 
     @property
     def running(self) -> bool:
@@ -140,19 +144,22 @@ class KeyListener:
             return
         for off in range(0, len(data) - EVENT.size + 1, EVENT.size):
             _, _, etype, code, value = EVENT.unpack_from(data, off)
-            if etype == EV_KEY and value == PRESS:
-                self._queue.put_nowait(code)
+            if etype == EV_KEY and (value == PRESS or (value == RELEASE and self.on_release)):
+                self._queue.put_nowait((code, value))
 
     async def _run(self) -> None:
         try:
             while True:
                 self._open_new()
                 try:
-                    code = await asyncio.wait_for(self._queue.get(), self.rescan_s)
+                    code, value = await asyncio.wait_for(self._queue.get(), self.rescan_s)
                 except asyncio.TimeoutError:
                     continue
                 try:
-                    await self.on_key(code)
+                    if value == PRESS:
+                        await self.on_key(code)
+                    elif self.on_release:
+                        await self.on_release(code)
                 except Exception:
                     log.exception("remote key handler failed")
         finally:
@@ -217,6 +224,80 @@ class SwitchButton:
         if code == self.code and time.monotonic() - self._last >= self.DEBOUNCE_S:
             self._last = time.monotonic()
             await self.on_switch()
+
+    async def close(self) -> None:
+        if self._learn_timeout:
+            self._learn_timeout.cancel()
+        await self.listener.stop()
+
+
+class TalkButton:
+    """The voice remote's talk button: held, it's push-to-talk (press starts listening, release
+    stops); tapped, it starts listening and the end of speech stops it. Bound and learned like the
+    switch button; unbound (the default), no device is opened for it."""
+
+    def __init__(self, on_down: Callable[[], Awaitable[None]], on_up: Callable[[], Awaitable[None]],
+                 on_learned: Callable[[int | None, str | None], Awaitable[None]],
+                 name_prefix: str | None = None, listener_factory=KeyListener, taken: Callable[[], set[int]] = set):
+        self.on_down = on_down
+        self.on_up = on_up
+        self.on_learned = on_learned
+        self.taken = taken  # other buttons' codes (the switch), which the talk button can't share
+        self.code: int | None = None
+        self.learning = False
+        self._learn_timeout: asyncio.Task | None = None
+        self.listener = listener_factory(self._on_key, name_prefix)
+        self.listener.on_release = self._on_release
+
+    def bind(self, code: int | None) -> None:
+        self.code = code
+        self._sync()
+
+    def _sync(self) -> None:
+        if self.code is not None or self.learning:
+            self.listener.start()
+        elif self.listener.running:
+            asyncio.create_task(self.listener.stop())
+
+    def learn(self, timeout_s: float = 15.0) -> None:
+        self.learning = True
+        self._sync()
+        if self._learn_timeout:
+            self._learn_timeout.cancel()
+        self._learn_timeout = asyncio.create_task(self._expire(timeout_s))
+
+    async def cancel_learn(self) -> None:
+        if self.learning:
+            self.learning = False
+            self._sync()
+            await self.on_learned(None, "timeout")
+
+    async def _expire(self, timeout_s: float) -> None:
+        await asyncio.sleep(timeout_s)
+        await self.cancel_learn()
+
+    async def _on_key(self, code: int) -> None:
+        if self.learning:
+            if is_reserved(code) or code in self.taken():
+                await self.on_learned(None, f"{key_label(code)} is already taken. Press another button.")
+                return
+            self.learning = False
+            if self._learn_timeout:
+                self._learn_timeout.cancel()
+            self.code = code
+            self._ignore_release = True  # the press that taught it doesn't also start listening
+            await self.on_learned(code, None)
+            self._sync()
+            return
+        if code == self.code:
+            await self.on_down()
+
+    async def _on_release(self, code: int) -> None:
+        if code == self.code:
+            if getattr(self, "_ignore_release", False):
+                self._ignore_release = False
+                return
+            await self.on_up()
 
     async def close(self) -> None:
         if self._learn_timeout:

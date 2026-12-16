@@ -232,3 +232,15 @@ def test_match_check_endpoints(tmp_path, plex_transport):
         assert c.post("/api/matchcheck/123/fix").status_code == 404
         assert c.patch("/api/matchcheck", json={"autofix": True}).json()["autofix"] is True
         assert c.post("/api/matchcheck/run").json()["running"] is True
+
+
+def test_voice_endpoints(tmp_path, plex_transport):
+    transport, _ = plex_transport
+    with linked_client(tmp_path, transport) as c:
+        v = c.get("/api/voice").json()
+        assert v["available"] is False and v["talk"] == {"key": None, "label": None, "learning": False}
+        out = c.post("/api/voice/say", json={"text": "Pause."}).json()
+        assert out["state"] == "done" and out["reply"] == "Nothing's playing."
+        assert c.post("/api/voice/say", json={"text": "search for tom hanks"}).json()["go"] == {"name": "search", "query": "tom hanks"}
+        assert c.post("/api/voice/hear", content=b"RIFF....").status_code == 409  # no speech-to-text set up
+        assert c.post("/api/voice/say", json={"text": ""}).status_code == 422

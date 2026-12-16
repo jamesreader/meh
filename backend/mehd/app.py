@@ -8,7 +8,7 @@ from contextlib import asynccontextmanager
 from typing import Any, Literal
 
 import httpx
-from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi import Path as PathParam
 from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -30,7 +30,9 @@ from .plex import (
 from .reclinarr import ArrError, Radarr, Reclinarr, Sonarr
 from .reclinarr.service import identify as identify_title
 from .matchcheck import MatchCheck, llm_asker
-from .remote import SwitchButton, is_reserved, key_label
+from .remote import SwitchButton, TalkButton, is_reserved, key_label
+from .voice.actions import VoiceActions
+from .voice.service import Voice
 from .state import Prefs, StateStore
 from .titles import PlexIndex, TitleKey
 from .tv import RokuTV
@@ -100,6 +102,10 @@ class YouTubeSubscribe(BaseModel):
     on: bool
 
 
+class VoiceSay(BaseModel):
+    text: str = Field(min_length=1, max_length=300)
+
+
 class ParkStart(BaseModel):
     channel: str
 
@@ -165,6 +171,11 @@ class Daemon:
         self.switcher = switcher if switcher is not None else Switcher.from_env()
         self.switch_button = SwitchButton(self.flip, self._learned, settings.remote_name,
                                           **({"listener_factory": listener_factory} if listener_factory else {}))
+        self.voice = Voice(self.http, settings.stt_url, VoiceActions(self), self.events.broadcast,
+                           llm_url=settings.llm_url, llm_model=settings.llm_model, mic=settings.voice_mic)
+        self.talk_button = TalkButton(lambda: self.voice.press(), self.voice.release, self._talk_learned, settings.remote_name,
+                                      taken=lambda: {self.prefs.get("switch_key")} - {None},
+                                      **({"listener_factory": listener_factory} if listener_factory else {}))
 
     async def restore(self) -> None:
         token = self.state.get("plex_token")
@@ -181,6 +192,13 @@ class Daemon:
             except Exception as e:
                 log.warning("Plex token present but no server reachable yet: %s", e)
         self.switch_button.bind(self.prefs.get("switch_key"))
+        if self.voice.available:
+            self.talk_button.bind(self.prefs.get("talk_key"))
+
+    async def _talk_learned(self, code: int | None, error: str | None) -> None:
+        if code is not None:
+            self.prefs.update(talk_key=code)
+        await self.events.broadcast({"type": "talk-learn", "key": code, "label": key_label(code), "error": error})
 
     # ---- the Plex HTPC <-> MEH. test switch -----------------------------------------------------
 
@@ -404,6 +422,8 @@ class Daemon:
         if self.reclinarr:
             await self.reclinarr.close()
         await self.switch_button.close()
+        await self.talk_button.close()
+        await self.voice.close()
         if self.link_task:
             self.link_task.cancel()
         if self.session:
@@ -843,6 +863,62 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
             d.google_link.cancel()
         d.google.sign_out()
         return yt_view()
+
+    # ---- voice -------------------------------------------------------------------------------
+
+    def voice_status() -> dict[str, Any]:
+        d = daemon()
+        key = d.prefs.get("talk_key")
+        return {"available": d.voice.available, "understands": bool(d.settings.llm_url), "busy": d.voice.busy,
+                "talk": {"key": key, "label": key_label(key), "learning": d.talk_button.learning}}
+
+    @app.get("/api/voice")
+    async def voice_get() -> dict[str, Any]:
+        return voice_status()
+
+    @app.post("/api/voice/listen")
+    async def voice_listen() -> dict[str, Any]:
+        """The UI's Talk: listen until the speaking stops (or Talk is pressed again)."""
+        await daemon().voice.press(hands_free=True)
+        return voice_status()
+
+    @app.post("/api/voice/stop")
+    async def voice_stop() -> dict[str, Any]:
+        await daemon().voice.stop()
+        return voice_status()
+
+    @app.post("/api/voice/say")
+    async def voice_say(req: VoiceSay) -> dict[str, Any]:
+        """Act on words as if they'd been said (typed tests, and the demo)."""
+        return await daemon().voice.say(req.text)
+
+    @app.post("/api/voice/hear")
+    async def voice_hear(request: Request) -> dict[str, Any]:
+        """Act on a recording (a WAV body), as if it had come from the mic."""
+        d = daemon()
+        if not d.voice.available:
+            raise HTTPException(409, "no speech-to-text server (MEH_STT_URL)")
+        body = await request.body()
+        if not body.startswith(b"RIFF") or len(body) > 5_000_000:
+            raise HTTPException(400, "send a WAV file")
+        return await d.voice.hear(body)
+
+    @app.post("/api/voice/learn")
+    async def voice_learn() -> dict[str, Any]:
+        daemon().talk_button.learn()
+        return voice_status()
+
+    @app.delete("/api/voice/learn")
+    async def voice_learn_cancel() -> dict[str, Any]:
+        await daemon().talk_button.cancel_learn()
+        return voice_status()
+
+    @app.delete("/api/voice/key")
+    async def voice_key_clear() -> dict[str, Any]:
+        d = daemon()
+        d.prefs.update(talk_key=None)
+        d.talk_button.bind(None)
+        return voice_status()
 
     # ---- Match check -------------------------------------------------------------------------
 

@@ -7,7 +7,7 @@ export type Route =
   | { name: "home" }
   | { name: "library"; sectionId: string; title: string; kind: "movie" | "show" }
   | { name: "settings" }
-  | { name: "search" }
+  | { name: "search"; query?: string }
   | { name: "title"; id: string }
   | { name: "season"; id: string; showId: string | null; showTitle: string }
   | { name: "person"; id: string; personName: string; photo: string | null }

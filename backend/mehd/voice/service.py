@@ -1,0 +1,148 @@
+"""The voice loop: listen, transcribe, understand, act, and tell the UI each step.
+
+Events (type "voice") for the UI's bubble:
+  listening {level}      thinking {heard}      done {heard, reply, go}      error {heard?, reply}
+"""
+
+import asyncio
+import contextlib
+import logging
+import time
+from collections.abc import AsyncIterator, Awaitable, Callable
+from typing import Any
+
+import httpx
+
+from . import intent as intents
+from .audio import Utterance, mic_chunks, wav_bytes
+from .stt import transcribe
+
+log = logging.getLogger(__name__)
+
+TAP_S = 0.4  # a press shorter than this is a tap: keep listening until the speaking stops
+MIN_SPEECH_S = 0.3
+
+Act = Callable[[dict[str, Any], str], Awaitable[dict[str, Any]]]
+Emit = Callable[[dict[str, Any]], Awaitable[None]]
+
+
+class Voice:
+    def __init__(self, http: httpx.AsyncClient, stt_url: str | None, act: Act, emit: Emit,
+                 llm_url: str | None = None, llm_model: str = "default", mic: str | None = None,
+                 chunks: Callable[[], AsyncIterator[bytes]] | None = None):
+        self.http = http
+        self.stt_url = stt_url
+        self.llm_url, self.llm_model = llm_url, llm_model
+        self.act = act
+        self.emit = emit
+        self.chunks = chunks or (lambda: mic_chunks(mic))
+        self.utterance: Utterance | None = None
+        self._task: asyncio.Task | None = None
+        self._pressed_at = 0.0
+
+    @property
+    def available(self) -> bool:
+        return bool(self.stt_url)
+
+    @property
+    def busy(self) -> bool:
+        return self._task is not None and not self._task.done()
+
+    # ---- the talk button and the UI's Talk ----------------------------------------------------
+
+    async def press(self, hands_free: bool = False) -> None:
+        """Start listening; pressed again while listening, stop."""
+        if self.utterance is not None:
+            self.utterance.stop()
+            return
+        if self.busy:  # still working out the last one
+            return
+        if not self.available:
+            await self.emit({"type": "voice", "state": "error", "reply": "Voice needs a speech-to-text server (MEH_STT_URL)."})
+            return
+        self._pressed_at = time.monotonic()
+        self.utterance = Utterance(self.chunks(), hands_free=hands_free)
+        self._task = asyncio.create_task(self._run(self.utterance), name="voice")
+
+    async def release(self) -> None:
+        u = self.utterance
+        if u is None:
+            return
+        if time.monotonic() - self._pressed_at < TAP_S:
+            u.hands_free = True  # a tap: listen until they stop talking
+        else:
+            u.stop()
+
+    async def stop(self) -> None:
+        if self.utterance is not None:
+            self.utterance.stop()
+
+    async def close(self) -> None:
+        if self._task:
+            self._task.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await self._task
+
+    async def _level(self, lv: float) -> None:
+        await self.emit({"type": "voice", "state": "listening", "level": round(lv, 2)})
+
+    async def _run(self, u: Utterance) -> None:
+        try:
+            await self.emit({"type": "voice", "state": "listening", "level": 0})
+            try:
+                pcm = await u.record(self._level)
+            except OSError as e:
+                log.warning("voice: no mic: %s", e)
+                await self.emit({"type": "voice", "state": "error", "reply": "No microphone found."})
+                return
+            finally:
+                self.utterance = None
+            if not u.heard_speech or len(pcm) < MIN_SPEECH_S * 32000:
+                await self.emit({"type": "voice", "state": "error", "reply": "Didn't hear anything."})
+                return
+            await self.hear(wav_bytes(pcm))
+        except Exception:
+            log.exception("voice failed")
+            await self.emit({"type": "voice", "state": "error", "reply": "Something went wrong. Try again."})
+
+    # ---- from sound, or from words ------------------------------------------------------------
+
+    async def hear(self, wav: bytes) -> dict[str, Any]:
+        await self.emit({"type": "voice", "state": "thinking", "heard": None})
+        try:
+            assert self.stt_url
+            text = await transcribe(self.http, self.stt_url, wav)
+        except Exception as e:
+            log.warning("voice: speech-to-text failed: %s", e)
+            out = {"type": "voice", "state": "error", "reply": "Couldn't reach speech-to-text."}
+            await self.emit(out)
+            return out
+        if not text:
+            out = {"type": "voice", "state": "error", "reply": "Didn't catch that."}
+            await self.emit(out)
+            return out
+        return await self.say(text)
+
+    async def say(self, text: str) -> dict[str, Any]:
+        """Act on words (from speech-to-text, or typed for a test)."""
+        await self.emit({"type": "voice", "state": "thinking", "heard": text})
+        t0 = time.monotonic()
+        meant = intents.quick(text)
+        if meant is None and self.llm_url:
+            try:
+                hints_for = getattr(self.act, "hints", None)
+                hints = await hints_for(text) if hints_for else []
+                meant = await intents.understand(self.http, self.llm_url, self.llm_model, text, hints)
+            except Exception as e:
+                log.warning("voice: the LLM didn't answer (%s); using simple rules", e)
+        if meant is None:
+            meant = intents.rules(text)
+        try:
+            done = await self.act(meant, text)
+        except Exception:
+            log.exception("voice action failed: %s", meant)
+            done = {"reply": "That didn't work.", "go": None}
+        log.info("voice: %r -> %s -> %s (%.2fs)", text, meant, done.get("reply"), time.monotonic() - t0)
+        out = {"type": "voice", "state": "done", "heard": text, "intent": meant, **done}
+        await self.emit(out)
+        return out

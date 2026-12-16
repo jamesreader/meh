@@ -16,6 +16,7 @@ import { Search } from "./screens/Search";
 import { Settings } from "./screens/Settings";
 import { RemoteTitle } from "./screens/RemoteTitle";
 import { MatchReview } from "./screens/MatchReview";
+import { VoiceBubble } from "./components/VoiceBubble";
 import { Title } from "./screens/Title";
 import { Channel, YouTube } from "./screens/YouTube";
 import { ArtworkPicker } from "./screens/ArtworkPicker";
@@ -211,6 +212,7 @@ function Shell() {
         <div className={`app menu-${settings.menu}`}>
           {screen}
           {toast && <div className="toast">{toast}</div>}
+          <VoiceBubble />
         </div>
       </MenuContext.Provider>
     </TaglinesContext.Provider>

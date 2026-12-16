@@ -66,11 +66,13 @@ class PlexIndex:
     def __init__(self, server: Any):
         self.server = server
         self.by_id: dict[str, str] = {}  # "movie:tmdb:603" -> rating key
+        self.titles: list[dict[str, Any]] = []  # every movie and show: id, kind, title, year (voice matches names here)
         self.built_at = 0.0
         self._lock = asyncio.Lock()
 
     async def refresh(self) -> None:
         by_id: dict[str, str] = {}
+        titles: list[dict[str, Any]] = []
         for section in await self.server.sections():
             kind = section.get("type")
             if kind not in ("movie", "show"):
@@ -79,7 +81,10 @@ class PlexIndex:
                 rk = str(meta.get("ratingKey"))
                 for scheme, value in guids(meta).items():
                     by_id.setdefault(f"{kind}:{scheme}:{value}", rk)
+                titles.append({"id": rk, "kind": kind, "title": meta.get("title") or "", "year": meta.get("year"),
+                               "added": meta.get("addedAt") or 0})
         self.by_id = by_id
+        self.titles = titles
         self.built_at = time.monotonic()
         log.info("Plex index: %d external ids", len(by_id))
 

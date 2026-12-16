@@ -18,6 +18,7 @@ import contextlib
 import logging
 import re
 import time
+import unicodedata
 from collections import Counter
 from collections.abc import Awaitable, Callable
 from datetime import datetime, timezone
@@ -299,7 +300,7 @@ class Reclinarr:
 
 
 def _norm(title: str) -> str:
-    t = title.lower().replace("&", "and")
+    t = unicodedata.normalize("NFKD", title).encode("ascii", "ignore").decode().lower().replace("&", "and")  # TÁR is "tar"
     return re.sub(r"[^a-z0-9]+", " ", t).strip()
 
 

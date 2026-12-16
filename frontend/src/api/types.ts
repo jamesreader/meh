@@ -296,6 +296,21 @@ export interface VideoState {
 }
 export type SponsorBlock = "off" | "button" | "auto";
 
+/** Voice: is it set up, and the voice remote's talk button. */
+export interface VoiceStatus {
+  available: boolean; // a speech-to-text server is configured
+  understands: boolean; // the local LLM is there for anything past the everyday commands
+  busy: boolean;
+  talk: { key: number | null; label: string | null; learning: boolean };
+}
+/** Where a voice command sends the UI. */
+export type VoiceGo =
+  | { name: "home" }
+  | { name: "back" }
+  | { name: "youtube" }
+  | { name: "title"; id: string }
+  | { name: "search"; query: string };
+
 /** One movie Match check thinks Plex has matched wrong (or can't tell). */
 export interface MatchFinding {
   id: string;
@@ -373,5 +388,10 @@ export type DaemonEvent =
   | { type: "switch-learn"; key: number | null; label: string | null; error: string | null }
   | { type: "ui"; show: "player" | "video" }
   | { type: "arrival"; key: string; id: string; title: string }
+  | { type: "voice"; state: "listening"; level: number }
+  | { type: "voice"; state: "thinking"; heard: string | null }
+  | { type: "voice"; state: "done"; heard: string; reply: string; go: VoiceGo | null }
+  | { type: "voice"; state: "error"; reply: string; heard?: string | null }
+  | { type: "talk-learn"; key: number | null; label: string | null; error: string | null }
   | { type: "matchcheck"; state: "done"; checked: number; wrong: number; doubtful: number; fixed: number }
   | ({ type: "youtube-link"; state: "linked" | "expired" | "denied" } & YouTubeStatus);

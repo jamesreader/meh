@@ -552,3 +552,29 @@ html.meh-video #root, html.meh-video .app { background: transparent !important; 
 
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes slide-in { from { transform: translateX(3rem); opacity: 0; } to { transform: none; opacity: 1; } }
+
+/* voice: what it heard and what it did, over everything */
+.voice {
+  position: fixed; left: 50%; bottom: 6rem; transform: translateX(-50%); z-index: 60;
+  display: flex; align-items: center; gap: 1.4rem; min-width: 26rem; max-width: 70rem;
+  padding: 1.2rem 2.2rem 1.2rem 1.2rem; border-radius: 4rem;
+  background: rgb(18 20 27 / 0.92); box-shadow: 0 1rem 3rem rgb(0 0 0 / 0.5); backdrop-filter: blur(1rem);
+  animation: voice-in 160ms ease-out;
+}
+@keyframes voice-in { from { transform: translate(-50%, 1rem); } }  /* no fade: never stuck invisible if animations stall */
+.voice-mic {
+  width: 4.4rem; height: 4.4rem; border-radius: 50%; flex: 0 0 auto; display: grid; place-items: center;
+  background: var(--accent); color: #111;
+}
+.voice-mic svg { width: 2.2rem; height: 2.2rem; }
+.voice-error .voice-mic { background: #3a3f4c; color: var(--fg); }
+.voice-bars { display: flex; gap: 0.3rem; align-items: center; height: 2.4rem; }
+.voice-bars span { width: 0.4rem; height: 100%; border-radius: 0.2rem; background: #111; transition: transform 90ms linear; }
+.voice-heard { font-size: 1.6rem; font-weight: 600; }
+.voice-reply { font-size: 1.3rem; color: var(--muted); margin-top: 0.2rem; }
+.voice-error .voice-reply { color: var(--fg); }
+.voice-dots { display: flex; gap: 0.4rem; margin-top: 0.5rem; }
+.voice-dots span { width: 0.6rem; height: 0.6rem; border-radius: 50%; background: var(--muted); animation: voice-dot 900ms infinite ease-in-out; }
+.voice-dots span:nth-child(2) { animation-delay: 150ms; }
+.voice-dots span:nth-child(3) { animation-delay: 300ms; }
+@keyframes voice-dot { 50% { opacity: 0.25; } }

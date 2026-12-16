@@ -53,11 +53,13 @@ function Key({ label, icon, focusKey, wide, primary, onPress }: {
  * Letters and digits in a grid, then Space, Delete and Clear: typing with arrows and OK. With
  * `onSubmit`, a Search key along the bottom (for searches that run on demand, not as you type).
  */
-export function Keyboard({ onKey, onSpace, onDelete, onClear, onSubmit, submitLabel = "Search" }: {
+export function Keyboard({ onKey, onSpace, onDelete, onClear, onSubmit, onTalk, submitLabel = "Search" }: {
   onKey: (c: string) => void;
   onSpace: () => void;
   onDelete: () => void;
   onClear: () => void;
+  /** Say it instead (when voice is set up): listens until the speaking stops. */
+  onTalk?: () => void;
   onSubmit?: () => void;
   submitLabel?: string;
 }) {
@@ -70,6 +72,7 @@ export function Keyboard({ onKey, onSpace, onDelete, onClear, onSubmit, submitLa
         <Key label="Space" focusKey="kb:space" wide onPress={onSpace} />
         <Key label="Delete" icon="backspace" focusKey="kb:delete" onPress={onDelete} />
         <Key label="Clear" icon="close" focusKey="kb:clear" onPress={onClear} />
+        {onTalk && <Key label="Talk" icon="mic" focusKey="kb:talk" onPress={onTalk} />}
         {onSubmit && <Key label={submitLabel} icon="search" focusKey="kb:submit" wide primary onPress={onSubmit} />}
       </div>
     </FocusContext.Provider>

@@ -345,6 +345,11 @@ class PlexServer:
             await asyncio.sleep(every)
         return False
 
+    async def all_leaves(self, show_key: str) -> list[dict[str, Any]]:
+        """Every episode of a show in order, raw (parentIndex, index, viewCount, viewOffset...)."""
+        mc = await self._get(f"/library/metadata/{quote(show_key)}/allLeaves")
+        return list(mc.get("Metadata") or [])
+
     async def next_episode(self, meta: dict[str, Any]) -> dict[str, Any] | None:
         """The episode after this one in the show's order, across seasons (None after the last)."""
         show = meta.get("grandparentRatingKey")

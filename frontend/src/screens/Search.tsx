@@ -21,7 +21,12 @@ const DEBOUNCE_MS = 300;
 export function Search({ sections }: { sections: Section[] }) {
   const nav = useNav();
   const menu = useContext(MenuContext);
-  const [query, setQuery] = useState(() => (nav.top.memo?.query as string | undefined) ?? "");
+  const said = nav.top.route.name === "search" ? nav.top.route.query : undefined;  // "search for dune", said
+  const [query, setQuery] = useState(() => (nav.top.memo?.query as string | undefined) ?? said ?? "");
+  const [canTalk, setCanTalk] = useState(false);
+  useEffect(() => {
+    api.voice().then((v) => setCanTalk(v.available), () => undefined);
+  }, []);
   const [results, setResults] = useState<SearchResults | null>(null);
   const [busy, setBusy] = useState(false);
   const copy = useCopy();
@@ -82,7 +87,8 @@ export function Search({ sections }: { sections: Section[] }) {
               <span className="caret" />
             </div>
             <Keyboard onKey={(c) => update(query + c)} onSpace={() => query && !query.endsWith(" ") && update(`${query} `)}
-              onDelete={() => update(query.slice(0, -1))} onClear={() => update("")} />
+              onDelete={() => update(query.slice(0, -1))} onClear={() => update("")}
+              onTalk={canTalk ? () => void api.voiceListen().catch(() => undefined) : undefined} />
           </div>
           <div className="search-results">
             {!query && <p className="row-empty">Movies, shows, episodes and people on Plex, and anything Radarr or Sonarr can get.</p>}

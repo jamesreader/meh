@@ -3,7 +3,7 @@ import { markerAt } from "./types";
 import { dispatchEvent } from "./client";
 import type {
   ArtKind, GetResult, GroupAttr, LibraryView, MatchResults, ParkView, ReclinarrSettings, TitleState, TvMonitor,
-  MatchReport, VideoState, YouTubeStatus,
+  MatchReport, VideoState, VoiceStatus, YouTubeStatus,
   Hub, MediaItem, PersonPage, Playing, PlayerTracks, Section, Settings, TitleDetail, Track,
 } from "./types";
 
@@ -290,7 +290,57 @@ let matchReport: MatchReport = {
   ],
 };
 
+let voice: VoiceStatus = { available: true, understands: true, busy: false, talk: { key: null, label: null, learning: false } };
+let voiceRun = 0;
+
+/** A pretend voice command: listening (with a moving level), what it heard, what it did. */
+function demoListen(said = "search for dune") {
+  const run = ++voiceRun;
+  let n = 0;
+  const t = setInterval(() => {
+    if (run !== voiceRun) return clearInterval(t);
+    n++;
+    const lv = n < 4 ? 0.05 : n < 14 ? 0.3 + 0.5 * Math.abs(Math.sin(n * 1.3)) : 0.04;
+    dispatchEvent({ type: "voice", state: "listening", level: lv });
+    if (n >= 18) {
+      clearInterval(t);
+      dispatchEvent({ type: "voice", state: "thinking", heard: said });
+      setTimeout(() => {
+        if (run !== voiceRun) return;
+        const q = said.replace(/^search for /, "");
+        dispatchEvent({ type: "voice", state: "done", heard: said, reply: `Searching for “${q}”.`, go: { name: "search", query: q } });
+      }, 700);
+    }
+  }, 100);
+}
+
 export const demoApi: Api = {
+  voice: () => later(voice, 50),
+  voiceListen: () => {
+    demoListen();
+    return later(voice, 10);
+  },
+  voiceStop: () => later(voice, 10),
+  voiceSay: (text) => {
+    demoListen(text);
+    return later({ reply: "" }, 10);
+  },
+  learnTalk: () => {
+    voice = { ...voice, talk: { ...voice.talk, learning: true } };
+    setTimeout(() => {
+      voice = { ...voice, talk: { key: 582, label: "Voice assistant", learning: false } };
+      dispatchEvent({ type: "talk-learn", key: 582, label: "Voice assistant", error: null });
+    }, 2000);
+    return later(voice, 50);
+  },
+  cancelTalkLearn: () => {
+    voice = { ...voice, talk: { ...voice.talk, learning: false } };
+    return later(voice, 50);
+  },
+  clearTalkKey: () => {
+    voice = { ...voice, talk: { key: null, label: null, learning: false } };
+    return later(voice, 50);
+  },
   matchReport: () => later(matchReport, 150),
   runMatchCheck: () => {
     matchReport = { ...matchReport, running: true };

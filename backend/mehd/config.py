@@ -36,6 +36,8 @@ class Settings:
     google_client_secret: str | None = None
     llm_url: str | None = None  # the local LLM (OpenAI-style, e.g. LiteLLM's /v1): Match check's second opinion, voice intent
     llm_model: str = "default"
+    stt_url: str | None = None  # speech to text, OpenAI-style /v1 (Granite Speech on the home LLM box)
+    voice_mic: str | None = None  # the mic: a PipeWire node name (or ALSA device); unset = the default source
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -61,4 +63,6 @@ class Settings:
             google_client_secret=os.environ.get("MEH_GOOGLE_CLIENT_SECRET") or None,
             llm_url=os.environ.get("MEH_LLM_URL") or None,
             llm_model=os.environ.get("MEH_LLM_MODEL") or "default",
+            stt_url=os.environ.get("MEH_STT_URL") or None,
+            voice_mic=os.environ.get("MEH_VOICE_MIC") or None,
         )

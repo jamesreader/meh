@@ -40,7 +40,8 @@ class Prefs:
 
     DEFAULTS: dict[str, Any] = {
         "taglines": True,  # joke microcopy on; off swaps every line for its plain twin
-        "switch_key": None,  # evdev key code of the Plex HTPC <-> MEH. button; unbound until James picks
+        "switch_key": None,
+        "talk_key": None,  # evdev key code of the voice remote's talk button; unbound until James picks  # evdev key code of the Plex HTPC <-> MEH. button; unbound until James picks
         "subtitle_languages": ["en"],
         "menu": "top",  # "top": a bar of tabs across the top; "side": Plex's left-hand menu
         "match_frame_rate": False,  # the TV switches to the video's rate while it plays (off until tried on the TV)
