@@ -152,3 +152,32 @@ async def test_back_in_mpv_stops_right_away_and_reports_where(tmp_path, plex_tra
     stopped = [c.url.params for c in calls if c.url.path == "/:/timeline" and c.url.params.get("state") == "stopped"]
     assert stopped and stopped[-1]["time"] == "1234500"
     assert "/:/scrobble" not in [c.url.path for c in calls]  # stopped early: not watched
+
+
+async def test_skip_intro_and_credits(tmp_path, plex_transport):
+    transport, _ = plex_transport
+
+    async def emit(e):
+        pass
+
+    async with FakeMpv(tmp_path / "mpv.sock", [dict(t) for t in GT_TRACKS]) as fake, \
+            httpx.AsyncClient(transport=transport) as http:
+        mpv = Mpv(tmp_path / "mpv.sock", spawn=False)
+        s = PlaybackSession(mpv, PlexServer(http, LOCAL, SERVER_TOKEN, IDENT), emit)
+        await s.start("127876")
+        # intro and credits in play order; Plex's ad markers aren't ours
+        assert [(m["type"], m["final"]) for m in s.snapshot()["markers"]] == [("intro", False), ("credits", True)]
+
+        s.position_ms = 60_000  # nowhere near a marker: nothing to skip
+        assert await s.skip() is False
+        s.position_ms = 119_500  # Skip shows a moment before the intro starts
+        assert s.current_marker()["type"] == "intro"
+        assert await s.skip() is True
+        assert fake.sent("seek")[-1][1:] == [180.0, "absolute"]
+        s.position_ms = 179_500  # the last second of it: too late to bother
+        assert s.current_marker() is None
+
+        s.position_ms = 7_900_000  # final credits: to the end, which ends the video as watched
+        assert await s.skip() is True
+        assert fake.sent("seek")[-1][1:] == [100, "absolute-percent"]
+        await mpv.close(quit_player=False)

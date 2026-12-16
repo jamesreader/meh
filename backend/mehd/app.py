@@ -499,6 +499,8 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
             active_session()
             step = int(m[2])
             await d.mpv.seek(-step if m[1] == "back" else step)
+        elif action == "skip":  # Skip intro / Skip credits
+            return {"ok": await active_session().skip()}
         elif action == "front":  # back to the video from MEH.'s player screen
             active_session()
             return {"ok": await d.show("mpv")}

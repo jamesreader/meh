@@ -1,4 +1,5 @@
 import type { Api } from "./client";
+import { markerAt } from "./types";
 import { dispatchEvent } from "./client";
 import type {
   ArtKind, GroupAttr, LibraryView, MatchResults,
@@ -254,7 +255,13 @@ export const demoApi: Api = {
     if (!it) return Promise.reject(new Error("not found"));
     endPlayback();
     const dur = it.duration_ms || 3_000_000;
-    playing = { id, title: it.title, item: it, position_ms: resume ? it.view_offset_ms : 0, duration_ms: dur, paused: false, ended: false };
+    const from = resume ? it.view_offset_ms : 0;
+    // an intro just ahead of wherever it starts, and credits at the end, so Skip shows up in demo
+    const markers = [
+      { type: "intro" as const, start_ms: from + 3000, end_ms: from + 60_000, final: false },
+      { type: "credits" as const, start_ms: dur - 240_000, end_ms: dur, final: true },
+    ];
+    playing = { id, title: it.title, item: it, position_ms: from, duration_ms: dur, paused: false, ended: false, markers };
     tracks = {
       audio: [{ id: 1, label: "English (EAC3 5.1)", language: "en", forced: false, external: false, selected: true },
         { id: 2, label: "Español (AC3 5.1)", language: "es", forced: false, external: false, selected: false }],
@@ -271,6 +278,12 @@ export const demoApi: Api = {
   },
   playing: () => later({ playing }, 10),
   player: (action) => {
+    if (playing && action === "skip") {
+      const m = markerAt(playing);
+      if (m?.final) endPlayback();
+      else if (m) playing = { ...playing, position_ms: m.end_ms };
+      return later({ ok: !!m }, 10);
+    }
     if (playing && action === "pause") {
       playing = { ...playing, paused: !playing.paused };
       dispatchEvent({ type: "playback", state: playing.paused ? "paused" : "playing", ...playing });

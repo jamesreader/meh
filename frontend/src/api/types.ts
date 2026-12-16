@@ -172,6 +172,20 @@ export interface Playing {
   paused: boolean;
   ended: boolean;
   thumbs?: boolean; // Plex has preview thumbnails for this file
+  markers?: Marker[]; // intro and credits (Plex Pass detection), for Skip
+}
+
+/** Where Plex found an intro or the credits. `final`: the credits run to the end of the file. */
+export interface Marker {
+  type: "intro" | "credits";
+  start_ms: number;
+  end_ms: number;
+  final: boolean;
+}
+
+/** Skip shows a second early, and not for the last second (mehd's SKIP_LEAD_MS). */
+export function markerAt(p: { position_ms: number; markers?: Marker[] }): Marker | null {
+  return p.markers?.find((m) => m.start_ms - 1000 <= p.position_ms && p.position_ms < m.end_ms - 1000) ?? null;
 }
 
 export interface Settings {

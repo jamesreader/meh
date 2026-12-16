@@ -48,6 +48,11 @@ HUBS = {
 GT_DETAIL = {
     **GT,
     "tagline": "From gamer to racer.",
+    "Marker": [
+        {"id": 7, "type": "credits", "startTimeOffset": 7800000, "endTimeOffset": 8055590, "final": True},
+        {"id": 6, "type": "intro", "startTimeOffset": 120000, "endTimeOffset": 180000},
+        {"id": 8, "type": "commercial", "startTimeOffset": 4000000, "endTimeOffset": 4100000},
+    ],
     "contentRating": "PG-13",
     "audienceRating": 6.9,
     "Genre": [{"tag": "Action"}, {"tag": "Drama"}],

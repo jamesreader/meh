@@ -344,8 +344,19 @@ h1, h2, h3 { margin: 0; }
 html.meh-shell, html.meh-shell body { background: transparent; }
 html.meh-shell #root { background: var(--bg); }
 html.meh-video #root, html.meh-video .app { background: transparent !important; }
-.player-shell { background: linear-gradient(to top, rgb(0 0 0 / 0.85) 0%, rgb(0 0 0 / 0.55) 35%, transparent 65%); transition: opacity 300ms var(--ease); }
-.player-shell.player-away { opacity: 0; }
+/* The controls and their shade fade out over the video; Skip intro stays (it's outside the fade). */
+.player-shell::before { content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(to top, rgb(0 0 0 / 0.85) 0%, rgb(0 0 0 / 0.55) 35%, transparent 65%); }
+.player-shell::before, .player-shell > .player-panel { transition: opacity 300ms var(--ease); }
+.player-shell.player-away::before, .player-shell.player-away > .player-panel { opacity: 0; }
+.skip-pill {
+  position: absolute; right: var(--gutter); bottom: 5.3rem; z-index: 2; display: inline-flex; align-items: center; gap: 0.6rem;
+  height: 3.2rem; padding: 0 1.4rem 0 1.2rem; border: 0; border-radius: 1.6rem; background: rgb(20 22 28 / 0.8); color: var(--fg);
+  font-size: 1.2rem; font-weight: 650; white-space: nowrap; animation: fade-in 300ms var(--ease) both;
+  transition: background 150ms var(--ease), color 150ms var(--ease), transform 150ms var(--ease);
+}
+.skip-pill .btn-icon { width: 1.1rem; height: 1.1rem; }
+.skip-pill.hot { background: var(--accent); color: var(--accent-ink); transform: scale(1.05); }
 .player-panel h1 { font-size: 3.6rem; font-weight: 780; letter-spacing: -0.02em; }
 .player-bar { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 1.5rem; margin-top: 1.4rem; }
 .player-side { display: flex; gap: 0.8rem; justify-self: start; }

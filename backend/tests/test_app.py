@@ -125,6 +125,7 @@ def test_player_without_mpv(tmp_path, plex_transport):
         assert c.get("/api/player/tracks").status_code == 409
         assert c.post("/api/player/tracks", json={"kind": "subtitle", "id": None}).status_code == 409
         assert c.post("/api/player/pause").status_code == 409
+        assert c.post("/api/player/skip").status_code == 409
         assert c.post("/api/player/stop").json() == {"ok": True}
         r = c.post("/api/play", json={"id": "127876"})
         assert r.status_code == 503 and "player" in r.json()["detail"]

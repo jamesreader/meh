@@ -600,6 +600,20 @@ def part_streams(meta: dict[str, Any]) -> tuple[dict[str, Any] | None, list[dict
     return part, [normalize_stream(s) for s in part.get("Stream", []) if s.get("streamType") in (2, 3) and s.get("id")]
 
 
+MARKER_TYPES = ("intro", "credits")
+
+
+def normalize_markers(meta: dict[str, Any]) -> list[dict[str, Any]]:
+    """Plex's intro and credits markers (Plex Pass detection), in play order. `final`: the credits
+    run to the end of the file."""
+    out = []
+    for m in meta.get("Marker") or []:
+        start, end = m.get("startTimeOffset"), m.get("endTimeOffset")
+        if m.get("type") in MARKER_TYPES and isinstance(start, int) and isinstance(end, int) and end > start:
+            out.append({"type": m["type"], "start_ms": start, "end_ms": end, "final": bool(m.get("final"))})
+    return sorted(out, key=lambda m: m["start_ms"])
+
+
 def media_facts(meta: dict[str, Any]) -> dict[str, Any] | None:
     media = next(iter(meta.get("Media") or []), None)
     if not media:

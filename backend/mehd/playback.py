@@ -14,7 +14,7 @@ from typing import Any
 
 from . import tracks as tr
 from .player import Mpv
-from .plex import PlexServer, normalize_item, part_streams
+from .plex import PlexServer, normalize_item, normalize_markers, part_streams
 
 log = logging.getLogger(__name__)
 
@@ -22,6 +22,7 @@ Emit = Callable[[dict[str, Any]], Awaitable[None]]
 OnMessage = Callable[[list[str]], Awaitable[None]]
 
 REPORT_EVERY_S = 10
+SKIP_LEAD_MS = 1000  # Skip shows a second early, and not for the last second of the marker
 WATCHED_AT = 0.90  # fraction of the runtime that counts as watched
 OBS_TIME, OBS_PAUSE = 101, 102
 
@@ -49,6 +50,7 @@ class PlaybackSession:
         self._setup: asyncio.Task | None = None
         self._messages: set[asyncio.Task] = set()
         self.thumbs = False
+        self.markers: list[dict[str, Any]] = []
 
     def snapshot(self) -> dict[str, Any]:
         return {
@@ -60,6 +62,7 @@ class PlaybackSession:
             "paused": self.paused,
             "ended": self.ended,
             "thumbs": self.thumbs,  # Plex has preview thumbnails for this file
+            "markers": self.markers,  # intro and credits, for Skip
         }
 
     async def start(self, rating_key: str, resume: bool = True) -> None:
@@ -72,6 +75,7 @@ class PlaybackSession:
         self.part_id = part.get("id")
         self.thumbs = part.get("indexes") == "sd"
         self.streams = streams
+        self.markers = normalize_markers(meta)
         if meta.get("type") == "episode":
             self.title = f"{meta.get('grandparentTitle', '')} · S{meta.get('parentIndex')}E{meta.get('index')} · {meta.get('title', '')}"
         else:
@@ -185,6 +189,24 @@ class PlaybackSession:
                 await self.server.select_streams(self.part_id, subtitle=plex_id)
         except Exception as e:
             log.warning("couldn't save the track choice in Plex: %s", e)
+
+    # ---- skip intro / credits ----------------------------------------------------------------
+
+    def current_marker(self) -> dict[str, Any] | None:
+        pos = self.position_ms
+        return next((m for m in self.markers if m["start_ms"] - SKIP_LEAD_MS <= pos < m["end_ms"] - SKIP_LEAD_MS), None)
+
+    async def skip(self) -> bool:
+        """Past the intro or credits we're in. Credits that run to the end end the video: it
+        counts as watched, as it would at the end of the file."""
+        m = self.current_marker()
+        if not m:
+            return False
+        if m["final"] or m["end_ms"] >= self.duration_ms - SKIP_LEAD_MS:
+            await self.mpv.seek(100, "absolute-percent")
+        else:
+            await self.mpv.seek(m["end_ms"] / 1000, "absolute")
+        return True
 
     # ---- reporting ---------------------------------------------------------------------------
 

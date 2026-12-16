@@ -1,8 +1,9 @@
 import { FocusContext, getCurrentFocusKey, setFocus, useFocusable } from "@noriginmedia/norigin-spatial-navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, api, useDaemonEvents } from "../api/client";
-import type { Person, Playing, PlayerTracks } from "../api/types";
+import { markerAt, type Marker, type Person, type Playing, type PlayerTracks } from "../api/types";
 import { Button } from "../components/Button";
+import { Icon } from "../components/Icon";
 import { PersonCard } from "../components/PersonCard";
 import { Picker, type PickerOption } from "../components/Picker";
 import { Row } from "../components/Row";
@@ -13,6 +14,21 @@ import { SHELL } from "../shell";
 import { clock } from "../util";
 
 const IDLE_MS = 5000;
+
+/**
+ * Skip intro / Skip credits, bottom right over the video while Plex's marker lasts (Plex's
+ * behavior). With the controls away, OK skips; with them up, it's a button like the others.
+ */
+function SkipButton({ marker, hot, onSkip }: { marker: Marker; hot: boolean; onSkip: () => void }) {
+  const { ref, focused } = useFocusable<HTMLButtonElement>({ focusKey: "pl:skip", onEnterPress: onSkip });
+  return (
+    <button ref={ref} type="button" tabIndex={-1} onClick={onSkip}
+      className={`skip-pill${focused || hot ? " hot" : ""}`}>
+      <Icon name="skip" className="btn-icon" />
+      {marker.type === "intro" ? "Skip intro" : "Skip credits"}
+    </button>
+  );
+}
 
 /**
  * The scrub bar: Up from the controls, or Left/Right straight from the video in the shell.
@@ -129,9 +145,16 @@ export function Player({ toast }: { toast: (m: string) => void }) {
       else api.player("front").catch(() => undefined);
     }, IDLE_MS);
   }, [canFront, paused, picker]);
+  // the marker we're in, for Skip (read from key handlers without rebinding them every second)
+  const marker = p ? markerAt(p) : null;
+  const markerRef = useRef<Marker | null>(null);
+  markerRef.current = marker;
+  const skip = useCallback(() => {
+    api.player("skip").then(refresh, () => undefined);
+  }, [refresh]);
   const reveal = useCallback(() => {
     setShown(true);
-    setFocus("pl:pause"); // OK again pauses
+    setFocus(markerRef.current ? "pl:skip" : "pl:pause"); // OK again skips, or pauses
   }, []);
   useEffect(() => {
     if (paused) setShown(true); // paused: the controls stay
@@ -146,7 +169,8 @@ export function Player({ toast }: { toast: (m: string) => void }) {
     if (!SHELL || shown) return;
     const onKey = (e: KeyboardEvent) => {
       const k = e.key;
-      if (k === "Enter" || k === "ArrowUp" || k === "ArrowDown") reveal();
+      if (k === "Enter" && markerRef.current) skip(); // the Skip button is up: OK skips (Plex)
+      else if (k === "Enter" || k === "ArrowUp" || k === "ArrowDown") reveal();
       else if (k === "ArrowLeft" || k === "ArrowRight") {
         // Scrub right away (James): up come the controls with the scrub bar in focus, already
         // moving; holding the key keeps it going from there.
@@ -161,7 +185,7 @@ export function Player({ toast }: { toast: (m: string) => void }) {
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [shown, reveal, refresh]);
+  }, [shown, reveal, refresh, skip]);
 
   // The page itself goes see-through while this screen is up, so the video shows behind it.
   useEffect(() => {
@@ -302,6 +326,7 @@ export function Player({ toast }: { toast: (m: string) => void }) {
             </div>
           )}
         </div>
+        {marker && !castOpen && !picker && <SkipButton key={`${marker.type}:${marker.start_ms}`} marker={marker} hot={SHELL && !shown} onSkip={skip} />}
         {picker === "audio" && tracks && (
           <Picker title="Audio" onClose={() => closePicker("audio")} onPick={(o) => pick("audio", o)}
             options={tracks.audio.map((t) => ({ id: t.id, label: t.label, selected: t.selected }))} />
