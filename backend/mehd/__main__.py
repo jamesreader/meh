@@ -1,15 +1,14 @@
 """Run the daemon: python -m mehd"""
 
-import logging
-
 import uvicorn
 
 from .app import create_app
 from .config import Settings
+from .health import setup_logging
 
 
 def main() -> None:
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+    setup_logging()
     settings = Settings.from_env()
     uvicorn.run(create_app(settings), host=settings.host, port=settings.port, log_level="info")
 

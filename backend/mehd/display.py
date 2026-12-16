@@ -77,10 +77,28 @@ async def _xrandr(args: list[str]) -> str:
 class RefreshMatcher:
     """Switches the display to suit a video, and back when playback is over."""
 
-    def __init__(self, run: Run = _xrandr, settle_s: float = 2.0):
+    def __init__(self, run: Run = _xrandr, settle_s: float = 2.0,
+                 save: Callable[[dict | None], None] | None = None, load: Callable[[], dict | None] | None = None):
         self.run = run
         self.settle_s = settle_s  # the TV re-syncs after a switch: playback waits this long
         self.original: Mode | None = None  # the mode before the first switch, to go back to
+        # The original is written down too, so that if mehd dies mid-film the next start puts the
+        # screen back (crash recovery): otherwise the TV would sit at 23.98 Hz until the next play.
+        self._save = save or (lambda _m: None)
+        self._load = load or (lambda: None)
+
+    async def recover(self) -> bool:
+        """After a crash: back to the mode a previous run switched away from, if any."""
+        saved = self._load()
+        if not saved:
+            return False
+        try:
+            self.original = Mode(saved["output"], saved["size"], float(saved["rate"]), ())
+            return await self.restore()
+        except Exception as e:
+            log.warning("display: couldn't put the screen back after a restart: %s", e)
+            self._save(None)
+            return False
 
     async def current(self) -> Mode | None:
         return parse_xrandr(await self.run(["--query"]))
@@ -95,6 +113,7 @@ class RefreshMatcher:
             return None
         if self.original is None:
             self.original = mode
+            self._save({"output": mode.output, "size": mode.size, "rate": mode.rate})
         await self.run(["--output", mode.output, "--mode", mode.size, "--rate", f"{rate:.2f}"])
         log.info("display %s %s: %.2f Hz -> %.2f Hz for %.3f fps", mode.output, mode.size, mode.rate, rate, fps)
         return rate
@@ -104,6 +123,7 @@ class RefreshMatcher:
         if self.original is None:
             return False
         orig, self.original = self.original, None
+        self._save(None)
         mode = await self.current()
         if mode and abs(mode.rate - orig.rate) < 0.005:
             return False

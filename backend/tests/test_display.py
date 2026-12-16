@@ -48,3 +48,23 @@ async def test_matcher_switches_and_restores():
     assert runs[-1][-1] == "60.00"
     assert await m.restore() is False  # nothing to go back to
     assert await m.match(25.0) is None and m.original is None
+
+
+async def test_a_crash_mid_film_puts_the_screen_back_on_the_next_start():
+    state = {"text": XRANDR}
+    saved = {}
+
+    async def run(args):
+        if args[0] == "--output":
+            line = "   3840x2160   " + "  ".join(f"{r:.2f}" + ("*" if f"{r:.2f}" == args[-1] else "") for r in RATES)
+            state["text"] = "\n".join(line if ln.startswith("   3840x2160") else ln for ln in XRANDR.splitlines())
+        return state["text"]
+
+    first = RefreshMatcher(run, settle_s=0, save=lambda m: saved.update(m=m), load=lambda: saved.get("m"))
+    assert await first.match(23.976) == 23.98
+    assert saved["m"] == {"output": "HDMI-A-0", "size": "3840x2160", "rate": 60.0}
+    # mehd dies here; the next one starts
+    second = RefreshMatcher(run, settle_s=0, save=lambda m: saved.update(m=m), load=lambda: saved.get("m"))
+    assert await second.recover() is True
+    assert (await second.current()).rate == 60.0 and saved["m"] is None
+    assert await second.recover() is False  # nothing left to put back

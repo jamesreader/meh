@@ -296,6 +296,19 @@ export interface VideoState {
 }
 export type SponsorBlock = "off" | "button" | "auto";
 
+/** /api/health/full: each part of MEH. and what it depends on. */
+export interface Health {
+  ok: boolean;
+  version: string;
+  build: string | null; // the commit deployed
+  uptime_s: number;
+  memory_mb: number;
+  free_gb: number;
+  player: { connected: boolean; embedded: boolean; playing: boolean };
+  checks: Record<string, { ok: boolean; ms: number; error?: string; [k: string]: unknown }>;
+  problems: { t: number; level: string; where: string; what: string }[];
+}
+
 /** Voice: is it set up, and the voice remote's talk button. */
 export interface VoiceStatus {
   available: boolean; // a speech-to-text server is configured

@@ -315,6 +315,13 @@ function demoListen(said = "search for dune") {
 }
 
 export const demoApi: Api = {
+  health: () => later({
+    ok: false, version: "0.1.0", build: "86fd778", uptime_s: 26000, memory_mb: 142, free_gb: 61.4,
+    player: { connected: true, embedded: true, playing: false },
+    checks: { plex: { ok: true, ms: 6 }, radarr: { ok: true, ms: 11 }, speech_to_text: { ok: true, ms: 40 },
+      llm: { ok: true, ms: 38 }, tv: { ok: false, ms: 3000, error: "TimeoutError" } },
+    problems: [{ t: Math.floor(Date.now() / 1000) - 600, level: "warning", where: "mehd.tv", what: "The TV didn't answer." }],
+  }, 300),
   voice: () => later(voice, 50),
   voiceListen: () => {
     demoListen();

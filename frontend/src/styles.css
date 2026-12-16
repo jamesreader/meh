@@ -518,6 +518,7 @@ html.meh-video #root, html.meh-video .app { background: transparent !important; 
 .setting-actions { display: flex; gap: 1rem; }
 .setting-live { color: var(--accent) !important; font-weight: 600; }
 .setting-error { color: #ff7a6b !important; }
+.setting-error-inline { color: #ff7a6b; }
 .toggle.on:not(.focused) { background: rgb(255 176 32 / 0.25); color: var(--accent); }
 .finding { display: flex; gap: 2rem; padding: 1.6rem 0; border-bottom: 0.08rem solid rgb(255 255 255 / 0.08); max-width: 96rem; }
 .finding-poster { width: 7rem; height: 10.5rem; border-radius: 0.5rem; object-fit: cover; background: #232733; flex: 0 0 auto; }

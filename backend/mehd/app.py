@@ -29,7 +29,9 @@ from .plex import (
 )
 from .reclinarr import ArrError, Radarr, Reclinarr, Sonarr
 from .reclinarr.service import identify as identify_title
+from .health import full_health
 from .matchcheck import MatchCheck, llm_asker
+from .nightly import Nightly
 from .remote import SwitchButton, TalkButton, is_reserved, key_label
 from .voice.actions import VoiceActions
 from .voice.service import Voice
@@ -157,11 +159,14 @@ class Daemon:
         self._next_play: asyncio.Task | None = None
         self.tv = RokuTV(self.http, settings.tv_host) if settings.tv_host else None
         self.prefs = Prefs(settings.state_dir)
-        self.display = RefreshMatcher()
+        self.display = RefreshMatcher(save=lambda m: self.state.update(display_original=m),
+                                      load=lambda: self.state.get("display_original"))
         self.index: PlexIndex | None = None
         self.reclinarr: Reclinarr | None = None
         self.matchcheck: MatchCheck | None = None
         self.run_background = True  # tests turn the timed jobs off
+        self.last_played = 0.0  # loop time of the last playback event (the nightly refresh waits for quiet)
+        self.nightly = Nightly(self)
         self.youtube = YouTube()
         self.google = GoogleAccount(self.http, settings.google_client_id, settings.google_client_secret,
                                     load=lambda: self.state.get("google"), save=lambda t: self.state.update(google=t))
@@ -192,6 +197,11 @@ class Daemon:
             except Exception as e:
                 log.warning("Plex token present but no server reachable yet: %s", e)
         self.switch_button.bind(self.prefs.get("switch_key"))
+        if self.run_background:
+            self.nightly.start()
+        with contextlib.suppress(Exception):
+            if await self.display.recover():
+                log.info("display put back to its rate from before the last run stopped mid-play")
         if self.voice.available:
             self.talk_button.bind(self.prefs.get("talk_key"))
 
@@ -318,6 +328,8 @@ class Daemon:
             await self.show("meh")
 
     async def on_playback(self, event: dict[str, Any]) -> None:
+        if event.get("type") == "playback":
+            self.last_played = asyncio.get_running_loop().time()
         await self.events.broadcast(event)
         if event.get("type") == "playback" and event.get("state") == "ended" and event.get("continuing"):
             # In a task: this runs inside the old session's end(), on mpv's event reader.
@@ -415,6 +427,7 @@ class Daemon:
             self.pending_pin = None
 
     async def close(self) -> None:
+        await self.nightly.close()
         if self.matchcheck:
             await self.matchcheck.close()
         if self.google_link:
@@ -474,6 +487,12 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
             "plex": {"linked": d.server is not None, "server": d.server_name},
             "playing": d.session.snapshot() if d.session else None,
         }
+
+    @app.get("/api/health/full")
+    async def health_full() -> dict[str, Any]:
+        """Every part and what it depends on: Plex, Radarr/Sonarr, speech-to-text, the LLM, the TV,
+        the player, disk, and the last problems logged."""
+        return {"version": __version__, **await full_health(daemon())}
 
     # ---- Plex linking (plex.tv/link code flow) ----------------------------------------------
 

@@ -1,7 +1,7 @@
 import { FocusContext, useFocusable } from "@noriginmedia/norigin-spatial-navigation";
 import { useEffect, useState } from "react";
 import { api, useDaemonEvents } from "../api/client";
-import type { Channels, Passthrough, ReclinarrSettings, Section, Settings as SettingsT, TvMonitor, SponsorBlock, YouTubeStatus, MatchReport, VoiceStatus } from "../api/types";
+import type { Channels, Passthrough, ReclinarrSettings, Section, Settings as SettingsT, TvMonitor, SponsorBlock, YouTubeStatus, MatchReport, VoiceStatus, Health } from "../api/types";
 import { Button } from "../components/Button";
 import { MainNav } from "../components/MainNav";
 import { PLAIN_TAGLINE, pickTagline, useCopy, useTaglines } from "../copy";
@@ -29,6 +29,9 @@ const cycle = <K extends string>(opts: Record<K, string>, cur: K): K => {
   return ks[(ks.indexOf(cur) + 1) % ks.length];
 };
 
+const PART: Record<string, string> = { plex: "Plex", radarr: "Radarr", sonarr: "Sonarr", speech_to_text: "Speech to text", llm: "Local LLM", tv: "TV" };
+const uptime = (s: number) => (s >= 86400 ? `${Math.floor(s / 86400)} d` : s >= 3600 ? `${Math.floor(s / 3600)} h` : `${Math.max(1, Math.floor(s / 60))} min`);
+
 export function Settings({ sections, settings, onChange, server, toast }: Props) {
   const copy = useCopy();
   const taglines = useTaglines();
@@ -40,6 +43,10 @@ export function Settings({ sections, settings, onChange, server, toast }: Props)
   }, []);
   const patchRec = async (p: Parameters<typeof api.patchReclinarr>[0]) => setRec(await api.patchReclinarr(p));
   const nav = useNav();
+  const [health, setHealth] = useState<Health | null>(null);
+  useEffect(() => {
+    api.health().then(setHealth, () => undefined);
+  }, []);
   const [voice, setVoice] = useState<VoiceStatus | null>(null);
   const [talkError, setTalkError] = useState<string | null>(null);
   useEffect(() => {
@@ -296,6 +303,23 @@ export function Settings({ sections, settings, onChange, server, toast }: Props)
               <h2>Plex</h2>
               <p>{server ? `Linked to ${server}.` : "Linked."}</p>
             </div>
+          </section>
+
+          <section className="setting">
+            <div className="setting-text">
+              <h2>System <span className="setting-now">{health === null ? "" : health.ok ? "All good" : "Something's off"}</span></h2>
+              {health && (
+                <p>
+                  {Object.entries(health.checks).map(([name, c], i) => (
+                    <span key={name}>{i ? " · " : ""}{PART[name] ?? name} {c.ok ? "✓" : <strong className="setting-error-inline">✗ {c.error}</strong>}</span>
+                  ))}
+                  <br />
+                  MEH. {health.version}{health.build ? ` (${health.build})` : ""} · up {uptime(health.uptime_s)} · {health.memory_mb} MB · {health.free_gb} GB free
+                  {health.problems[0] && <><br />Last problem: {health.problems[0].what} ({new Date(health.problems[0].t * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })})</>}
+                </p>
+              )}
+            </div>
+            <Button focusKey="set:health" icon="restart" onPress={() => void api.health().then(setHealth, () => undefined)}>Check again</Button>
           </section>
 
           <section className="about">

@@ -3,7 +3,9 @@ SHELL := /bin/bash
 VENV := backend/.venv
 PY := $(VENV)/bin/python
 
-.PHONY: setup backend-setup ui-setup dev daemon ui test test-backend test-ui build clean vendor deploy
+.PHONY: setup backend-setup ui-setup dev daemon ui test test-backend test-ui build clean vendor deploy install buildinfo
+# pnpm if it's installed; on a fresh box (deploy/install.sh), the same major version through npx
+PNPM := $(shell command -v pnpm >/dev/null 2>&1 && echo pnpm || echo "npx --yes pnpm@10")
 
 setup: backend-setup ui-setup
 
@@ -13,7 +15,7 @@ backend-setup:
 	$(VENV)/bin/pip install -q -e 'backend[dev]'
 
 ui-setup:
-	cd frontend && pnpm install --frozen-lockfile
+	cd frontend && $(PNPM) install --frozen-lockfile
 
 # The daemon on :8765 and the Vite dev server on :5173 (proxying /api). Open http://127.0.0.1:5173
 # (add ?demo=1 to work on layout without Plex).
@@ -24,7 +26,7 @@ daemon:
 	$(PY) -m mehd
 
 ui:
-	cd frontend && pnpm build
+	cd frontend && $(PNPM) build
 
 build: ui
 
@@ -52,7 +54,12 @@ vendor:
 	$(PY) -c 'import tomllib; print("\n".join(tomllib.load(open("backend/pyproject.toml", "rb"))["project"]["dependencies"]))' > build/requirements.txt
 	$(PY) -m pip install -q --upgrade --target $(VENDOR) --only-binary=:all: --no-compile -r build/requirements.txt
 
-deploy: ui vendor
+# which commit this is: Settings > System shows it
+buildinfo:
+	mkdir -p build
+	printf '%s %s\n' "$$(git rev-parse --short HEAD 2>/dev/null || echo unknown)$$(git diff --quiet HEAD 2>/dev/null || echo +)" "$$(date -u +%Y-%m-%dT%H:%MZ)" > build/BUILD
+
+deploy: ui vendor buildinfo
 	@test -n "$(DEPLOY_HOST)" || { echo "Set DEPLOY_HOST in deploy.local (gitignored) or on the command line."; exit 1; }
 	@here=$$($(PY) -c 'import sys; print(*sys.version_info[:2])'); \
 	 there=$$(ssh $(DEPLOY_HOST) "python3 -c 'import sys; print(*sys.version_info[:2])'"); \
@@ -64,16 +71,22 @@ deploy: ui vendor
 	rsync -az --delete $(VENDOR)/ $(DEPLOY_HOST):meh/vendor/
 	rsync -az --delete deploy/ $(DEPLOY_HOST):meh/deploy/
 	rsync -az --delete --exclude build shell/ $(DEPLOY_HOST):meh/shell/
-	@# the native shell builds on the box, when its packages are there (docs/PLAN.md, Phase 2)
-	ssh $(DEPLOY_HOST) 'set -e; cd ~/meh/shell; \
-	  if command -v cmake >/dev/null && pkg-config --exists mpv && [ -e /usr/lib/x86_64-linux-gnu/cmake/Qt6WebEngineQuick ]; then \
-	    cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release >/dev/null && ninja -C build >/dev/null && echo "meh-shell built"; \
-	  else echo "meh-shell: not built (needs the Qt 6 WebEngine and libmpv packages; see docs/PLAN.md)"; fi'
-	ssh $(DEPLOY_HOST) 'set -e; \
-	  install -m 644 ~/meh/deploy/mehd.service ~/meh/deploy/meh-ui.service ~/.config/systemd/user/; \
-	  systemctl --user daemon-reload; \
-	  systemctl --user enable -q mehd; \
-	  systemctl --user restart mehd; \
-	  for i in $$(seq 20); do curl -fsS 127.0.0.1:8765/api/health >/dev/null 2>&1 && break; sleep 1; done; \
-	  systemctl --user is-active mehd; curl -fsS 127.0.0.1:8765/api/health; echo'
+	rsync -az build/BUILD $(DEPLOY_HOST):meh/BUILD
+	@# builds the native shell (when its packages are there), installs the units, restarts mehd
+	ssh $(DEPLOY_HOST) 'sh ~/meh/deploy/finish.sh'
 	@echo "mehd is running on $(DEPLOY_HOST). The UI is not on the TV; to show it: systemctl --user start meh-ui"
+
+# ---- deploy-by-git: install on this machine ------------------------------------------------------
+# On the box itself, from a clone (deploy/install.sh makes ~/meh-src, deploy/update.sh pulls and
+# runs this): build here, copy into ~/meh, install the units, restart mehd. Copies only: files
+# removed from the repo stay in ~/meh until deleted by hand (harmless: nothing imports them).
+install: ui vendor buildinfo
+	mkdir -p ~/meh/frontend
+	rsync -a --exclude .venv --exclude __pycache__ --exclude .pytest_cache --exclude '*.egg-info' \
+	  --exclude tests backend/ ~/meh/backend/
+	rsync -a frontend/dist/ ~/meh/frontend/dist/
+	rsync -a $(VENDOR)/ ~/meh/vendor/
+	rsync -a deploy/ ~/meh/deploy/
+	rsync -a --exclude build shell/ ~/meh/shell/
+	cp build/BUILD ~/meh/BUILD
+	sh ~/meh/deploy/finish.sh
