@@ -30,6 +30,6 @@ class StateStore:
         """Stable X-Plex-Client-Identifier for this install."""
         cid = self.get("client_id")
         if not cid:
-            cid = f"marquee-{uuid.uuid4()}"
+            cid = f"meh-{uuid.uuid4()}"
             self.update(client_id=cid)
         return cid

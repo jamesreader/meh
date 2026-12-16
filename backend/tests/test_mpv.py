@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from marqueed.player import Mpv, MpvError
+from mehd.player import Mpv, MpvError
 
 
 async def fake_mpv_server(path, seen: list):

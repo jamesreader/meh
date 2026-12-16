@@ -1,11 +1,11 @@
 import httpx
 
-from marqueed.plex import ClientIdentity, PlexAccount, PlexServer, is_allowed_image_path, normalize_item
-from marqueed.plex.client import poll_pin
+from mehd.plex import ClientIdentity, PlexAccount, PlexServer, is_allowed_image_path, normalize_item
+from mehd.plex.client import poll_pin
 
 from .conftest import LOCAL, SERVER_TOKEN, USER_TOKEN
 
-IDENT = ClientIdentity(client_id="marquee-test", device_name="testbox")
+IDENT = ClientIdentity(client_id="meh-test", device_name="testbox")
 
 
 async def test_pin_link_and_server_choice(plex_transport):
@@ -22,7 +22,7 @@ async def test_pin_link_and_server_choice(plex_transport):
         assert order[0] == LOCAL and order[-1].startswith("https://relay")
         assert await acct.pick_connection(servers[0]) == LOCAL
     # every request identified itself to Plex
-    assert all(r.headers["X-Plex-Client-Identifier"] == "marquee-test" for r in calls)
+    assert all(r.headers["X-Plex-Client-Identifier"] == "meh-test" for r in calls)
 
 
 async def test_home_hubs_normalized_and_token_kept_out(plex_transport):

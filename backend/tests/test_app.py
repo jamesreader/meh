@@ -2,8 +2,8 @@ import time
 
 from fastapi.testclient import TestClient
 
-from marqueed.app import create_app
-from marqueed.config import Settings
+from mehd.app import create_app
+from mehd.config import Settings
 
 
 def make_client(tmp_path, transport):

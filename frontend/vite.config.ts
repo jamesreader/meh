@@ -1,7 +1,7 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
-// In dev, the UI runs on Vite and talks to marqueed on :8765. In production marqueed serves dist/.
+// In dev, the UI runs on Vite and talks to mehd on :8765. In production mehd serves dist/.
 export default defineConfig({
   plugins: [react()],
   server: {

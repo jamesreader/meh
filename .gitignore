@@ -9,7 +9,7 @@ __pycache__/
 node_modules/
 frontend/dist/
 
-# local state and secrets (Plex tokens live in ~/.local/state/marquee, never in the repo)
+# local state and secrets (Plex tokens live in ~/.local/state/meh, never in the repo)
 .env
 *.local
 state.json

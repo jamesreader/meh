@@ -23,7 +23,7 @@ export function App() {
       setScreen({ name: "home", hubs });
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) setScreen({ name: "link" });
-      else setScreen({ name: "error", message: "Can't reach the Marquee daemon. Retrying…" });
+      else setScreen({ name: "error", message: "Can't reach mehd. Trying again, eventually." });
     }
   }, []);
 

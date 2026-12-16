@@ -1,4 +1,4 @@
-# Marquee dev tasks. Builds and tests stay within a 4-core budget on shared machines.
+# MEH dev tasks. Builds and tests stay within a 4-core budget on shared machines.
 SHELL := /bin/bash
 VENV := backend/.venv
 PY := $(VENV)/bin/python
@@ -18,10 +18,10 @@ ui-setup:
 # The daemon on :8765 and the Vite dev server on :5173 (proxying /api). Open http://127.0.0.1:5173
 # (add ?demo=1 to work on layout without Plex).
 dev:
-	trap 'kill 0' EXIT; $(PY) -m marqueed & (cd frontend && pnpm dev) & wait
+	trap 'kill 0' EXIT; $(PY) -m mehd & (cd frontend && pnpm dev) & wait
 
 daemon:
-	$(PY) -m marqueed
+	$(PY) -m mehd
 
 ui:
 	cd frontend && pnpm build

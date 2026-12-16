@@ -129,7 +129,7 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
         yield
         await d.close()
 
-    app = FastAPI(title="marqueed", version=__version__, lifespan=lifespan)
+    app = FastAPI(title="mehd", version=__version__, lifespan=lifespan)
 
     def daemon() -> Daemon:
         return app.state.d

@@ -22,7 +22,7 @@ LIBRARY_ID = "com.plexapp.plugins.library"
 class ClientIdentity:
     client_id: str
     device_name: str
-    product: str = "Marquee"
+    product: str = "MEH"
     version: str = __version__
     platform: str = "Linux"
 

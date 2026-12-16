@@ -1,4 +1,4 @@
-"""Run the daemon: python -m marqueed"""
+"""Run the daemon: python -m mehd"""
 
 import logging
 

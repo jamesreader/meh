@@ -3,9 +3,9 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "marqueed"
+name = "mehd"
 version = "0.1.0"
-description = "Marquee media center daemon: Plex/YouTube sources, mpv playback, TV control, UI server"
+description = "MEH media center daemon: Plex/YouTube sources, mpv playback, TV control, UI server"
 requires-python = ">=3.12"
 dependencies = [
   "fastapi>=0.115",
@@ -17,7 +17,7 @@ dependencies = [
 dev = ["pytest>=8", "pytest-asyncio>=0.24"]
 
 [project.scripts]
-marqueed = "marqueed.__main__:main"
+mehd = "mehd.__main__:main"
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
