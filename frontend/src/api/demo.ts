@@ -150,10 +150,10 @@ let tracks: PlayerTracks = { audio: [], subtitle: [] };
 
 const later = <T>(v: T, ms = 120): Promise<T> => new Promise((r) => setTimeout(() => r(v), ms));
 
-function endPlayback() {
+function endPlayback(continuing = false) {
   if (!playing) return;
   clearInterval(ticker);
-  const ended = { ...playing, ended: true };
+  const ended = { ...playing, ended: true, continuing };
   playing = null;
   dispatchEvent({ type: "playback", state: "stopping", ...ended });
   const it = find(ended.id); // like Plex: the stopped timeline becomes the resume point
@@ -261,7 +261,9 @@ export const demoApi: Api = {
       { type: "intro" as const, start_ms: from + 3000, end_ms: from + 60_000, final: false },
       { type: "credits" as const, start_ms: dur - 240_000, end_ms: dur, final: true },
     ];
-    playing = { id, title: it.title, item: it, position_ms: from, duration_ms: dur, paused: false, ended: false, markers };
+    const ep = /^(.+)-s(\d+)e(\d+)$/.exec(id);
+    const next = ep && Number(ep[3]) < 8 ? find(`${ep[1]}-s${ep[2]}e${Number(ep[3]) + 1}`) ?? null : null;
+    playing = { id, title: it.title, item: it, position_ms: from, duration_ms: dur, paused: false, ended: false, markers, next };
     tracks = {
       audio: [{ id: 1, label: "English (EAC3 5.1)", language: "en", forced: false, external: false, selected: true },
         { id: 2, label: "Español (AC3 5.1)", language: "es", forced: false, external: false, selected: false }],
@@ -280,7 +282,11 @@ export const demoApi: Api = {
   player: (action) => {
     if (playing && action === "skip") {
       const m = markerAt(playing);
-      if (m?.final) endPlayback();
+      if (m?.final && playing.next) {
+        const nextId = playing.next.id; // auto-play, as mehd does at the end of an episode
+        endPlayback(true);
+        void demoApi.play(nextId, true);
+      } else if (m?.final) endPlayback();
       else if (m) playing = { ...playing, position_ms: m.end_ms };
       return later({ ok: !!m }, 10);
     }

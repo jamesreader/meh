@@ -6,7 +6,9 @@ from mehd.player import Mpv
 from mehd.playback import PlaybackSession
 from mehd.plex import ClientIdentity, PlexServer
 
-from .conftest import GT_TRACKS, LOCAL, SERVER_TOKEN, FakeMpv
+from .conftest import EPISODES, GT_TRACKS, LOCAL, SERVER_TOKEN, FakeMpv
+
+EPISODE_LAST = EPISODES[-1]
 
 IDENT = ClientIdentity(client_id="meh-test", device_name="testbox")
 
@@ -181,3 +183,64 @@ async def test_skip_intro_and_credits(tmp_path, plex_transport):
         assert await s.skip() is True
         assert fake.sent("seek")[-1][1:] == [100, "absolute-percent"]
         await mpv.close(quit_player=False)
+
+
+async def test_an_episode_played_to_the_end_continues_with_the_next(tmp_path, plex_transport):
+    transport, _ = plex_transport
+    events = []
+
+    async def emit(e):
+        events.append(e)
+
+    async with FakeMpv(tmp_path / "mpv.sock", []) as fake, httpx.AsyncClient(transport=transport) as http:
+        mpv = Mpv(tmp_path / "mpv.sock", spawn=False)
+        server = PlexServer(http, LOCAL, SERVER_TOKEN, IDENT)
+        s = PlaybackSession(mpv, server, emit)
+        await s.start("901")  # Homestead S1E4
+        await until(lambda: s.next is not None)
+        assert s.next["id"] == "955" and s.snapshot()["continuing"] is False
+        await fake.send({"event": "end-file", "reason": "eof", "playlist_entry_id": 1})
+        await until(lambda: s.ended)
+        ended = [e for e in events if e.get("state") in ("stopping", "ended")]
+        assert all(e["continuing"] and e["next"]["id"] == "955" for e in ended)
+
+        # Back (a stop, not the end of the file) doesn't roll on; neither does the last episode
+        s2 = PlaybackSession(mpv, server, emit)
+        await s2.start("901")
+        await until(lambda: s2.next is not None)
+        await s2.end()
+        assert s2.snapshot()["continuing"] is False
+        assert await server.next_episode({**EPISODE_LAST, "type": "episode"}) is None
+        await mpv.close(quit_player=False)
+
+
+async def test_the_daemon_starts_the_next_episode_and_lets_go_if_it_cant():
+    from mehd.app import Daemon
+
+    sent, played = [], []
+
+    class Events:
+        async def broadcast(self, e):
+            sent.append(e)
+
+    d = Daemon.__new__(Daemon)
+    d.events, d._next_play = Events(), None
+
+    async def play(rk, resume=True):
+        played.append(rk)
+        if rk == "bad":
+            raise LookupError(rk)
+
+    async def show(app):
+        sent.append({"show": app})
+        return True
+
+    d.play, d.show = play, show
+    await d.on_playback({"type": "playback", "state": "ended", "continuing": True, "next": {"id": "955"}})
+    await d._next_play
+    assert played == ["955"] and {"show": "meh"} not in sent  # straight on: MEH. isn't brought up in between
+
+    await d.on_playback({"type": "playback", "state": "ended", "continuing": True, "next": {"id": "bad"}})
+    await d._next_play
+    assert sent[-2] == {"type": "playback", "state": "ended", "id": "bad", "continuing": False}
+    assert sent[-1] == {"show": "meh"}

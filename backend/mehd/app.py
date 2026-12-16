@@ -107,6 +107,7 @@ class Daemon:
         self.events = Hub()
         self.mpv = Mpv(settings.mpv_socket, settings.mpv_bin, settings.mpv_args, shell_socket=settings.shell_socket)
         self.session: PlaybackSession | None = None
+        self._next_play: asyncio.Task | None = None
         self.tv = RokuTV(self.http, settings.tv_host) if settings.tv_host else None
         self.prefs = Prefs(settings.state_dir)
         self.switcher = switcher if switcher is not None else Switcher.from_env()
@@ -163,8 +164,46 @@ class Daemon:
 
     # ---- playback events ----------------------------------------------------------------------
 
+    async def play(self, rating_key: str, resume: bool = True) -> PlaybackSession:
+        """Play a Plex item, ending whatever plays now. LookupError: nothing playable; MpvError or
+        OSError: no player."""
+        if self.server is None:
+            raise LookupError("Plex is not linked")
+        if self.session:
+            await self.session.end()
+        with contextlib.suppress(MpvError, OSError):
+            await self.mpv.use_shell_if_up()
+        session = PlaybackSession(self.mpv, self.server, self.on_playback, self.on_player_message,
+                                  tuple(self.prefs.get("subtitle_languages")))
+        self.session = session
+        try:
+            await session.start(rating_key, resume=resume)
+        except (MpvError, OSError):
+            await session.end(stop_player=False)
+            self.session = None
+            raise
+        except Exception:
+            self.session = None
+            raise
+        return session
+
+    async def _play_next(self, rating_key: str) -> None:
+        """Auto-play: the episode that just finished has a next one."""
+        try:
+            await self.play(rating_key, resume=True)
+        except Exception as e:
+            log.warning("couldn't start the next episode: %s", e)
+            # the UI kept the player up waiting for it: let it go back
+            await self.events.broadcast({"type": "playback", "state": "ended", "id": rating_key, "continuing": False})
+            await self.show("meh")
+
     async def on_playback(self, event: dict[str, Any]) -> None:
         await self.events.broadcast(event)
+        if event.get("type") == "playback" and event.get("state") == "ended" and event.get("continuing"):
+            # In a task: this runs inside the old session's end(), on mpv's event reader.
+            nxt = event.get("next") or {}
+            self._next_play = asyncio.create_task(self._play_next(str(nxt.get("id"))), name="play-next")
+            return
         if event.get("type") == "playback" and event.get("state") == "ended":
             # mpv's window is gone; make sure the TV lands on MEH., not on whatever was under it.
             front = await asyncio.to_thread(self.switcher.front)
@@ -421,26 +460,15 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
         d = daemon()
         if req.source != "plex":
             raise HTTPException(400, f"unknown source {req.source!r}")
-        if d.session:
-            await d.session.end()
-        with contextlib.suppress(MpvError, OSError):
-            await d.mpv.use_shell_if_up()
-        d.session = PlaybackSession(d.mpv, server(), d.on_playback, d.on_player_message,
-                                    tuple(d.prefs.get("subtitle_languages")))
+        server()  # 409 when Plex isn't linked
         try:
-            await d.session.start(req.id, resume=req.resume)
+            session = await d.play(req.id, resume=req.resume)
         except LookupError as e:
-            d.session = None
             raise HTTPException(404, str(e))
         except (MpvError, OSError) as e:
             log.warning("mpv didn't start: %s", e)
-            await d.session.end(stop_player=False)
-            d.session = None
             raise HTTPException(503, "the player isn't available")
-        except Exception:
-            d.session = None
-            raise
-        return {"ok": True, "playing": d.session.snapshot()}
+        return {"ok": True, "playing": session.snapshot()}
 
     def active_session() -> PlaybackSession:
         s = daemon().session

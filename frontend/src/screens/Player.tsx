@@ -19,13 +19,13 @@ const IDLE_MS = 5000;
  * Skip intro / Skip credits, bottom right over the video while Plex's marker lasts (Plex's
  * behavior). With the controls away, OK skips; with them up, it's a button like the others.
  */
-function SkipButton({ marker, hot, onSkip }: { marker: Marker; hot: boolean; onSkip: () => void }) {
+function SkipButton({ marker, next, hot, onSkip }: { marker: Marker; next: boolean; hot: boolean; onSkip: () => void }) {
   const { ref, focused } = useFocusable<HTMLButtonElement>({ focusKey: "pl:skip", onEnterPress: onSkip });
   return (
     <button ref={ref} type="button" tabIndex={-1} onClick={onSkip}
       className={`skip-pill${focused || hot ? " hot" : ""}`}>
       <Icon name="skip" className="btn-icon" />
-      {marker.type === "intro" ? "Skip intro" : "Skip credits"}
+      {marker.type === "intro" ? "Skip intro" : marker.final && next ? "Next episode" : "Skip credits"}
     </button>
   );
 }
@@ -326,7 +326,7 @@ export function Player({ toast }: { toast: (m: string) => void }) {
             </div>
           )}
         </div>
-        {marker && !castOpen && !picker && <SkipButton key={`${marker.type}:${marker.start_ms}`} marker={marker} hot={SHELL && !shown} onSkip={skip} />}
+        {marker && !castOpen && !picker && <SkipButton key={`${marker.type}:${marker.start_ms}`} marker={marker} next={!!p.next} hot={SHELL && !shown} onSkip={skip} />}
         {picker === "audio" && tracks && (
           <Picker title="Audio" onClose={() => closePicker("audio")} onPick={(o) => pick("audio", o)}
             options={tracks.audio.map((t) => ({ id: t.id, label: t.label, selected: t.selected }))} />

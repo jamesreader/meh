@@ -29,7 +29,7 @@ OBS_TIME, OBS_PAUSE = 101, 102
 
 class PlaybackSession:
     def __init__(self, mpv: Mpv, server: PlexServer, emit: Emit, on_message: OnMessage | None = None,
-                 sub_langs: tuple[str, ...] = tr.DEFAULT_SUB_LANGS):
+                 sub_langs: tuple[str, ...] = tr.DEFAULT_SUB_LANGS, auto_next: bool = True):
         self.mpv = mpv
         self.server = server
         self.emit = emit
@@ -51,6 +51,10 @@ class PlaybackSession:
         self._messages: set[asyncio.Task] = set()
         self.thumbs = False
         self.markers: list[dict[str, Any]] = []
+        self.auto_next = auto_next
+        self.next: dict[str, Any] | None = None  # the episode after this one
+        self.finished = False  # played to the end (or Skip past the final credits)
+        self._next_task: asyncio.Task | None = None
 
     def snapshot(self) -> dict[str, Any]:
         return {
@@ -63,7 +67,14 @@ class PlaybackSession:
             "ended": self.ended,
             "thumbs": self.thumbs,  # Plex has preview thumbnails for this file
             "markers": self.markers,  # intro and credits, for Skip
+            "next": self.next,
+            # ending, and the next episode starts right after: the UI keeps the player up
+            "continuing": self.continuing,
         }
+
+    @property
+    def continuing(self) -> bool:
+        return self.ended and self.finished and self.auto_next and self.next is not None
 
     async def start(self, rating_key: str, resume: bool = True) -> None:
         meta = await self.server.metadata(rating_key)
@@ -99,7 +110,15 @@ class PlaybackSession:
         if isinstance(res, dict) and isinstance(res.get("playlist_entry_id"), int):
             self._entry_id = res["playlist_entry_id"]
         self._reporter = asyncio.create_task(self._report_loop(), name=f"plex-timeline-{rating_key}")
+        if meta.get("type") == "episode":
+            self._next_task = asyncio.create_task(self._find_next(meta), name=f"next-{rating_key}")
         await self.emit({"type": "playback", "state": "started", **self.snapshot()})
+
+    async def _find_next(self, meta: dict[str, Any]) -> None:
+        try:
+            self.next = await self.server.next_episode(meta)
+        except Exception as e:
+            log.warning("couldn't find the next episode: %s", e)
 
     # ---- mpv events --------------------------------------------------------------------------
 
@@ -228,9 +247,13 @@ class PlaybackSession:
         if self.ended:
             return
         self.ended = True
+        self.finished = finished
+        if finished and self.auto_next and self._next_task and not self._next_task.done():
+            with contextlib.suppress(Exception):  # still looking the next episode up: give it a moment
+                await asyncio.wait_for(asyncio.shield(self._next_task), 3)
         # Tell the UI first, so it is back on the screen it came from before mpv's window closes.
         await self.emit({"type": "playback", "state": "stopping", **self.snapshot()})
-        for task in (self._reporter, self._setup):
+        for task in (self._reporter, self._setup, self._next_task):
             if task and not task.done():
                 task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):

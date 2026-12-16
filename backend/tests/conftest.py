@@ -230,6 +230,8 @@ def fake_plex(calls: list[httpx.Request] | None = None) -> Callable[[httpx.Reque
                     {"hubIdentifier": "movie.empty", "title": "Nothing"}]}})
             if path == "/library/metadata/899/children":
                 return httpx.Response(200, json={"MediaContainer": {"Metadata": SEASONS}})
+            if path == "/library/metadata/899/allLeaves":  # the show's episodes in order; 901 is S1E4
+                return httpx.Response(200, json={"MediaContainer": {"Metadata": EPISODES[:3] + [NEXT_EP] + EPISODES[4:]}})
             if path == "/library/metadata/900/children":
                 return httpx.Response(200, json={"MediaContainer": {"Metadata": EPISODES}})
             if path == "/library/metadata/127876/posters":

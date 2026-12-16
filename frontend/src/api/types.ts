@@ -173,6 +173,8 @@ export interface Playing {
   ended: boolean;
   thumbs?: boolean; // Plex has preview thumbnails for this file
   markers?: Marker[]; // intro and credits (Plex Pass detection), for Skip
+  next?: MediaItem | null; // the episode after this one
+  continuing?: boolean; // ending, and the next episode starts right after
 }
 
 /** Where Plex found an intro or the credits. `final`: the credits run to the end of the file. */

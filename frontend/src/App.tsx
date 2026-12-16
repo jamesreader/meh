@@ -83,7 +83,8 @@ function Shell() {
     if (e.type === "playback" && e.state === "started" && nav.topName() !== "player") nav.push({ name: "player" });
     // Playback over (Back, Stop or the end): straight back to the screen it started from. "stopping"
     // arrives before mpv's window closes, so that screen is already there when the video goes.
-    if (e.type === "playback" && (e.state === "stopping" || e.state === "ended")) nav.popIf("player");
+    // Auto-play: the next episode starts right after, so the player stays up.
+    if (e.type === "playback" && (e.state === "stopping" || e.state === "ended") && !e.continuing) nav.popIf("player");
     if (e.type === "playback" && e.state === "ended") invalidate(); // Resume points, Continue Watching, progress bars
     if (e.type === "ui" && e.show === "player" && nav.topName() !== "player") nav.push({ name: "player" });
     if (e.type === "settings") setSettings({ taglines: e.taglines, menu: e.menu, subtitle_languages: e.subtitle_languages, switch: e.switch });
