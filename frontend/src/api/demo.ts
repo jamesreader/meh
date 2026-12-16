@@ -245,6 +245,13 @@ if (isDemo) {
     mpvBack: () => endPlayback(),
     mpvMenu: () => dispatchEvent({ type: "ui", show: "player" }),
     knobs: demoKnobs,
+    // Plex got a new movie (mehd hears it on Plex's notification socket): first in Recently Added
+    plexAdds: (title = "Spaceballs") => {
+      const recent = hubs.find((h) => h.id === "home.movies.recent")!;
+      const n = recent.items.filter((it) => it.id.startsWith("new")).length;
+      recent.items = [{ ...MOVIES[20], id: `new${n}`, title, year: 1987, subtitle: "1987" }, ...recent.items];
+      setTimeout(() => dispatchEvent({ type: "library" }), 50);
+    },
   };
 }
 

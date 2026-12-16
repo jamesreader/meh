@@ -1,6 +1,6 @@
 import { FocusContext, useFocusable } from "@noriginmedia/norigin-spatial-navigation";
 import { useContext, useEffect, useRef, useState } from "react";
-import { api } from "../api/client";
+import { api, useDataVersion } from "../api/client";
 import type { MediaItem, SearchResults, Section } from "../api/types";
 import { Icon } from "../components/Icon";
 import { Keyboard, useTyping } from "../components/Keyboard";
@@ -29,6 +29,7 @@ export function Search({ sections }: { sections: Section[] }) {
   }, []);
   const [results, setResults] = useState<SearchResults | null>(null);
   const [busy, setBusy] = useState(false);
+  const version = useDataVersion();
   const copy = useCopy();
   const latest = useRef("");
   const { ref, focusKey } = useFocusable<HTMLDivElement>({ focusKey: "search", trackChildren: true });
@@ -55,7 +56,7 @@ export function Search({ sections }: { sections: Section[] }) {
       }, () => latest.current === q && setBusy(false));
     }, DEBOUNCE_MS);
     return () => clearTimeout(t);
-  }, [query]);
+  }, [query, version]); // and again when Plex's library changes: what was searched for may be here now
 
   useTyping(query, update);
 

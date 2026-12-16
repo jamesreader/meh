@@ -140,6 +140,7 @@ h1, h2, h3 { margin: 0; }
 .row h2 { font-size: 1.5rem; font-weight: 650; margin: 1.6rem var(--gutter) 0.2rem; }
 .row-track {
   display: flex; gap: 1.4rem;
+  position: relative; /* cards' offsetLeft is within the track (Row's scroll anchor) */
   overflow-x: auto; scrollbar-width: none;
   padding: 1.2rem var(--gutter);
   scroll-padding-inline: var(--gutter);

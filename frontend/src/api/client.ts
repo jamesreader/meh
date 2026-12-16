@@ -102,13 +102,21 @@ function cached<T>(path: string): Promise<T> {
 let dataVersion = 0;
 const versionListeners = new Set<() => void>();
 
-export function invalidate(): void {
+let lastChange: "watch" | "library" = "watch";
+
+/** Cached data is stale. "library": Plex got (or lost) something, nothing he did: screens reload
+ *  quietly, adding what's new without reshuffling what's on screen. */
+export function invalidate(kind: "watch" | "library" = "watch"): void {
+  lastChange = kind;
   cache.clear();
   dataVersion++;
   versionListeners.forEach((l) => l());
 }
 
 /** Changes after anything that changes watch state (playback ended, marked watched): reload on it. */
+/** What the last invalidate() was for. */
+export const lastDataChange = (): "watch" | "library" => lastChange;
+
 export function useDataVersion(): number {
   return useSyncExternalStore(
     (l) => (versionListeners.add(l), () => versionListeners.delete(l)),

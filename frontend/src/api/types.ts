@@ -437,6 +437,7 @@ export type DaemonEvent =
   | { type: "switch-learn"; key: number | null; label: string | null; error: string | null }
   | { type: "ui"; show: "player" | "video" }
   | { type: "arrival"; key: string; id: string; title: string }
+  | { type: "library" } // Plex's library changed (new, finished or removed items, a scan done)
   | { type: "voice"; state: "listening"; level: number }
   | { type: "voice"; state: "thinking"; heard: string | null }
   | { type: "voice"; state: "done"; heard: string; reply: string; go: VoiceGo | null }

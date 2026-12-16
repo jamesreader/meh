@@ -28,6 +28,7 @@ from .plex import (
     is_allowed_image_path,
     poll_pin,
 )
+from .plex.live import PlexLive
 from .reclinarr import ArrError, Radarr, Reclinarr, Sonarr
 from .reclinarr.service import identify as identify_title
 from .health import full_health
@@ -170,6 +171,7 @@ class Daemon:
         self.settings = settings
         self.state = StateStore(settings.state_dir)
         self.http = httpx.AsyncClient(transport=transport, timeout=10, follow_redirects=True)
+        self.real_network = transport is None  # tests hand in a fake transport: no sockets of our own then
         self.identity = ClientIdentity(client_id=self.state.client_id(), device_name=settings.device_name)
         self.account = PlexAccount(self.http, self.identity)
         self.server: PlexServer | None = None
@@ -188,6 +190,7 @@ class Daemon:
         self.display = RefreshMatcher(save=lambda m: self.state.update(display_original=m),
                                       load=lambda: self.state.get("display_original"))
         self.index: PlexIndex | None = None
+        self.live: PlexLive | None = None  # Plex's notification socket
         self.reclinarr: Reclinarr | None = None
         self.matchcheck: MatchCheck | None = None
         self.run_background = True  # tests turn the timed jobs off
@@ -273,6 +276,20 @@ class Daemon:
         if code is not None:
             self.prefs.update(switch_key=code)
         await self.events.broadcast({"type": "switch-learn", "key": code, "label": key_label(code), "error": error})
+
+    # ---- Plex's library changing --------------------------------------------------------------
+
+    async def on_library_change(self) -> None:
+        """Plex got (or lost) something: the title index catches up, a tracked Get It that's in
+        Plex now gets its "It's here.", and the UI reloads what it shows, quietly."""
+        try:
+            if self.reclinarr is not None and self.reclinarr.tracked:
+                await self.reclinarr.check_arrivals()  # refreshes the index itself
+            elif self.index is not None:
+                await self.index.refresh()
+        except Exception as e:
+            log.info("library change: %s", e)
+        await self.events.broadcast({"type": "library"})
 
     # ---- real idle ----------------------------------------------------------------------------
 
@@ -472,7 +489,8 @@ class Daemon:
         self._make_reclinarr()
 
     def _make_reclinarr(self) -> None:
-        """The title index over this Plex server, and Reclinarr if Radarr/Sonarr are configured."""
+        """The title index over this Plex server, Reclinarr if Radarr/Sonarr are configured, and
+        Plex's notification socket (the library changing reaches the UI and Reclinarr at once)."""
         if self.server is None:
             return
         s = self.settings
@@ -480,6 +498,12 @@ class Daemon:
         radarr = Radarr(self.http, s.radarr_url, s.radarr_key) if s.radarr_url and s.radarr_key else None
         sonarr = Sonarr(self.http, s.sonarr_url, s.sonarr_key) if s.sonarr_url and s.sonarr_key else None
         self.reclinarr = Reclinarr(radarr, sonarr, self.index, self.state, self.prefs, self.events.broadcast, self.server)
+        if self.live:
+            asyncio.create_task(self.live.close())
+        self.live = PlexLive(self.server.base_url, self.identity.headers(self.server.token), self.on_library_change)
+        self.reclinarr.live_ok = lambda: self.live is not None and self.live.connected
+        if self.run_background and self.real_network:
+            self.live.start()
         self.reclinarr.start()
         if self.matchcheck:
             asyncio.create_task(self.matchcheck.close())
@@ -512,6 +536,8 @@ class Daemon:
 
     async def close(self) -> None:
         await self.nightly.close()
+        if self.live:
+            await self.live.close()
         if self.matchcheck:
             await self.matchcheck.close()
         if self.google_link:

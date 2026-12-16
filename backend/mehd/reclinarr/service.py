@@ -30,6 +30,7 @@ from .arr import Arr, ArrError, Radarr, Sonarr
 log = logging.getLogger(__name__)
 
 POLL_S = 30
+POLL_LIVE_S = 300  # while Plex's notification socket is up, arrivals come from it: the poll is a fallback
 TITLES_TTL_S = 1800  # Radarr/Sonarr title lists, for search typos
 Emit = Callable[[dict[str, Any]], Awaitable[None]]
 
@@ -101,6 +102,7 @@ class Reclinarr:
         self._defaults: dict[str, dict[str, Any]] = {}
         self._nudged: set[str] = set()
         self._titles: tuple[float, list[str]] = (0.0, [])
+        self.live_ok: Callable[[], bool] = lambda: False  # Plex's notifications are coming in (Daemon sets it)
 
     @property
     def enabled(self) -> bool:
@@ -138,7 +140,7 @@ class Reclinarr:
 
     async def _poll_loop(self) -> None:
         while self.tracked:
-            await asyncio.sleep(POLL_S)
+            await asyncio.sleep(POLL_LIVE_S if self.live_ok() else POLL_S)
             with contextlib.suppress(Exception):
                 await self.check_arrivals()
 

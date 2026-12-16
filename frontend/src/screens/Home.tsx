@@ -1,6 +1,6 @@
 import { FocusContext, useFocusable } from "@noriginmedia/norigin-spatial-navigation";
 import { useContext, useEffect, useRef, useState } from "react";
-import { api, useDataVersion } from "../api/client";
+import { api, lastDataChange, useDataVersion } from "../api/client";
 import type { Hub, MediaItem, Section } from "../api/types";
 import { Hero } from "../components/Hero";
 import { Row, cardKey } from "../components/Row";
@@ -11,6 +11,22 @@ import { useBackToMenu, useInitialFocus, useKeepFocus } from "../nav/focus";
 import { openItem, routeFor, useNav } from "../nav/router";
 
 const NEAR_END = 6; // cards from the end of a row when the next page is asked for
+
+/**
+ * Plex got something new (not anything he did): add it without reshuffling. Each row keeps what
+ * it had, in its order and with however many pages it had loaded (so the card he's on stays
+ * put), refreshed, with anything new in front: Recently Added's newest first.
+ */
+export function mergeHubs(old: Hub[], fresh: Hub[]): Hub[] {
+  return fresh.map((h) => {
+    const o = old.find((x) => x.id === h.id);
+    if (!o) return h;
+    const had = new Set(o.items.map((it) => it.id));
+    const now = new Map(h.items.map((it) => [it.id, it]));
+    const added = h.items.filter((it) => !had.has(it.id));
+    return { ...h, items: [...added, ...o.items.map((it) => now.get(it.id) ?? it)], more: o.more || h.more };
+  });
+}
 
 /** Continue Watching, On Deck, Recently Added, under a hero that follows focus. */
 export function Home({ sections }: { sections: Section[] }) {
@@ -23,11 +39,12 @@ export function Home({ sections }: { sections: Section[] }) {
 
   const version = useDataVersion();
   useEffect(() => {
+    const quiet = lastDataChange() === "library";
     api.home().then((r) => {
-      setHubs(r.hubs);
+      setHubs((old) => (quiet && old ? mergeHubs(old, r.hubs) : r.hubs));
       setHero((h) => h ?? r.hubs[0]?.items[0]);
     }, () => setFailed(true));
-  }, [version]); // reload after playback: Continue Watching moves
+  }, [version]); // reload after playback (Continue Watching moves), and quietly when Plex gets something
 
   // One row from YouTube's tab under Plex's (his Recommended, or new trailers), once Plex's are up
   const [yt, setYt] = useState<Hub | null>(null);

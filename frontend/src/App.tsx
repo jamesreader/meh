@@ -117,6 +117,7 @@ function Shell() {
       const { type: _type, ...s } = e;
       setSettings(s as SettingsT);
     }
+    if (e.type === "library") invalidate("library"); // new on Plex: Home, rows and search pick it up quietly
     if (e.type === "arrival") {
       invalidate(); // it's in the library now: rows, search and its title page
       setToast(taglinesRef.current ? `It's here: ${e.title}. You seemed interested at the time.` : `It's here: ${e.title}.`);

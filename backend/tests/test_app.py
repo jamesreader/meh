@@ -302,3 +302,29 @@ def test_reclinarr_patch_changes_only_what_it_names(tmp_path, plex_transport):
         assert prefs.get("reclinarr_movie_root") is None and prefs.get("reclinarr_movie_profile") == 5
         assert prefs.get("reclinarr_tv_monitor") == "all"  # null isn't a monitor choice: ignored
 
+
+def test_plex_library_change_reaches_the_ui_and_arrivals(tmp_path, plex_transport):
+    """Plex's notification socket saying the library changed: the UI gets a "library" event, and a
+    tracked Get It that Plex has now gets its "It's here." without waiting for the poll."""
+    transport, _ = plex_transport
+    with linked_client(tmp_path, transport) as c:
+        d = c.app.state.d
+        assert d.live is not None and d.live.url.endswith("/:/websockets/notifications")
+        checked = []
+
+        class FakeReclinarr:
+            tracked = {"movie:tmdb:1": {}}
+
+            async def check_arrivals(self):
+                checked.append(1)
+                return []
+
+        real = d.reclinarr
+        d.reclinarr = FakeReclinarr()
+        try:
+            with c.websocket_connect("/api/events") as ws:
+                c.portal.call(d.on_library_change)
+                assert ws.receive_json() == {"type": "library"}
+            assert checked == [1]
+        finally:
+            d.reclinarr = real
