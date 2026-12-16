@@ -44,10 +44,38 @@ export class ApiError extends Error {
   }
 }
 
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const RETRY_FOR_MS = 20_000; // a mehd restart (a deploy) takes a few seconds
+
+/**
+ * One request to mehd. A read that can't reach mehd (it's restarting) tries again quietly for a
+ * while instead of failing on screen, and one that gets a 502 (mehd's own upstream call cut short
+ * by the restart, say) tries once more: a restart alone never moves the UI. Writes aren't retried:
+ * mehd may have done them.
+ */
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
-  const r = await fetch(path, init);
-  if (!r.ok) throw new ApiError(r.status, `${init?.method ?? "GET"} ${path}: ${r.status}`);
-  return r.json() as Promise<T>;
+  const method = init?.method ?? "GET";
+  const until = Date.now() + RETRY_FOR_MS;
+  let wait = 300;
+  let again502 = method === "GET";
+  for (;;) {
+    let r: Response;
+    try {
+      r = await fetch(path, init);
+    } catch (e) {
+      if (method !== "GET" || Date.now() > until) throw e;
+      await sleep(wait);
+      wait = Math.min(wait * 2, 3000);
+      continue;
+    }
+    if (r.status === 502 && again502) {
+      again502 = false;
+      await sleep(1500);
+      continue;
+    }
+    if (!r.ok) throw new ApiError(r.status, `${method} ${path}: ${r.status}`);
+    return r.json() as Promise<T>;
+  }
 }
 
 const json = (method: string, body: unknown): RequestInit => ({
