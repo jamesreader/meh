@@ -157,13 +157,15 @@ class PlexServer:
 
     async def home_hubs(self, count: int = 20) -> list[dict[str, Any]]:
         mc = await self._get("/hubs", count=count, includeLibraryPlaylists=0)
-        return [normalize_hub(h) for h in mc.get("Hub", []) if h.get("Metadata")]
+        return organize_home([normalize_hub(h) for h in mc.get("Hub", []) if h.get("Metadata")])
 
     async def sections(self) -> list[dict[str, Any]]:
+        """Video libraries only (movies and shows): music and photos aren't MEH.'s job."""
         mc = await self._get("/library/sections")
         return [
-            {"id": d["key"], "title": d.get("title", ""), "type": d.get("type", "")}
+            {"id": str(d["key"]), "title": d.get("title", ""), "type": d.get("type", "")}
             for d in mc.get("Directory", [])
+            if d.get("type") in ("movie", "show")
         ]
 
     async def section_items(self, section_id: str, start: int = 0, size: int = 60,
@@ -178,10 +180,15 @@ class PlexServer:
             "items": [normalize_item(m) for m in mc.get("Metadata", [])],
         }
 
-    async def metadata(self, rating_key: str) -> dict[str, Any] | None:
-        mc = await self._get(f"/library/metadata/{quote(rating_key)}", includeMarkers=1)
+    async def metadata(self, rating_key: str, **extra: Any) -> dict[str, Any] | None:
+        mc = await self._get(f"/library/metadata/{quote(rating_key)}", includeMarkers=1, **extra)
         items = mc.get("Metadata", [])
         return items[0] if items else None
+
+    async def detail(self, rating_key: str) -> dict[str, Any] | None:
+        """Everything the title page shows: metadata, media facts, tracks, and a show's next episode."""
+        meta = await self.metadata(rating_key, includeOnDeck=1, includeExtras=1)
+        return normalize_detail(meta) if meta else None
 
     async def children(self, rating_key: str) -> list[dict[str, Any]]:
         mc = await self._get(f"/library/metadata/{quote(rating_key)}/children")
@@ -203,7 +210,31 @@ class PlexServer:
 
     def part_url(self, part_key: str) -> str:
         """Direct-play URL for mpv. Contains the token: hand it only to the local player."""
+        if part_key.startswith(("http://", "https://")):  # e.g. a Plex-hosted trailer: already a full URL
+            return part_key
         return f"{self.base_url}{part_key}?X-Plex-Token={quote(self.token)}"
+
+    def stream_url(self, stream_key: str) -> str:
+        """URL of a sidecar subtitle (e.g. a Bazarr .srt) for mpv's sub-add. Token inside: player only."""
+        return f"{self.base_url}{stream_key}?X-Plex-Token={quote(self.token)}"
+
+    async def select_streams(self, part_id: int | str, *, audio: int | None = None,
+                             subtitle: int | None = None) -> None:
+        """Remember a track choice in Plex (subtitle 0 = none), so every Plex app picks it next time."""
+        params: dict[str, Any] = {"allParts": 1}
+        if audio is not None:
+            params["audioStreamID"] = audio
+        if subtitle is not None:
+            params["subtitleStreamID"] = subtitle
+        r = await self.http.put(
+            f"{self.base_url}/library/parts/{quote(str(part_id))}",
+            params=params,
+            headers=self.identity.headers(self.token),
+        )
+        r.raise_for_status()
+
+    async def set_watched(self, rating_key: str, watched: bool) -> None:
+        await self._get("/:/scrobble" if watched else "/:/unscrobble", key=rating_key, identifier=LIBRARY_ID)
 
     async def report_timeline(self, rating_key: str, state: str, time_ms: int, duration_ms: int) -> None:
         await self._get(
@@ -279,7 +310,118 @@ def normalize_item(m: dict[str, Any]) -> dict[str, Any]:
         "watched": int(m.get("viewCount", 0) or 0) > 0,
         "leaf_count": m.get("leafCount"),
         "viewed_leaf_count": m.get("viewedLeafCount"),
+        "child_count": m.get("childCount"),
+        "index": m.get("index"),
+        "parent_index": m.get("parentIndex"),
+        "episode_title": m.get("title", "") if episode else None,
+        "parent_id": _key(m.get("parentRatingKey")),
+        "grandparent_id": _key(m.get("grandparentRatingKey")),
+        "content_rating": m.get("contentRating"),
     }
+
+
+def _key(v: Any) -> str | None:
+    return str(v) if v not in (None, "") else None
+
+
+def _tags(m: dict[str, Any], field: str, limit: int = 8) -> list[str]:
+    return [t["tag"] for t in (m.get(field) or [])[:limit] if t.get("tag")]
+
+
+# Plex extras ("clip" items under a movie or show): local files in Featurettes/, Behind The Scenes/...
+# folders, plus Plex's own trailers. Plex names the kind in `subtype` (newer) or `extraType` (number).
+EXTRA_SUBTYPES = {
+    "trailer": "Trailer", "deleted": "Deleted Scene", "interview": "Interview", "musicVideo": "Music Video",
+    "behindTheScenes": "Behind the Scenes", "scene": "Scene", "featurette": "Featurette", "short": "Short",
+    "sceneOrSample": "Scene", "other": "Extra",
+}
+EXTRA_TYPES = {1: "Trailer", 2: "Deleted Scene", 3: "Interview", 4: "Music Video", 5: "Behind the Scenes",
+               6: "Scene", 7: "Music Video", 8: "Music Video", 9: "Concert", 10: "Featurette", 11: "Short"}
+
+
+def normalize_extra(m: dict[str, Any]) -> dict[str, Any]:
+    item = normalize_item(m)
+    kind = EXTRA_SUBTYPES.get(m.get("subtype", "")) or EXTRA_TYPES.get(int(m.get("extraType", 0) or 0), "Extra")
+    item.update(type="clip", extra_kind=kind, subtitle=kind,
+                still=_img(m.get("thumb"), 480, 270), poster=_img(m.get("thumb"), 480, 270))
+    return item
+
+
+RESOLUTIONS = {"4k": "4K", "2160": "4K", "1080": "1080p", "720": "720p", "576": "576p", "480": "480p", "sd": "SD"}
+
+
+def normalize_stream(st: dict[str, Any]) -> dict[str, Any]:
+    """A Plex audio or subtitle stream, as the track pickers show it."""
+    return {
+        "id": int(st["id"]),
+        "kind": "audio" if st.get("streamType") == 2 else "subtitle",
+        "label": st.get("extendedDisplayTitle") or st.get("displayTitle") or st.get("language") or "Unknown",
+        "language": st.get("languageTag") or st.get("languageCode") or st.get("language"),
+        "language_code": st.get("languageCode"),
+        "codec": st.get("codec"),
+        "index": st.get("index"),  # position in the container (mpv's ff-index); None for sidecar files
+        "key": st.get("key"),  # /library/streams/<id> for sidecar subtitles
+        "external": st.get("index") is None and bool(st.get("key")),
+        "forced": bool(st.get("forced")),
+        "default": bool(st.get("default")),
+        "selected": bool(st.get("selected")),
+        "hearing_impaired": bool(st.get("hearingImpaired")),
+        "channels": st.get("channels"),
+    }
+
+
+def part_streams(meta: dict[str, Any]) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
+    """The first playable part and its audio + subtitle streams."""
+    part = first_part(meta)
+    if not part:
+        return None, []
+    return part, [normalize_stream(s) for s in part.get("Stream", []) if s.get("streamType") in (2, 3) and s.get("id")]
+
+
+def media_facts(meta: dict[str, Any]) -> dict[str, Any] | None:
+    media = next(iter(meta.get("Media") or []), None)
+    if not media:
+        return None
+    part = next(iter(media.get("Part") or []), {})
+    video = next((s for s in part.get("Stream", []) if s.get("streamType") == 1), {})
+    hdr = None
+    if video.get("DOVIPresent"):
+        hdr = "Dolby Vision"
+    elif video.get("colorTrc") in ("smpte2084", "arib-std-b67"):
+        hdr = "HDR"
+    res = str(media.get("videoResolution", "")).lower()
+    return {
+        "resolution": RESOLUTIONS.get(res, res.upper() or None),
+        "video_codec": (media.get("videoCodec") or "").upper() or None,
+        "audio_codec": (media.get("audioCodec") or "").upper() or None,
+        "audio_channels": media.get("audioChannels"),
+        "hdr": hdr,
+        "container": media.get("container"),
+    }
+
+
+def normalize_detail(m: dict[str, Any]) -> dict[str, Any]:
+    item = normalize_item(m)
+    part, streams = part_streams(m)
+    on_deck = (m.get("OnDeck") or {}).get("Metadata") or []
+    item.update(
+        tagline=m.get("tagline"),
+        studio=m.get("studio"),
+        originally_available=m.get("originallyAvailableAt"),
+        rating=m.get("audienceRating") or m.get("rating"),
+        genres=_tags(m, "Genre", 4),
+        directors=_tags(m, "Director", 3),
+        cast=[{"name": r["tag"], "role": r.get("role")} for r in (m.get("Role") or [])[:12] if r.get("tag")],
+        media=media_facts(m),
+        part_id=part.get("id") if part else None,
+        audio_tracks=[s for s in streams if s["kind"] == "audio"],
+        subtitle_tracks=[s for s in streams if s["kind"] == "subtitle"],
+        on_deck=normalize_item(on_deck[0]) if on_deck else None,
+        extras=[normalize_extra(x) for x in ((m.get("Extras") or {}).get("Metadata") or []) if x.get("ratingKey")],
+        poster_large=_img(m.get("thumb") if m.get("type") != "episode" else
+                          (m.get("grandparentThumb") or m.get("thumb")), 600, 900),
+    )
+    return item
 
 
 def normalize_hub(h: dict[str, Any]) -> dict[str, Any]:
@@ -288,6 +430,45 @@ def normalize_hub(h: dict[str, Any]) -> dict[str, Any]:
         "title": h.get("title", ""),
         "items": [normalize_item(m) for m in h.get("Metadata", [])],
     }
+
+
+def _is_continue(hid: str) -> bool:
+    return hid in ("home.continue", "continueWatching") or hid.endswith(".continue")
+
+
+def _is_ondeck(hid: str) -> bool:
+    return hid in ("home.ondeck", "onDeck") or hid.endswith(".ondeck")
+
+
+def _is_recent(hid: str) -> bool:
+    return hid.endswith(".recent") or "recentlyadded" in hid.lower()
+
+
+def organize_home(hubs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Home is three kinds of row, in this order: Continue Watching, On Deck, Recently Added.
+
+    Plex servers either send both "home.continue" and "home.ondeck", or (with the server's
+    "Continue Watching" setting on) one merged "home.continue" holding in-progress items and
+    next-up episodes. Either way MEH. shows in-progress items under Continue Watching and
+    next-up episodes under On Deck. Other hubs (playlists, "Top in..."...) are left out.
+    """
+    started: list[dict[str, Any]] = []
+    next_up: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for h in hubs:
+        if _is_continue(h["id"]) or _is_ondeck(h["id"]):
+            for it in h["items"]:
+                if it["id"] in seen:
+                    continue
+                seen.add(it["id"])
+                (started if it["view_offset_ms"] > 0 else next_up).append(it)
+    out = []
+    if started:
+        out.append({"id": "meh.continue", "title": "Continue Watching", "items": started})
+    if next_up:
+        out.append({"id": "meh.ondeck", "title": "On Deck", "items": next_up})
+    out += [h for h in hubs if _is_recent(h["id"]) and h["items"]]
+    return out
 
 
 def first_part(meta: dict[str, Any]) -> dict[str, Any] | None:

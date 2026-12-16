@@ -1,6 +1,6 @@
 import httpx
 
-from mehd.plex import ClientIdentity, PlexAccount, PlexServer, is_allowed_image_path, normalize_item
+from mehd.plex import ClientIdentity, PlexAccount, PlexServer, is_allowed_image_path, normalize_item, organize_home
 from mehd.plex.client import poll_pin
 
 from .conftest import LOCAL, SERVER_TOKEN, USER_TOKEN
@@ -29,7 +29,9 @@ async def test_home_hubs_normalized_and_token_kept_out(plex_transport):
     transport, _ = plex_transport
     async with httpx.AsyncClient(transport=transport) as http:
         hubs = await PlexServer(http, LOCAL, SERVER_TOKEN, IDENT).home_hubs()
-    assert [h["title"] for h in hubs] == ["Continue Watching"]  # empty hubs dropped
+    # merged Plex hub split in two; empty hubs and playlists dropped; Recently Added kept
+    assert [h["title"] for h in hubs] == ["Continue Watching", "On Deck", "Recently Added Movies"]
+    assert [i["title"] for i in hubs[1]["items"]] == ["Homestead"]
     item = hubs[0]["items"][0]
     assert item["title"] == "Gran Turismo" and item["subtitle"] == "2023"
     assert 0.31 < item["progress"] < 0.33
@@ -59,3 +61,50 @@ def test_image_path_allowlist():
 def test_part_url_is_direct_play():
     s = PlexServer(httpx.AsyncClient(), LOCAL, SERVER_TOKEN, IDENT)
     assert s.part_url("/library/parts/5/123/file.mkv") == f"{LOCAL}/library/parts/5/123/file.mkv?X-Plex-Token={SERVER_TOKEN}"
+
+
+def test_organize_home_with_separate_ondeck_hub_dedupes():
+    a = normalize_item({"ratingKey": "1", "type": "movie", "title": "A", "duration": 100, "viewOffset": 10})
+    b = normalize_item({"ratingKey": "2", "type": "episode", "title": "B", "grandparentTitle": "S"})
+    hubs = organize_home([
+        {"id": "home.continue", "title": "Continue Watching", "items": [a]},
+        {"id": "home.ondeck", "title": "On Deck", "items": [a, b]},  # On Deck repeats in-progress items
+        {"id": "home.television.recent", "title": "Recently Added TV", "items": [b]},
+    ])
+    assert [(h["title"], [i["id"] for i in h["items"]]) for h in hubs] == [
+        ("Continue Watching", ["1"]), ("On Deck", ["2"]), ("Recently Added TV", ["2"])]
+
+
+async def test_sections_and_detail(plex_transport):
+    transport, calls = plex_transport
+    async with httpx.AsyncClient(transport=transport) as http:
+        s = PlexServer(http, LOCAL, SERVER_TOKEN, IDENT)
+        assert [x["title"] for x in await s.sections()] == ["Movies", "TV Shows"]  # music left out
+        d = await s.detail("127876")
+        show = await s.detail("899")
+        await s.select_streams(555, subtitle=0)
+        await s.set_watched("127876", False)
+    q = calls[-4].url.params
+    assert q["includeExtras"] == "1" and q["includeOnDeck"] == "1"
+    assert d["media"] == {"resolution": "4K", "video_codec": "HEVC", "audio_codec": "EAC3", "audio_channels": 6,
+                          "hdr": "HDR", "container": "mkv"}
+    assert d["genres"] == ["Action", "Drama"] and d["cast"][0] == {"name": "David Harbour", "role": "Jack Salter"}
+    assert d["part_id"] == 555
+    assert [a["label"] for a in d["audio_tracks"]] == ["English (EAC3 5.1)", "Español (AC3 5.1)"]
+    subs = d["subtitle_tracks"]
+    assert [x["external"] for x in subs] == [False, False, True] and subs[1]["selected"]
+    assert [(x["extra_kind"], x["title"]) for x in d["extras"]] == [
+        ("Behind the Scenes", "Building the Track"), ("Interview", "Cast Interviews")]
+    assert d["extras"][0]["still"].startswith("/api/plex/image?w=480")
+    assert show["on_deck"]["subtitle"].startswith("S1 · E4") and show["on_deck"]["grandparent_id"] == "899"
+    put = calls[-2]
+    assert put.method == "PUT" and put.url.path == "/library/parts/555"
+    assert put.url.params["subtitleStreamID"] == "0" and put.url.params["allParts"] == "1"
+    assert calls[-1].url.path == "/:/unscrobble"
+    assert SERVER_TOKEN not in str(d)
+
+
+def test_absolute_part_urls_pass_through():
+    s = PlexServer(httpx.AsyncClient(), LOCAL, SERVER_TOKEN, IDENT)
+    assert s.part_url("https://trailers.example/t.mp4") == "https://trailers.example/t.mp4"
+    assert s.stream_url("/library/streams/6").endswith("/library/streams/6?X-Plex-Token=tok-server")

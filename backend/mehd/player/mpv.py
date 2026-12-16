@@ -18,7 +18,12 @@ log = logging.getLogger(__name__)
 
 EventHandler = Callable[[dict[str, Any]], Awaitable[None] | None]
 
+# Remote-friendly key bindings for playback (OK pauses, Back opens MEH.'s player screen).
+INPUT_CONF = Path(__file__).with_name("input.conf")
+
 # Zero-copy VA-API needs an EGL-capable mpv (Ubuntu's is); gpu-next is the modern renderer.
+# Subtitles: prefer English and fall back to any full track, so they come up even before
+# mehd makes its own pick (tracks.py).
 DEFAULT_ARGS = (
     "--idle=yes",
     "--force-window=no",
@@ -28,7 +33,12 @@ DEFAULT_ARGS = (
     "--keep-open=no",
     "--ytdl=yes",
     "--input-default-bindings=yes",
+    f"--input-conf={INPUT_CONF}",
     "--osc=yes",
+    "--slang=en,eng",
+    "--subs-fallback=yes",
+    "--sub-visibility=yes",
+    "--title=${?media-title:${media-title}}${!media-title:MEH.}",
 )
 
 
@@ -167,7 +177,7 @@ class Mpv:
     async def set(self, name: str, value: Any) -> None:
         await self.command("set_property", name, value)
 
-    async def load(self, url: str, start_seconds: float | None = None, title: str | None = None) -> None:
+    async def load(self, url: str, start_seconds: float | None = None, title: str | None = None) -> Any:
         opts = []
         if start_seconds:
             opts.append(f"start={start_seconds:.3f}")
@@ -175,7 +185,8 @@ class Mpv:
             # mpv's per-file option list is comma-separated; strip commas from the title
             opts.append(f"force-media-title={title.replace(',', ' ')}")
         # loadfile <url> <flags> <index> <options>: the index argument exists since mpv 0.38
-        await self.command("loadfile", url, "replace", -1, ",".join(opts))
+        # mpv answers with {"playlist_entry_id": N}, which later events for this file carry too.
+        return await self.command("loadfile", url, "replace", -1, ",".join(opts))
 
     async def stop(self) -> None:
         await self.command("stop")

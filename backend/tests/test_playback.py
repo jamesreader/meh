@@ -1,0 +1,94 @@
+import asyncio
+
+import httpx
+
+from mehd.player import Mpv
+from mehd.playback import PlaybackSession
+from mehd.plex import ClientIdentity, PlexServer
+
+from .conftest import GT_TRACKS, LOCAL, SERVER_TOKEN, FakeMpv
+
+IDENT = ClientIdentity(client_id="meh-test", device_name="testbox")
+
+
+async def until(cond, timeout=2.0):
+    for _ in range(int(timeout / 0.01)):
+        if cond():
+            return
+        await asyncio.sleep(0.01)
+    raise AssertionError("condition never became true")
+
+
+async def test_play_resume_subtitles_tracks_and_scrobble(tmp_path, plex_transport):
+    transport, calls = plex_transport
+    events, messages = [], []
+
+    async def emit(e):
+        events.append(e)
+
+    async def on_message(args):
+        messages.append(args)
+
+    async with FakeMpv(tmp_path / "mpv.sock", [dict(t) for t in GT_TRACKS]) as fake, \
+            httpx.AsyncClient(transport=transport) as http:
+        mpv = Mpv(tmp_path / "mpv.sock", spawn=False)
+        s = PlaybackSession(mpv, PlexServer(http, LOCAL, SERVER_TOKEN, IDENT), emit, on_message)
+        await s.start("127876")
+
+        load = fake.sent("loadfile")[0]
+        assert load[1] == f"{LOCAL}/library/parts/555/1700000000/file.mkv?X-Plex-Token={SERVER_TOKEN}"
+        assert load[4].startswith("start=2561.890")  # resume from Plex's viewOffset
+        assert ["set_property", "sid", "auto"] in fake.commands  # subtitles on from the first frame
+
+        await fake.send({"event": "file-loaded", "playlist_entry_id": 1})
+        await until(lambda: any(e.get("type") == "tracks" for e in events))
+        # the Bazarr sidecar was added; Plex's selected full English subtitle (stream 5 = mpv sub 2) is on
+        assert fake.sent("sub-add")[0][1].endswith("/library/streams/6?X-Plex-Token=tok-server")
+        assert fake.props["sid"] == 2 and fake.props["aid"] == 1
+        t = await s.tracks()
+        assert [x["label"] for x in t["subtitle"]] == ["English Forced (SRT)", "English (SRT)", "English SDH (SRT External)"]
+
+        # choosing the sidecar remembers it in Plex; turning subtitles off sends stream 0
+        await s.set_track("subtitle", 3)
+        await s.set_track("subtitle", None)
+        await s.set_track("audio", 2)
+        puts = [c.url.params for c in calls if c.method == "PUT"]
+        assert [dict(p) for p in puts] == [
+            {"allParts": "1", "subtitleStreamID": "6"}, {"allParts": "1", "subtitleStreamID": "0"},
+            {"allParts": "1", "audioStreamID": "3"}]
+        assert fake.props["sid"] == "no"
+
+        # Back on the remote inside mpv reaches mehd
+        await fake.send({"event": "client-message", "args": ["meh", "controls"]})
+        await until(lambda: messages == [["controls"]])
+
+        # a late end-file from some earlier file doesn't end this session
+        await fake.send({"event": "end-file", "reason": "stop", "playlist_entry_id": 0})
+        await fake.send({"event": "property-change", "id": 101, "name": "time-pos", "data": 1000.0})
+        await until(lambda: s.position_ms == 1_000_000)
+        assert not s.ended
+
+        await fake.send({"event": "end-file", "reason": "eof", "playlist_entry_id": 1})
+        await until(lambda: s.ended)
+        await mpv.close(quit_player=False)
+
+    paths = [c.url.path for c in calls]
+    assert paths.count("/:/scrobble") == 1  # finished at eof = watched, even short of 90 %
+    assert events[-1]["state"] == "ended"
+
+
+async def test_extras_play_from_the_start_and_leave_watch_state_alone(tmp_path, plex_transport):
+    transport, calls = plex_transport
+
+    async def emit(e):
+        pass
+
+    async with FakeMpv(tmp_path / "mpv.sock") as fake, httpx.AsyncClient(transport=transport) as http:
+        mpv = Mpv(tmp_path / "mpv.sock", spawn=False)
+        s = PlaybackSession(mpv, PlexServer(http, LOCAL, SERVER_TOKEN, IDENT), emit)
+        await s.start("70001")
+        assert fake.sent("loadfile")[0][4] == "force-media-title=Building the Track"
+        await fake.send({"event": "end-file", "reason": "eof", "playlist_entry_id": 1})
+        await until(lambda: s.ended)
+        await mpv.close(quit_player=False)
+    assert "/:/scrobble" not in [c.url.path for c in calls]

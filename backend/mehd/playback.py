@@ -1,7 +1,9 @@
 """One playback of one Plex item in mpv, with progress reported back to Plex.
 
 Plex is the source of truth for watch state: we send timeline updates every 10 s (and on
-pause/stop) so Continue Watching matches every other Plex app, and scrobble near the end.
+pause/stop) so Continue Watching matches every other Plex app, and scrobble at the end.
+Subtitles default on (see tracks.py): sidecar files Plex knows about (Bazarr's .srt files)
+are added to mpv, then the default subtitle is chosen explicitly once the file is loaded.
 """
 
 import asyncio
@@ -10,12 +12,14 @@ import logging
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+from . import tracks as tr
 from .player import Mpv
-from .plex import PlexServer, first_part
+from .plex import PlexServer, normalize_item, part_streams
 
 log = logging.getLogger(__name__)
 
 Emit = Callable[[dict[str, Any]], Awaitable[None]]
+OnMessage = Callable[[list[str]], Awaitable[None]]
 
 REPORT_EVERY_S = 10
 WATCHED_AT = 0.90  # fraction of the runtime that counts as watched
@@ -23,22 +27,32 @@ OBS_TIME, OBS_PAUSE = 101, 102
 
 
 class PlaybackSession:
-    def __init__(self, mpv: Mpv, server: PlexServer, emit: Emit):
+    def __init__(self, mpv: Mpv, server: PlexServer, emit: Emit, on_message: OnMessage | None = None,
+                 sub_langs: tuple[str, ...] = tr.DEFAULT_SUB_LANGS):
         self.mpv = mpv
         self.server = server
         self.emit = emit
+        self.on_message = on_message
+        self.sub_langs = sub_langs
         self.rating_key = ""
         self.title = ""
+        self.item: dict[str, Any] = {}
         self.duration_ms = 0
         self.position_ms = 0
         self.paused = False
         self.ended = False
+        self.loaded = False
+        self.part_id: int | None = None
+        self.streams: list[dict[str, Any]] = []
+        self._entry_id: int | None = None
         self._reporter: asyncio.Task | None = None
+        self._setup: asyncio.Task | None = None
 
     def snapshot(self) -> dict[str, Any]:
         return {
             "id": self.rating_key,
             "title": self.title,
+            "item": self.item,
             "position_ms": self.position_ms,
             "duration_ms": self.duration_ms,
             "paused": self.paused,
@@ -47,26 +61,40 @@ class PlaybackSession:
 
     async def start(self, rating_key: str, resume: bool = True) -> None:
         meta = await self.server.metadata(rating_key)
-        part = first_part(meta) if meta else None
+        part, streams = part_streams(meta) if meta else (None, [])
         if not meta or not part:
             raise LookupError(f"no playable media for {rating_key}")
         self.rating_key = rating_key
+        self.item = normalize_item(meta)
+        self.part_id = part.get("id")
+        self.streams = streams
         if meta.get("type") == "episode":
             self.title = f"{meta.get('grandparentTitle', '')} · S{meta.get('parentIndex')}E{meta.get('index')} · {meta.get('title', '')}"
         else:
             self.title = meta.get("title", "")
-        self.duration_ms = int(meta.get("duration", 0) or 0)
-        offset_ms = int(meta.get("viewOffset", 0) or 0) if resume else 0
+        self.duration_ms = int(meta.get("duration", 0) or part.get("duration", 0) or 0)
+        offset_ms = int(meta.get("viewOffset", 0) or 0) if resume and meta.get("type") != "clip" else 0
+        self.position_ms = offset_ms
 
         self.mpv.on_event(self._on_event)
         await self.mpv.start()
         await self.mpv.observe(OBS_TIME, "time-pos")
         await self.mpv.observe(OBS_PAUSE, "pause")
-        # Subtitles on by default (James reads them even when he can hear fine).
+        # Subtitles on by default, before our own pick lands too (James reads them even when he can hear fine).
         await self.mpv.set("sid", "auto")
-        await self.mpv.load(self.server.part_url(part["key"]), offset_ms / 1000 or None, self.title)
+        await self.mpv.set("sub-visibility", True)
+        res = await self.mpv.load(self.server.part_url(part["key"]), offset_ms / 1000 or None, self.title)
+        if isinstance(res, dict) and isinstance(res.get("playlist_entry_id"), int):
+            self._entry_id = res["playlist_entry_id"]
         self._reporter = asyncio.create_task(self._report_loop(), name=f"plex-timeline-{rating_key}")
         await self.emit({"type": "playback", "state": "started", **self.snapshot()})
+
+    # ---- mpv events --------------------------------------------------------------------------
+
+    def _ours(self, msg: dict[str, Any]) -> bool:
+        """end-file/file-loaded for this session's file, not a late event from the previous one."""
+        eid = msg.get("playlist_entry_id")
+        return self._entry_id is None or eid is None or eid == self._entry_id
 
     async def _on_event(self, msg: dict[str, Any]) -> None:
         ev = msg.get("event")
@@ -79,8 +107,74 @@ class PlaybackSession:
                     await self._report("paused" if self.paused else "playing")
                     await self.emit({"type": "playback", "state": "paused" if self.paused else "playing",
                                      **self.snapshot()})
-        elif ev == "end-file":
+        elif ev == "file-loaded" and self._ours(msg) and not self.loaded:
+            self.loaded = True
+            # Don't block mpv's event reader on our own commands: set tracks up in a task.
+            self._setup = asyncio.create_task(self.setup_tracks(), name=f"tracks-{self.rating_key}")
+        elif ev == "end-file" and self._ours(msg):
+            await self.end(stop_player=False, finished=msg.get("reason") == "eof")
+        elif ev == "ipc-closed":
             await self.end(stop_player=False)
+        elif ev == "client-message" and self.on_message:
+            args = [str(a) for a in msg.get("args") or []]
+            if args[:1] == ["meh"]:
+                await self.on_message(args[1:])
+
+    # ---- tracks ------------------------------------------------------------------------------
+
+    async def setup_tracks(self) -> None:
+        """Add Plex's sidecar subtitles, then pick the default subtitle (on) and audio."""
+        try:
+            for s in self.streams:
+                if s["kind"] == "subtitle" and s["external"] and s["key"]:
+                    with contextlib.suppress(Exception):
+                        await self.mpv.command("sub-add", self.server.stream_url(s["key"]), "auto",
+                                               s["label"], s.get("language_code") or "")
+            t = await self.tracks()
+            sel_sub = next((s["id"] for s in self.streams if s["kind"] == "subtitle" and s["selected"]), None)
+            sel_aud = next((s["id"] for s in self.streams if s["kind"] == "audio" and s["selected"]), None)
+            sub = tr.pick_subtitle(t["subtitle"], self.sub_langs, sel_sub)
+            if sub:
+                await self.mpv.set("sid", sub["id"])
+                await self.mpv.set("sub-visibility", True)
+            aud = tr.pick_audio(t["audio"], sel_aud)
+            if aud:
+                await self.mpv.set("aid", aud["id"])
+            await self.emit({"type": "tracks", "id": self.rating_key, **(await self.tracks())})
+        except Exception as e:
+            log.warning("track setup failed: %s", e)
+
+    async def tracks(self) -> dict[str, list[dict[str, Any]]]:
+        track_list = await self.mpv.get("track-list") or []
+        return tr.merge(track_list, self.streams)
+
+    async def set_track(self, kind: str, track_id: int | None) -> None:
+        """Switch audio or subtitle (None = subtitles off) and remember it in Plex."""
+        if kind == "audio":
+            if track_id is None:
+                raise ValueError("audio can't be turned off")
+            await self.mpv.set("aid", track_id)
+        elif kind == "subtitle":
+            await self.mpv.set("sid", track_id if track_id is not None else "no")
+            if track_id is not None:
+                await self.mpv.set("sub-visibility", True)
+        else:
+            raise ValueError(f"unknown track kind {kind!r}")
+        if self.part_id is None:
+            return
+        chosen = next((t for t in (await self.tracks())[kind] if t["id"] == track_id), None)
+        plex_id = chosen["plex_id"] if chosen else (0 if kind == "subtitle" and track_id is None else None)
+        if plex_id is None:
+            return
+        try:
+            if kind == "audio":
+                await self.server.select_streams(self.part_id, audio=plex_id)
+            else:
+                await self.server.select_streams(self.part_id, subtitle=plex_id)
+        except Exception as e:
+            log.warning("couldn't save the track choice in Plex: %s", e)
+
+    # ---- reporting ---------------------------------------------------------------------------
 
     async def _report(self, state: str) -> None:
         if not self.duration_ms:
@@ -96,16 +190,18 @@ class PlaybackSession:
             if not self.paused:
                 await self._report("playing")
 
-    async def end(self, stop_player: bool = True) -> None:
+    async def end(self, stop_player: bool = True, finished: bool = False) -> None:
         if self.ended:
             return
         self.ended = True
-        if self._reporter:
-            self._reporter.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await self._reporter
+        for task in (self._reporter, self._setup):
+            if task and not task.done():
+                task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await task
         await self._report("stopped")
-        if self.duration_ms and self.position_ms >= WATCHED_AT * self.duration_ms:
+        is_extra = self.item.get("type") == "clip"  # trailers and featurettes don't get watch state
+        if not is_extra and (finished or (self.duration_ms and self.position_ms >= WATCHED_AT * self.duration_ms)):
             with contextlib.suppress(Exception):
                 await self.server.scrobble(self.rating_key)
         self.mpv.off_event(self._on_event)

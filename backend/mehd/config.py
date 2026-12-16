@@ -23,6 +23,8 @@ class Settings:
     mpv_bin: str = "mpv"
     mpv_args: tuple[str, ...] = ()
     mpv_socket: Path = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp")) / "meh-mpv.sock"
+    # Only read key devices whose name starts with this (e.g. the remote's dongle); None = any keys.
+    remote_name: str | None = None
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -38,4 +40,5 @@ class Settings:
             tv_host=os.environ.get("MEH_TV_HOST") or None,
             mpv_bin=_env("MEH_MPV", "mpv"),
             mpv_args=tuple(os.environ.get("MEH_MPV_ARGS", "").split()),
+            remote_name=os.environ.get("MEH_REMOTE_NAME") or None,
         )

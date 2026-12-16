@@ -1,19 +1,20 @@
 """HTTP + WebSocket API for the UI, and the static UI itself."""
 
 import asyncio
+import contextlib
 import logging
 from contextlib import asynccontextmanager
 from typing import Any
 
 import httpx
 from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
-from fastapi.responses import Response
+from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from . import __version__
 from .config import Settings
-from .player import Mpv
+from .player import Mpv, MpvError
 from .playback import PlaybackSession
 from .plex import (
     ClientIdentity,
@@ -21,11 +22,12 @@ from .plex import (
     PlexAccount,
     PlexServer,
     is_allowed_image_path,
-    normalize_item,
     poll_pin,
 )
-from .state import StateStore
+from .remote import SwitchButton, is_reserved, key_label
+from .state import Prefs, StateStore
 from .tv import RokuTV
+from .windows import Switcher
 
 log = logging.getLogger(__name__)
 
@@ -34,6 +36,16 @@ class PlayRequest(BaseModel):
     source: str = "plex"
     id: str
     resume: bool = True
+
+
+class TrackRequest(BaseModel):
+    kind: str  # "audio" or "subtitle"
+    id: int | None  # mpv track id; None turns subtitles off
+
+
+class SettingsPatch(BaseModel):
+    taglines: bool | None = None
+    switch_key: int | None = None
 
 
 class Hub:
@@ -56,7 +68,8 @@ class Hub:
 class Daemon:
     """Everything the routes share. Built in the app lifespan."""
 
-    def __init__(self, settings: Settings, transport: httpx.AsyncBaseTransport | None = None):
+    def __init__(self, settings: Settings, transport: httpx.AsyncBaseTransport | None = None,
+                 switcher: Switcher | None = None, listener_factory: Any = None):
         self.settings = settings
         self.state = StateStore(settings.state_dir)
         self.http = httpx.AsyncClient(transport=transport, timeout=10, follow_redirects=True)
@@ -70,6 +83,10 @@ class Daemon:
         self.mpv = Mpv(settings.mpv_socket, settings.mpv_bin, settings.mpv_args)
         self.session: PlaybackSession | None = None
         self.tv = RokuTV(self.http, settings.tv_host) if settings.tv_host else None
+        self.prefs = Prefs(settings.state_dir)
+        self.switcher = switcher if switcher is not None else Switcher.from_env()
+        self.switch_button = SwitchButton(self.flip, self._learned, settings.remote_name,
+                                          **({"listener_factory": listener_factory} if listener_factory else {}))
 
     async def restore(self) -> None:
         token = self.state.get("plex_token")
@@ -78,6 +95,60 @@ class Daemon:
         if token and url:
             self.server = PlexServer(self.http, url, server_token, self.identity)
             self.server_name = self.state.get("plex_server_name")
+        elif token:
+            # Linked, but this box hasn't picked a server connection yet (e.g. a copied link).
+            try:
+                await self.finish_link(token)
+            except Exception as e:
+                log.warning("Plex token present but no server reachable yet: %s", e)
+        self.switch_button.bind(self.prefs.get("switch_key"))
+
+    # ---- the Plex HTPC <-> MEH. test switch -----------------------------------------------------
+
+    async def show(self, app: str) -> bool:
+        try:
+            return await asyncio.to_thread(self.switcher.show, app)
+        except Exception as e:
+            log.warning("can't bring %s to the front: %s", app, e)
+            return False
+
+    async def flip(self) -> str | None:
+        """Plex HTPC in front: show MEH. (its video if one is playing). Otherwise pause MEH. and show Plex."""
+        front = await asyncio.to_thread(self.switcher.front)
+        playing = self.session is not None and not self.session.ended
+        if front == "plex":
+            target = "mpv" if playing and await self.show("mpv") else ("meh" if await self.show("meh") else None)
+        else:
+            if playing and not self.session.paused:
+                with contextlib.suppress(Exception):
+                    await self.mpv.set("pause", True)
+            target = "plex" if await self.show("plex") else None
+        log.info("switch: %s -> %s", front, target)
+        await self.events.broadcast({"type": "switch", "front": target})
+        return target
+
+    async def _learned(self, code: int | None, error: str | None) -> None:
+        if code is not None:
+            self.prefs.update(switch_key=code)
+        await self.events.broadcast({"type": "switch-learn", "key": code, "label": key_label(code), "error": error})
+
+    # ---- playback events ----------------------------------------------------------------------
+
+    async def on_playback(self, event: dict[str, Any]) -> None:
+        await self.events.broadcast(event)
+        if event.get("type") == "playback" and event.get("state") == "ended":
+            # mpv's window is gone; make sure the TV lands on MEH., not on whatever was under it.
+            front = await asyncio.to_thread(self.switcher.front)
+            if front != "plex":
+                await self.show("meh")
+
+    async def on_player_message(self, args: list[str]) -> None:
+        """script-message meh <what> from mpv's key bindings (player/input.conf)."""
+        if args[:1] == ["controls"]:
+            if await self.show("meh"):
+                await self.events.broadcast({"type": "ui", "show": "player"})
+            elif self.session:  # no UI window to show: never leave the remote stuck in the video
+                await self.session.end()
 
     async def finish_link(self, token: str) -> None:
         """Pick the owned server (or the first) and the best reachable connection."""
@@ -112,6 +183,7 @@ class Daemon:
             self.pending_pin = None
 
     async def close(self) -> None:
+        await self.switch_button.close()
         if self.link_task:
             self.link_task.cancel()
         if self.session:
@@ -120,16 +192,26 @@ class Daemon:
         await self.http.aclose()
 
 
-def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = None) -> FastAPI:
+def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = None,
+               switcher: Switcher | None = None, listener_factory: Any = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        d = Daemon(settings, transport)
+        d = Daemon(settings, transport, switcher, listener_factory)
         await d.restore()
         app.state.d = d
         yield
         await d.close()
 
     app = FastAPI(title="mehd", version=__version__, lifespan=lifespan)
+
+    @app.exception_handler(httpx.HTTPStatusError)
+    async def plex_status_error(_, e: httpx.HTTPStatusError):
+        code = 404 if e.response.status_code == 404 else 502
+        return JSONResponse({"detail": f"Plex answered {e.response.status_code}"}, status_code=code)
+
+    @app.exception_handler(httpx.TransportError)
+    async def plex_unreachable(_, e: httpx.TransportError):
+        return JSONResponse({"detail": "can't reach Plex"}, status_code=502)
 
     def daemon() -> Daemon:
         return app.state.d
@@ -189,10 +271,20 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
 
     @app.get("/api/plex/items/{rating_key}")
     async def plex_item(rating_key: str) -> dict[str, Any]:
-        meta = await server().metadata(rating_key)
-        if not meta:
+        item = await server().detail(rating_key)
+        if not item:
             raise HTTPException(404, "not found")
-        return normalize_item(meta)
+        return item
+
+    @app.post("/api/plex/items/{rating_key}/watched")
+    async def plex_mark_watched(rating_key: str) -> dict[str, Any]:
+        await server().set_watched(rating_key, True)
+        return {"ok": True}
+
+    @app.delete("/api/plex/items/{rating_key}/watched")
+    async def plex_mark_unwatched(rating_key: str) -> dict[str, Any]:
+        await server().set_watched(rating_key, False)
+        return {"ok": True}
 
     @app.get("/api/plex/items/{rating_key}/children")
     async def plex_children(rating_key: str) -> dict[str, Any]:
@@ -222,24 +314,120 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
             raise HTTPException(400, f"unknown source {req.source!r}")
         if d.session:
             await d.session.end()
-        d.session = PlaybackSession(d.mpv, server(), d.events.broadcast)
-        await d.session.start(req.id, resume=req.resume)
+        d.session = PlaybackSession(d.mpv, server(), d.on_playback, d.on_player_message,
+                                    tuple(d.prefs.get("subtitle_languages")))
+        try:
+            await d.session.start(req.id, resume=req.resume)
+        except LookupError as e:
+            d.session = None
+            raise HTTPException(404, str(e))
+        except (MpvError, OSError) as e:
+            log.warning("mpv didn't start: %s", e)
+            await d.session.end(stop_player=False)
+            d.session = None
+            raise HTTPException(503, "the player isn't available")
+        except Exception:
+            d.session = None
+            raise
         return {"ok": True, "playing": d.session.snapshot()}
+
+    def active_session() -> PlaybackSession:
+        s = daemon().session
+        if s is None or s.ended:
+            raise HTTPException(409, "nothing is playing")
+        return s
+
+    @app.get("/api/player")
+    async def player_status() -> dict[str, Any]:
+        s = daemon().session
+        return {"playing": s.snapshot() if s and not s.ended else None}
+
+    @app.get("/api/player/tracks")
+    async def player_tracks() -> dict[str, Any]:
+        return await active_session().tracks()
+
+    @app.post("/api/player/tracks")
+    async def player_set_track(req: TrackRequest) -> dict[str, Any]:
+        s = active_session()
+        try:
+            await s.set_track(req.kind, req.id)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        except MpvError as e:
+            raise HTTPException(409, f"mpv refused the track: {e}")
+        return await s.tracks()
 
     @app.post("/api/player/{action}")
     async def player_action(action: str) -> dict[str, Any]:
         d = daemon()
         if action == "pause":
+            active_session()
             await d.mpv.toggle_pause()
         elif action == "stop":
             if d.session:
                 await d.session.end()
                 d.session = None
         elif action in ("back30", "fwd30"):
+            active_session()
             await d.mpv.seek(-30 if action == "back30" else 30)
+        elif action == "front":  # back to the video from MEH.'s player screen
+            active_session()
+            return {"ok": await d.show("mpv")}
         else:
             raise HTTPException(404, f"unknown action {action!r}")
         return {"ok": True}
+
+    # ---- settings and the test switch --------------------------------------------------------
+
+    def settings_view() -> dict[str, Any]:
+        d = daemon()
+        prefs = d.prefs.all()
+        key = prefs["switch_key"]
+        return {
+            "taglines": prefs["taglines"],
+            "subtitle_languages": prefs["subtitle_languages"],
+            "switch": {"key": key, "label": key_label(key), "learning": d.switch_button.learning},
+        }
+
+    @app.get("/api/settings")
+    async def get_settings() -> dict[str, Any]:
+        return settings_view()
+
+    @app.patch("/api/settings")
+    async def patch_settings(patch: SettingsPatch) -> dict[str, Any]:
+        d = daemon()
+        values = patch.model_dump(exclude_unset=True)
+        if "taglines" in values and values["taglines"] is not None:
+            d.prefs.update(taglines=values["taglines"])
+        if "switch_key" in values:
+            code = values["switch_key"]
+            if code is not None and is_reserved(code):
+                raise HTTPException(400, f"{key_label(code)} is already used by the remote")
+            d.prefs.update(switch_key=code)
+            d.switch_button.bind(code)
+        view = settings_view()
+        await d.events.broadcast({"type": "settings", **view})
+        return view
+
+    @app.get("/api/switch")
+    async def switch_status() -> dict[str, Any]:
+        d = daemon()
+        return {**await asyncio.to_thread(d.switcher.status), "key": d.prefs.get("switch_key"),
+                "label": key_label(d.prefs.get("switch_key"))}
+
+    @app.post("/api/switch")
+    async def switch_flip() -> dict[str, Any]:
+        return {"front": await daemon().flip()}
+
+    @app.post("/api/switch/learn")
+    async def switch_learn() -> dict[str, Any]:
+        daemon().switch_button.learn()
+        return settings_view()
+
+    @app.delete("/api/switch/learn")
+    async def switch_learn_cancel() -> dict[str, Any]:
+        await daemon().switch_button.cancel_learn()
+        return settings_view()
 
     # ---- events ------------------------------------------------------------------------------
 

@@ -8,8 +8,8 @@ from typing import Any
 
 
 class StateStore:
-    def __init__(self, state_dir: Path):
-        self.path = state_dir / "state.json"
+    def __init__(self, state_dir: Path, name: str = "state.json"):
+        self.path = state_dir / name
         self._data: dict[str, Any] = {}
         if self.path.exists():
             self._data = json.loads(self.path.read_text())
@@ -33,3 +33,28 @@ class StateStore:
             cid = f"meh-{uuid.uuid4()}"
             self.update(client_id=cid)
         return cid
+
+
+class Prefs:
+    """User settings (Settings screen). A separate file from state.json: no secrets in here."""
+
+    DEFAULTS: dict[str, Any] = {
+        "taglines": True,  # joke microcopy on; off swaps every line for its plain twin
+        "switch_key": None,  # evdev key code of the Plex HTPC <-> MEH. button; unbound until James picks
+        "subtitle_languages": ["en"],
+    }
+
+    def __init__(self, state_dir: Path):
+        self.store = StateStore(state_dir, "settings.json")
+
+    def all(self) -> dict[str, Any]:
+        return {k: self.store.get(k, v) for k, v in self.DEFAULTS.items()}
+
+    def get(self, key: str) -> Any:
+        return self.store.get(key, self.DEFAULTS[key])
+
+    def update(self, **values: Any) -> None:
+        unknown = set(values) - set(self.DEFAULTS)
+        if unknown:
+            raise KeyError(", ".join(sorted(unknown)))
+        self.store.update(**values)

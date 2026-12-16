@@ -1,36 +1,106 @@
+import asyncio
 import json
 from collections.abc import Callable
+from pathlib import Path
+from typing import Any
 
 import httpx
 import pytest
 
 USER_TOKEN = "tok-user"
 SERVER_TOKEN = "tok-server"
-LOCAL = "http://192.168.2.10:32400"
+LOCAL = "http://192.0.2.10:32400"  # TEST-NET: no real addresses in the repo
+
+GT = {
+    "ratingKey": "127876",
+    "type": "movie",
+    "title": "Gran Turismo",
+    "year": 2023,
+    "thumb": "/library/metadata/127876/thumb/1700000000",
+    "art": "/library/metadata/127876/art/1700000000",
+    "duration": 8055590,
+    "viewOffset": 2561890,
+}
+NEXT_EP = {
+    "ratingKey": "901", "type": "episode", "title": "The Barn", "grandparentTitle": "Homestead",
+    "parentIndex": 1, "index": 4, "parentRatingKey": "900", "grandparentRatingKey": "899",
+    "grandparentThumb": "/library/metadata/899/thumb/1", "thumb": "/library/metadata/901/thumb/1",
+    "duration": 3000000,
+}
 
 HUBS = {
     "MediaContainer": {
         "Hub": [
-            {
-                "hubIdentifier": "home.continue",
-                "title": "Continue Watching",
-                "Metadata": [
-                    {
-                        "ratingKey": "127876",
-                        "type": "movie",
-                        "title": "Gran Turismo",
-                        "year": 2023,
-                        "thumb": "/library/metadata/127876/thumb/1700000000",
-                        "art": "/library/metadata/127876/art/1700000000",
-                        "duration": 8055590,
-                        "viewOffset": 2561890,
-                    }
-                ],
-            },
+            # Plex's merged hub: in-progress items and next-up episodes together
+            {"hubIdentifier": "home.continue", "title": "Continue Watching", "Metadata": [GT, NEXT_EP]},
             {"hubIdentifier": "home.empty", "title": "Empty"},
+            {"hubIdentifier": "home.playlists", "title": "Playlists", "Metadata": [{"ratingKey": "5", "type": "playlist", "title": "P"}]},
+            {"hubIdentifier": "home.movies.recent", "title": "Recently Added Movies",
+             "Metadata": [{"ratingKey": "7", "type": "movie", "title": "Arrival", "year": 2016}]},
         ]
     }
 }
+
+# Gran Turismo with full detail: two audio tracks, an embedded forced English subtitle, an embedded
+# full English one (selected in Plex), a Bazarr sidecar, and extras.
+GT_DETAIL = {
+    **GT,
+    "tagline": "From gamer to racer.",
+    "contentRating": "PG-13",
+    "audienceRating": 6.9,
+    "Genre": [{"tag": "Action"}, {"tag": "Drama"}],
+    "Director": [{"tag": "Neill Blomkamp"}],
+    "Role": [{"tag": "David Harbour", "role": "Jack Salter"}, {"tag": "Archie Madekwe", "role": "Jann"}],
+    "Media": [{
+        "videoResolution": "4k", "videoCodec": "hevc", "audioCodec": "eac3", "audioChannels": 6, "container": "mkv",
+        "Part": [{
+            "id": 555, "key": "/library/parts/555/1700000000/file.mkv", "duration": 8055590,
+            "Stream": [
+                {"id": 1, "streamType": 1, "index": 0, "codec": "hevc", "colorTrc": "smpte2084"},
+                {"id": 2, "streamType": 2, "index": 1, "codec": "eac3", "languageCode": "eng", "selected": True,
+                 "extendedDisplayTitle": "English (EAC3 5.1)"},
+                {"id": 3, "streamType": 2, "index": 2, "codec": "ac3", "languageCode": "spa",
+                 "extendedDisplayTitle": "Español (AC3 5.1)"},
+                {"id": 4, "streamType": 3, "index": 3, "codec": "subrip", "languageCode": "eng", "forced": True,
+                 "extendedDisplayTitle": "English Forced (SRT)"},
+                {"id": 5, "streamType": 3, "index": 4, "codec": "subrip", "languageCode": "eng", "selected": True,
+                 "extendedDisplayTitle": "English (SRT)"},
+                {"id": 6, "streamType": 3, "key": "/library/streams/6", "codec": "srt", "languageCode": "eng",
+                 "hearingImpaired": True, "extendedDisplayTitle": "English SDH (SRT External)"},
+            ],
+        }],
+    }],
+    "Extras": {"size": 2, "Metadata": [
+        {"ratingKey": "70001", "type": "clip", "subtype": "behindTheScenes", "title": "Building the Track",
+         "thumb": "/library/metadata/70001/thumb/1", "duration": 300000,
+         "Media": [{"Part": [{"id": 7001, "key": "/library/parts/7001/1/bts.mkv"}]}]},
+        {"ratingKey": "70002", "type": "clip", "extraType": 3, "title": "Cast Interviews",
+         "thumb": "/library/metadata/70002/thumb/1", "duration": 600000},
+    ]},
+}
+
+SHOW = {
+    "ratingKey": "899", "type": "show", "title": "Homestead", "year": 2024, "childCount": 2, "leafCount": 16,
+    "viewedLeafCount": 3, "thumb": "/library/metadata/899/thumb/1",
+    "OnDeck": {"Metadata": [NEXT_EP]},
+}
+SEASONS = [
+    {"ratingKey": "900", "type": "season", "title": "Season 1", "index": 1, "parentTitle": "Homestead",
+     "parentRatingKey": "899", "leafCount": 8, "viewedLeafCount": 3, "thumb": "/library/metadata/900/thumb/1"},
+    {"ratingKey": "910", "type": "season", "title": "Season 2", "index": 2, "parentTitle": "Homestead",
+     "parentRatingKey": "899", "leafCount": 8, "viewedLeafCount": 0},
+]
+EPISODES = [
+    {**NEXT_EP, "index": i, "ratingKey": str(950 + i), "title": f"Episode {i}", "viewCount": 1 if i < 4 else 0}
+    for i in range(1, 9)
+]
+SECTIONS = [
+    {"key": "1", "title": "Movies", "type": "movie"},
+    {"key": "2", "title": "TV Shows", "type": "show"},
+    {"key": "3", "title": "Music", "type": "artist"},
+]
+METADATA = {"127876": GT_DETAIL, "899": SHOW, "901": {**NEXT_EP, "Media": [{"Part": [{"id": 9011, "key": "/library/parts/9011/1/e.mkv"}]}]},
+            "70001": GT_DETAIL["Extras"]["Metadata"][0]}
 
 
 def fake_plex(calls: list[httpx.Request] | None = None) -> Callable[[httpx.Request], httpx.Response]:
@@ -65,6 +135,28 @@ def fake_plex(calls: list[httpx.Request] | None = None) -> Callable[[httpx.Reque
                 return httpx.Response(200, json=HUBS)
             if path == "/photo/:/transcode":
                 return httpx.Response(200, content=b"\xff\xd8jpeg", headers={"content-type": "image/jpeg"})
+            if path == "/library/sections":
+                return httpx.Response(200, json={"MediaContainer": {"Directory": SECTIONS}})
+            if path.startswith("/library/sections/") and path.endswith("/all"):
+                start = int(req.url.params.get("X-Plex-Container-Start", 0))
+                size = int(req.url.params.get("X-Plex-Container-Size", 60))
+                movies = [{"ratingKey": str(1000 + i), "type": "movie", "title": f"Movie {i:03}", "year": 2000 + i % 25}
+                          for i in range(130)]
+                return httpx.Response(200, json={"MediaContainer": {"totalSize": len(movies), "size": size,
+                                                                    "Metadata": movies[start:start + size]}})
+            if path == "/library/metadata/899/children":
+                return httpx.Response(200, json={"MediaContainer": {"Metadata": SEASONS}})
+            if path == "/library/metadata/900/children":
+                return httpx.Response(200, json={"MediaContainer": {"Metadata": EPISODES}})
+            if path.startswith("/library/metadata/"):
+                key = path.split("/")[3]
+                if key in METADATA:
+                    return httpx.Response(200, json={"MediaContainer": {"Metadata": [METADATA[key]]}})
+                return httpx.Response(404)
+            if path in ("/:/timeline", "/:/scrobble", "/:/unscrobble"):
+                return httpx.Response(200)
+            if path.startswith("/library/parts/") and req.method == "PUT":
+                return httpx.Response(200)
         return httpx.Response(404, text=json.dumps({"unhandled": url}))
 
     return handler
@@ -74,3 +166,68 @@ def fake_plex(calls: list[httpx.Request] | None = None) -> Callable[[httpx.Reque
 def plex_transport():
     calls: list[httpx.Request] = []
     return httpx.MockTransport(fake_plex(calls)), calls
+
+
+class FakeMpv:
+    """A stand-in mpv on a unix socket: records commands, answers like mpv, and can send events."""
+
+    def __init__(self, path: Path, track_list: list[dict[str, Any]] | None = None):
+        self.path = path
+        self.track_list = track_list or []
+        self.commands: list[list[Any]] = []
+        self.props: dict[str, Any] = {"pause": False}
+        self.writers: list[asyncio.StreamWriter] = []
+        self.server: asyncio.base_events.Server | None = None
+
+    async def __aenter__(self) -> "FakeMpv":
+        self.server = await asyncio.start_unix_server(self._handle, path=str(self.path))
+        return self
+
+    async def __aexit__(self, *exc) -> None:
+        for w in self.writers:
+            w.close()
+        assert self.server
+        self.server.close()
+
+    async def _handle(self, reader, writer) -> None:
+        self.writers.append(writer)
+        while line := await reader.readline():
+            msg = json.loads(line)
+            cmd = msg["command"]
+            self.commands.append(cmd)
+            data: Any = None
+            if cmd[0] == "get_property":
+                data = self.track_list if cmd[1] == "track-list" else self.props.get(cmd[1])
+            elif cmd[0] == "set_property":
+                self.props[cmd[1]] = cmd[2]
+                if cmd[1] in ("sid", "aid"):
+                    kind = "sub" if cmd[1] == "sid" else "audio"
+                    for t in self.track_list:
+                        if t["type"] == kind:
+                            t["selected"] = t["id"] == cmd[2]
+            elif cmd[0] == "loadfile":
+                data = {"playlist_entry_id": 1}
+            elif cmd[0] == "sub-add":
+                n = max([t["id"] for t in self.track_list if t["type"] == "sub"], default=0) + 1
+                self.track_list.append({"id": n, "type": "sub", "external": True, "external-filename": cmd[1],
+                                        "title": cmd[3], "lang": cmd[4], "selected": False})
+            writer.write((json.dumps({"request_id": msg["request_id"], "error": "success", "data": data}) + "\n").encode())
+            await writer.drain()
+
+    async def send(self, event: dict[str, Any]) -> None:
+        for w in self.writers:
+            w.write((json.dumps(event) + "\n").encode())
+            await w.drain()
+
+    def sent(self, name: str) -> list[list[Any]]:
+        return [c for c in self.commands if c[0] == name]
+
+
+# mpv's view of GT_DETAIL's file (ff-index = Plex stream index)
+GT_TRACKS = [
+    {"id": 1, "type": "video", "ff-index": 0, "codec": "hevc", "selected": True},
+    {"id": 1, "type": "audio", "ff-index": 1, "lang": "eng", "codec": "eac3", "selected": True},
+    {"id": 2, "type": "audio", "ff-index": 2, "lang": "spa", "codec": "ac3"},
+    {"id": 1, "type": "sub", "ff-index": 3, "lang": "eng", "forced": True, "codec": "subrip"},
+    {"id": 2, "type": "sub", "ff-index": 4, "lang": "eng", "codec": "subrip"},
+]

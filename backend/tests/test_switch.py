@@ -1,0 +1,152 @@
+import asyncio
+import os
+import time
+
+from fastapi.testclient import TestClient
+
+from mehd.app import create_app
+from mehd.config import Settings
+from mehd.remote import EVENT, KeyListener, SwitchButton, key_devices, key_label
+from mehd.windows import Switcher, Window, classify
+
+PLEX = Window(0x80000C, ("plex-bin", "Plex HTPC"), "Plex HTPC")
+MEH = Window(0x600001, ("chromium", "meh-ui"), "MEH.")
+MPV = Window(0x700001, ("mpv", "mpv"), "Gran Turismo")
+
+
+class FakeWindows:
+    def __init__(self, *wins: Window):
+        self.wins = list(wins)
+        self.active_id = wins[0].id if wins else None
+        self.activated: list[int] = []
+
+    def windows(self):
+        return self.wins
+
+    def active(self):
+        return self.active_id
+
+    def activate(self, wid):
+        self.activated.append(wid)
+        self.active_id = wid
+
+
+def test_classify():
+    assert [classify(w) for w in (PLEX, MEH, MPV)] == ["plex", "meh", "mpv"]
+    assert classify(Window(1, ("firefox", "firefox"), "MEH. - Mozilla Firefox")) == "meh"
+    assert classify(Window(2, ("xterm", "XTerm"), "bash")) is None
+
+
+def test_switcher_without_x():
+    sw = Switcher(None)
+    assert sw.status()["available"] is False and sw.front() is None
+
+
+class NoListener:
+    def __init__(self, on_key, name_prefix=None):
+        self.on_key = on_key
+        self.running = False
+
+    def start(self):
+        self.running = True
+
+    async def stop(self):
+        self.running = False
+
+
+def make(tmp_path, ws):
+    settings = Settings(state_dir=tmp_path / "state", ui_dir=None, mpv_socket=tmp_path / "mpv.sock",
+                        mpv_bin=str(tmp_path / "no-such-mpv"))
+    return TestClient(create_app(settings, switcher=Switcher(ws), listener_factory=NoListener))
+
+
+def test_flip_between_plex_and_meh(tmp_path):
+    ws = FakeWindows(PLEX, MEH)
+    with make(tmp_path, ws) as c:
+        st = c.get("/api/switch").json()
+        assert st["available"] and st["front"] == "plex" and st["running"] == ["meh", "plex"]
+        assert st["key"] is None and st["label"] is None  # unbound until James picks a button
+        assert c.post("/api/switch").json() == {"front": "meh"}
+        assert c.post("/api/switch").json() == {"front": "plex"}
+        assert ws.activated == [MEH.id, PLEX.id]
+        ws.wins = [MEH]  # Plex HTPC not running: nothing to flip to
+        assert c.post("/api/switch").json() == {"front": None}
+
+
+def test_settings_taglines_and_switch_key(tmp_path):
+    with make(tmp_path, FakeWindows(PLEX)) as c:
+        s = c.get("/api/settings").json()
+        assert s["taglines"] is True and s["switch"] == {"key": None, "label": None, "learning": False}
+        assert c.patch("/api/settings", json={"taglines": False}).json()["taglines"] is False
+        assert c.patch("/api/settings", json={"switch_key": 103}).status_code == 400  # Up arrow is taken
+        s = c.patch("/api/settings", json={"switch_key": 172}).json()
+        assert s["switch"]["label"] == "Home page"
+        assert c.app.state.d.switch_button.listener.running
+        assert c.patch("/api/settings", json={"switch_key": None}).json()["switch"]["key"] is None
+        assert c.post("/api/switch/learn").json()["switch"]["learning"] is True
+        assert c.delete("/api/switch/learn").json()["switch"]["learning"] is False
+    with make(tmp_path, FakeWindows(PLEX)) as c:  # settings survive a restart
+        assert c.get("/api/settings").json()["taglines"] is False
+    assert oct((tmp_path / "state" / "settings.json").stat().st_mode & 0o777) == "0o600"
+
+
+async def test_switch_button_learns_rejects_taken_keys_and_debounces():
+    flips, learned = [], []
+
+    async def on_switch():
+        flips.append(1)
+
+    async def on_learned(code, err):
+        learned.append((code, err))
+
+    b = SwitchButton(on_switch, on_learned, listener_factory=NoListener)
+    await b._on_key(172)
+    assert flips == [] and learned == []  # unbound: nothing happens
+    b.learn(timeout_s=5)
+    assert b.listener.running
+    await b._on_key(115)  # Volume up belongs to tvkeys
+    assert learned[-1][0] is None and "already taken" in learned[-1][1] and b.learning
+    await b._on_key(172)
+    assert learned[-1] == (172, None) and b.code == 172 and not b.learning
+    await b._on_key(172)  # right after learning: debounced
+    assert flips == []
+    b._last = time.monotonic() - 1
+    await b._on_key(172)
+    await b._on_key(172)
+    assert flips == [1]
+    await b.close()
+    assert key_label(172) == "Home page" and key_label(999) == "Key 999"
+
+
+async def test_key_listener_reads_evdev_events(tmp_path):
+    fifo = tmp_path / "event9"
+    os.mkfifo(fifo)
+    got = []
+
+    async def on_key(code):
+        got.append(code)
+
+    fd = os.open(fifo, os.O_RDWR | os.O_NONBLOCK)  # stands in for the remote; RDWR never blocks on a FIFO
+    lst = KeyListener(on_key, devices=lambda: [str(fifo)], rescan_s=0.05)
+    lst.start()
+    os.write(fd, EVENT.pack(0, 0, 1, 172, 1) + EVENT.pack(0, 0, 1, 172, 0) + EVENT.pack(0, 0, 0, 0, 0)
+             + EVENT.pack(0, 0, 1, 139, 2) + EVENT.pack(0, 0, 1, 139, 1))
+    for _ in range(100):
+        if len(got) == 2:
+            break
+        await asyncio.sleep(0.01)
+    os.close(fd)
+    await lst.stop()
+    assert got == [172, 139]  # presses only: no releases, no autorepeat, no sync events
+
+
+def test_key_devices_filters_by_name_and_keys(tmp_path):
+    proc = tmp_path / "devices"
+    proc.write_text(
+        'I: Bus=0003\nN: Name="2.4G Composite Devic"\nH: Handlers=sysrq kbd event3 leds\nB: EV=120013\n\n'
+        'I: Bus=0003\nN: Name="2.4G Composite Devic Mouse"\nH: Handlers=mouse0 event4\nB: EV=17\n\n'
+        'I: Bus=0019\nN: Name="Video Bus"\nH: Handlers=kbd event2\nB: EV=3\n\n'
+        'I: Bus=0003\nN: Name="Accelerometer"\nH: Handlers=event7\nB: EV=9\n'
+    )
+    assert key_devices(None, proc) == ["/dev/input/event3", "/dev/input/event4", "/dev/input/event2"]
+    assert key_devices("2.4G Composite", proc) == ["/dev/input/event3", "/dev/input/event4"]
