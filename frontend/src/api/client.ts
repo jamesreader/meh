@@ -2,7 +2,7 @@ import { useEffect, useRef, useSyncExternalStore } from "react";
 import { demoApi, isDemo } from "./demo";
 import type {
   DaemonEvent, GroupAttr, SearchResults, GroupValue, Hub, Letter, LibraryView, LinkState, PersonPage, SortOption, Playing, PlayerTracks, Section, SectionPage, Settings,
-  SwitchStatus, TitleDetail, MediaItem,
+  SwitchStatus, TitleDetail, MediaItem, ArtKind, Artwork, MatchResults,
 } from "./types";
 
 export class ApiError extends Error {
@@ -85,6 +85,22 @@ export const liveApi = {
   person: (id: string, name: string) => cached<PersonPage>(`/api/plex/people/${enc(id)}?name=${enc(name)}`),
   setWatched: async (id: string, watched: boolean) => {
     const r = await call<{ ok: boolean }>(`/api/plex/items/${enc(id)}/watched`, { method: watched ? "POST" : "DELETE" });
+    invalidate();
+    return r;
+  },
+  artwork: (id: string, kind: ArtKind) => call<{ items: Artwork[] }>(`/api/plex/items/${enc(id)}/artwork?kind=${kind}`),
+  setArtwork: async (id: string, kind: ArtKind, artId: string) => {
+    const r = await call<{ ok: boolean }>(`/api/plex/items/${enc(id)}/artwork`, json("PUT", { kind, id: artId }));
+    invalidate();
+    return r;
+  },
+  matches: (id: string, title: string, year: number | null) => {
+    const q = new URLSearchParams({ title });
+    if (year) q.set("year", `${year}`);
+    return call<MatchResults>(`/api/plex/items/${enc(id)}/matches?${q}`);
+  },
+  fixMatch: async (id: string, guid: string, title: string, year: number | null) => {
+    const r = await call<{ ok: boolean; refreshed: boolean }>(`/api/plex/items/${enc(id)}/match`, json("PUT", { guid, title, year }));
     invalidate();
     return r;
   },

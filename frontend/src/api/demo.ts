@@ -1,7 +1,7 @@
 import type { Api } from "./client";
 import { dispatchEvent } from "./client";
 import type {
-  GroupAttr, LibraryView,
+  ArtKind, GroupAttr, LibraryView, MatchResults,
   Hub, MediaItem, PersonPage, Playing, PlayerTracks, Section, Settings, TitleDetail, Track,
 } from "./types";
 
@@ -222,6 +222,33 @@ export const demoApi: Api = {
     items: id === "p3" ? [] : [GT, MOVIES[7], HOMESTEAD],
   }),
   setWatched: () => later({ ok: true }),
+  artwork: (id: string, kind: ArtKind) => {
+    const t = find(id)?.title ?? "Demo";
+    const providers = ["gracenote", "tmdb", "fanarttv", "tvdb"];
+    return later({
+      items: Array.from({ length: kind === "poster" ? 23 : 9 }, (_, i) => ({
+        id: `${kind}-${i}`, selected: i === 0, provider: providers[i % providers.length],
+        image: kind === "poster" ? art(`${t} ${i + 1}`, 300, 450) : art(`${t} ${i + 1}`, 480, 270),
+      })),
+    });
+  },
+  setArtwork: () => later({ ok: true }),
+  matches: (id: string, title: string, year: number | null): Promise<MatchResults> => {
+    const it = find(id);
+    const t = title || it?.title || "Demo";
+    const y = year ?? it?.year ?? null;
+    const current = `plex://movie/${id}`;
+    return later({
+      current,
+      items: [
+        { guid: current, title: it?.title ?? t, year: it?.year ?? null, summary: SUMMARY, image: it?.poster ?? null, current: true },
+        { guid: `plex://movie/${id}-b`, title: t, year: y ? y - 1 : null, summary: "A different film with the same name.", image: art(`${t} (other)`, 300, 450), current: false },
+        { guid: `plex://movie/${id}-c`, title: `${t} Pounds`, year: y, summary: "Close, but no.", image: art(`${t} Pounds`, 300, 450), current: false },
+        { guid: `plex://movie/${id}-r`, title: `RiffTrax: ${t}`, year: y, summary: "Three men talk over the movie.", image: null, current: false },
+      ],
+    }, 400);
+  },
+  fixMatch: () => later({ ok: true, refreshed: true }, 700),
   play: (id, resume = true) => {
     const it = find(id);
     if (!it) return Promise.reject(new Error("not found"));

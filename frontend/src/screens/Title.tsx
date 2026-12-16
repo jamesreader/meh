@@ -4,6 +4,7 @@ import { api, useDataVersion } from "../api/client";
 import type { Hub, MediaItem, Person, TitleDetail, Track } from "../api/types";
 import { Button } from "../components/Button";
 import { PersonCard } from "../components/PersonCard";
+import { Picker, type PickerOption } from "../components/Picker";
 import { Row } from "../components/Row";
 import { useCopy } from "../copy";
 import { useInitialFocus, useKeepFocus } from "../nav/focus";
@@ -67,6 +68,7 @@ export function Title({ id, onPlay, toast }: Props) {
   const [related, setRelated] = useState<Hub[]>([]);
   const [failed, setFailed] = useState(false);
   const [watched, setWatched] = useState<boolean | null>(null);
+  const [menu, setMenu] = useState(false);
   const { ref, focusKey } = useFocusable<HTMLDivElement>({ focusKey: `title:${id}`, trackChildren: true });
 
   useEffect(() => {
@@ -97,6 +99,20 @@ export function Title({ id, onPlay, toast }: Props) {
   };
   const openPerson = (p: Person) =>
     p.id && nav.push({ name: "person", id: p.id, personName: p.name, photo: p.photo });
+  // More: poster, background and Fix match, for what Plex matches (movies and shows)
+  const editable = d.type === "movie" || d.type === "show";
+  const MORE: PickerOption[] = [
+    { id: 0, label: "Change poster", selected: false },
+    { id: 1, label: "Change background", selected: false },
+    { id: 2, label: "Fix match", detail: d.year ? `Now: ${d.title} (${d.year})` : `Now: ${d.title}`, selected: false },
+  ];
+  const onMore = (o: PickerOption) => {
+    setMenu(false);
+    // Back from the next screen lands on More, not on the menu that was open
+    if (o.id === 0) nav.push({ name: "artwork", id: d.id, kind: "poster", title: d.title }, "act:more");
+    else if (o.id === 1) nav.push({ name: "artwork", id: d.id, kind: "art", title: d.title }, "act:more");
+    else nav.push({ name: "match", id: d.id, title: d.title, year: d.year ?? null }, "act:more");
+  };
   const selectedAudio = d.audio_tracks.find((t) => t.selected) ?? d.audio_tracks[0];
   const selectedSub = d.subtitle_tracks.find((t) => t.selected) ?? d.subtitle_tracks.find((t) => !t.forced);
 
@@ -152,6 +168,7 @@ export function Title({ id, onPlay, toast }: Props) {
                     {watched ? "Mark as unwatched" : "Mark as watched"}
                   </Button>
                 )}
+                {editable && <Button focusKey="act:more" icon="more" onPress={() => setMenu(true)}>More</Button>}
               </div>
 
             </div>
@@ -174,6 +191,13 @@ export function Title({ id, onPlay, toast }: Props) {
             <Row key={h.id} rowKey={`rel-${d.id}-${h.id}`} title={h.title} items={h.items} onPress={(x) => nav.push(routeFor(x))} />
           ))}
         </div>
+        {menu && (
+          <Picker title={d.title} options={MORE} onPick={onMore}
+            onClose={() => {
+              setMenu(false);
+              setFocus("act:more");
+            }} />
+        )}
       </div>
     </FocusContext.Provider>
   );

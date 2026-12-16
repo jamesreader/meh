@@ -67,6 +67,33 @@ export interface TitleDetail extends MediaItem {
   on_deck: MediaItem | null;
   extras: MediaItem[];
   poster_large: string | null;
+  /** Plex's id for what it matched the file to (plex://movie/…), for Fix match. */
+  guid?: string | null;
+}
+
+export type ArtKind = "poster" | "art";
+
+/** One poster or background Plex's agents offer for a title. */
+export interface Artwork {
+  id: string;
+  image: string;
+  selected: boolean;
+  provider: string | null;
+}
+
+/** One of the things Plex thinks a file might be (Fix match). */
+export interface MatchCandidate {
+  guid: string;
+  title: string;
+  year: number | null;
+  summary: string;
+  image: string | null;
+  current: boolean;
+}
+
+export interface MatchResults {
+  current: string | null;
+  items: MatchCandidate[];
 }
 
 export interface PersonPage {

@@ -14,6 +14,8 @@ import { Season } from "./screens/Season";
 import { Search } from "./screens/Search";
 import { Settings } from "./screens/Settings";
 import { Title } from "./screens/Title";
+import { ArtworkPicker } from "./screens/ArtworkPicker";
+import { FixMatch } from "./screens/FixMatch";
 
 type Boot = "splash" | "link" | "ready" | "down";
 
@@ -128,6 +130,8 @@ function Shell() {
     else if (r.name === "title") screen = <Title key={key} id={r.id} onPlay={onPlay} toast={setToast} />;
     else if (r.name === "season") screen = <Season key={key} id={r.id} showTitle={r.showTitle} onPlay={onPlay} />;
     else if (r.name === "person") screen = <Person key={key} id={r.id} name={r.personName} photo={r.photo} />;
+    else if (r.name === "artwork") screen = <ArtworkPicker key={key} id={r.id} kind={r.kind} title={r.title} toast={setToast} />;
+    else if (r.name === "match") screen = <FixMatch key={key} id={r.id} title={r.title} year={r.year} toast={setToast} />;
     else if (r.name === "player") screen = <Player key={key} toast={setToast} />;
   }
 

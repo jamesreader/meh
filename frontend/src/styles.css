@@ -359,6 +359,29 @@ html.meh-video #root, html.meh-video .app { background: transparent !important; 
 .player-transport .btn-primary .btn-icon { width: 1.6rem; height: 1.6rem; }
 .btn-icon-only { padding: 0; }
 
+/* poster / background picker */
+.art-tile { min-width: 0; }
+.art-tile .card { position: relative; }
+.art-poster .card { aspect-ratio: 2 / 3; }
+.art-art .card { aspect-ratio: 16 / 9; }
+.art-current { position: absolute; left: 0.6rem; top: 0.6rem; background: var(--accent); color: var(--accent-ink);
+  font-size: 0.95rem; font-weight: 750; padding: 0.1rem 0.55rem; border-radius: 0.35rem; }
+.art-provider { margin-top: 0.5rem; text-transform: capitalize; }
+
+/* fix match */
+.fix-match { height: 100vh; display: flex; flex-direction: column; }
+.match-heading { font-size: 2.4rem; margin-bottom: 1.6rem; }
+.match-year { margin-top: 1.4rem; display: flex; align-items: center; gap: 1rem; font-size: 1.2rem; }
+.match-results { padding: 2.4rem var(--gutter) 30vh 2.4rem; }
+.match-row { display: flex; gap: 1.4rem; align-items: flex-start; padding: 1rem; border-radius: var(--radius); margin-bottom: 0.6rem; }
+.match-row.focused { background: rgb(255 255 255 / 0.1); box-shadow: 0 0 0 0.2rem var(--accent); }
+.match-poster { width: 6.5rem; aspect-ratio: 2 / 3; object-fit: cover; border-radius: 0.4rem; flex: none; background: var(--panel); }
+.match-poster-none { display: grid; place-items: center; font-size: 0.95rem; color: var(--muted); text-align: center; }
+.match-text { min-width: 0; }
+.match-title { font-size: 1.6rem; font-weight: 650; display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
+.match-title .pill { font-size: 0.95rem; font-weight: 600; color: var(--accent); }
+.match-summary { margin: 0.5rem 0 0; font-size: 1.15rem; color: var(--muted); line-height: 1.45;
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .player-cast { margin: 0.6rem calc(-1 * var(--gutter)) 0; }
 .player-cast .row h2 { margin-top: 0.8rem; }
 .player-sub { font-size: 1.5rem; color: var(--muted); margin-top: 0.4rem; }

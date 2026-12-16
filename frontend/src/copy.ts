@@ -19,6 +19,10 @@ export const COPY = {
   ended: ["Finished. Now what?", "Finished."],
   watchedMarked: ["Marked as watched. We believe you.", "Marked as watched."],
   unwatchedMarked: ["Marked as unwatched. Fresh start.", "Marked as unwatched."],
+  posterSet: ["New poster. Same movie.", "New poster set."],
+  backgroundSet: ["New background. Same movie.", "New background set."],
+  noArtwork: ["Plex has nothing else to offer here. Neither do we.", "Plex has no other choices for this."],
+  noMatches: ["Plex found nothing. Try fewer words.", "No matches. Try a different title."],
   switchUnset: ["Not set. Pick one, or don't.", "Not set"],
   credit: ["A SofaWare production. Enterprise-grade laziness.", "A SofaWare production."],
 } as const satisfies Record<string, readonly [string, string]>;

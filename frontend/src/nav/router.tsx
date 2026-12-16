@@ -11,6 +11,8 @@ export type Route =
   | { name: "title"; id: string }
   | { name: "season"; id: string; showId: string | null; showTitle: string }
   | { name: "person"; id: string; personName: string; photo: string | null }
+  | { name: "artwork"; id: string; kind: "poster" | "art"; title: string }
+  | { name: "match"; id: string; title: string; year: number | null }
   | { name: "player" };
 
 interface Entry {
@@ -24,7 +26,8 @@ interface Entry {
 interface Nav {
   stack: Entry[];
   top: Entry;
-  push: (route: Route) => void;
+  /** `from`: where focus goes back to on this screen (default: where it is now). */
+  push: (route: Route, from?: string) => void;
   pop: () => boolean;
   /** Switch tab: the stack becomes just this root. `focus`: where focus starts on it (a menu item). */
   root: (route: Route, focus?: string) => void;
@@ -47,9 +50,9 @@ export function NavProvider({ children }: { children: ReactNode }) {
     setStack(next);
   }, []);
 
-  const push = useCallback((route: Route) => {
+  const push = useCallback((route: Route, from?: string) => {
     const s = live.current;
-    const focus = getCurrentFocusKey();
+    const focus = from ?? getCurrentFocusKey();
     set([...s.slice(0, -1), { ...s[s.length - 1], focus }, { route }]);
   }, [set]);
 
