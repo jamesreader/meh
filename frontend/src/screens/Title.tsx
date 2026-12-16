@@ -11,6 +11,7 @@ import { useCopy } from "../copy";
 import { useInitialFocus, useKeepFocus, usePagePlay } from "../nav/focus";
 import { routeFor, useNav } from "../nav/router";
 import { channels, clock, duration } from "../util";
+import { OnYouTube } from "../components/OnYouTube";
 
 interface Props {
   id: string;
@@ -197,6 +198,9 @@ export function Title({ id, onPlay, toast }: Props) {
                 <PersonCard key={`${p.id}-${i}`} person={p} focusKey={`cast:${d.id}:${i}`} onPress={openPerson} />
               ))}
             </Row>
+          )}
+          {(d.type === "movie" || d.type === "show") && (
+            <OnYouTube rowKey={`yt-${d.id}`} query={{ title: d.title, year: d.year, kind: d.type }} />
           )}
           {related.map((h) => (
             <Row key={h.id} rowKey={`rel-${d.id}-${h.id}`} title={h.title} items={h.items} onPress={(x) => nav.push(routeFor(x))} />

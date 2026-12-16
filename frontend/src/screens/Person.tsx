@@ -6,6 +6,7 @@ import { Grid, gridCardKey } from "../components/Grid";
 import { useCopy } from "../copy";
 import { useInitialFocus } from "../nav/focus";
 import { routeFor, useNav } from "../nav/router";
+import { OnYouTube } from "../components/OnYouTube";
 
 const day = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString([], { year: "numeric", month: "long", day: "numeric" });
 
@@ -53,6 +54,7 @@ export function Person({ id, name, photo }: { id: string; name: string; photo: s
             )}
           </section>
         )}
+        {p && <div className="person-youtube"><OnYouTube rowKey={`yt-person-${id}`} query={{ person: p.name || name }} title="Interviews on YouTube" /></div>}
       </div>
     </FocusContext.Provider>
   );

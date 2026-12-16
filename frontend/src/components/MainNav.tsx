@@ -41,6 +41,7 @@ function destinations(sections: Section[]): Dest[] {
       key: `lib-${s.id}`, label: s.title, icon: s.type === "show" ? "show" : "film",
       route: { name: "library", sectionId: s.id, title: s.title, kind: s.type },
     })),
+    { key: "youtube", label: "YouTube", icon: "youtube", route: { name: "youtube" } },
     { key: "search", label: "Search", icon: "search", route: { name: "search" } },
     { key: "settings", label: "Settings", icon: "gear", route: { name: "settings" } },
   ];

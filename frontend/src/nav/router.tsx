@@ -13,6 +13,8 @@ export type Route =
   | { name: "person"; id: string; personName: string; photo: string | null }
   | { name: "artwork"; id: string; kind: "poster" | "art"; title: string }
   | { name: "match"; id: string; title: string; year: number | null }
+  | { name: "youtube" }
+  | { name: "channel"; id: string; title: string }
   | { name: "player" };
 
 interface Entry {
@@ -81,6 +83,15 @@ export function useNav(): Nav {
   const n = useContext(NavContext);
   if (!n) throw new Error("useNav outside NavProvider");
   return n;
+}
+
+/** Plays a YouTube video (App sets it): OK on a video card plays it at once, as YouTube's TV app does. */
+export const videoPlayer: { current: ((video: MediaItem) => void) | null } = { current: null };
+
+/** OK on a card: a YouTube video plays; anything else opens its page. */
+export function openItem(nav: { push: (r: Route) => void }, item: MediaItem): void {
+  if (item.source === "youtube") videoPlayer.current?.(item);
+  else nav.push(routeFor(item));
 }
 
 /** Where Enter on a card goes: a show's or movie's title page, a season's episode list. */

@@ -8,7 +8,7 @@ import { Backdrop } from "../components/Backdrop";
 import { MainNav, MenuContext, menuItemKey } from "../components/MainNav";
 import { useCopy } from "../copy";
 import { useBackToMenu, useInitialFocus, useKeepFocus } from "../nav/focus";
-import { routeFor, useNav } from "../nav/router";
+import { openItem, routeFor, useNav } from "../nav/router";
 
 const NEAR_END = 6; // cards from the end of a row when the next page is asked for
 
@@ -28,6 +28,16 @@ export function Home({ sections }: { sections: Section[] }) {
       setHero((h) => h ?? r.hubs[0]?.items[0]);
     }, () => setFailed(true));
   }, [version]); // reload after playback: Continue Watching moves
+
+  // One row from YouTube's tab under Plex's (his Recommended, or new trailers), once Plex's are up
+  const [yt, setYt] = useState<Hub | null>(null);
+  useEffect(() => {
+    if (hubs === null) return;
+    api.youtubeHome().then((h) => {
+      const r = h.rows[0];
+      if (r?.items.length) setYt({ id: "yt.home", title: `YouTube · ${r.title}`, items: r.items.slice(0, 20), more: false } as Hub);
+    }, () => undefined);
+  }, [hubs === null]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // More of a row once focus is this close to its end, so the row never runs out under you
   const loading = useRef(new Set<string>());
@@ -75,6 +85,8 @@ export function Home({ sections }: { sections: Section[] }) {
               variant={hub.id === "meh.continue" || hub.id === "meh.ondeck" ? "landscape" : "poster"}
               empty={copy("emptyRow")} />
           ))}
+          {yt && <Row rowKey={yt.id} title={yt.title} items={yt.items} variant="landscape" onPress={(it) => openItem(nav, it)}
+            onFocusItem={setHero} />}
         </div>
       </div>
     </FocusContext.Provider>

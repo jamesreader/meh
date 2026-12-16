@@ -1,8 +1,34 @@
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { demoApi, isDemo } from "./demo";
-import type { ReclinarrSettings, TitleState, TvMonitor, SettingsPatch,
-  DaemonEvent, GroupAttr, SearchResults, GroupValue, Hub, Letter, LibraryView, LinkState, PersonPage, SortOption, Playing, PlayerTracks, Section, SectionPage, Settings,
-  SwitchStatus, TitleDetail, MediaItem, ArtKind, Artwork, MatchResults,
+import type {
+  ArtKind,
+  Artwork,
+  DaemonEvent,
+  GroupAttr,
+  GroupValue,
+  Hub,
+  Letter,
+  LibraryView,
+  LinkState,
+  MatchResults,
+  MediaItem,
+  PersonPage,
+  PlayerTracks,
+  Playing,
+  ReclinarrSettings,
+  SearchResults,
+  Section,
+  SectionPage,
+  Settings,
+  SettingsPatch,
+  SortOption,
+  SwitchStatus,
+  TitleDetail,
+  TitleState,
+  TvMonitor,
+  VideoState,
+  YouTubeHome,
+  YouTubeStatus,
 } from "./types";
 
 export class ApiError extends Error {
@@ -122,6 +148,28 @@ export const liveApi = {
   },
   play: (id: string, resume = true) => call<{ ok: boolean; playing: Playing }>("/api/play", json("POST", { source: "plex", id, resume })),
   playing: () => call<{ playing: Playing | null }>("/api/player"),
+  youtube: () => call<YouTubeStatus>("/api/youtube"),
+  youtubeHome: () => cached<YouTubeHome>("/api/youtube/home"),
+  youtubeSearch: (q: string) => cached<{ items: MediaItem[] }>(`/api/youtube/search?q=${enc(q)}`),
+  youtubeAbout: (title: string, year: number | null | undefined, kind: "movie" | "show") =>
+    cached<{ items: MediaItem[] }>(`/api/youtube/about?title=${enc(title)}&kind=${kind}${year ? `&year=${year}` : ""}`),
+  youtubePerson: (name: string) => cached<{ items: MediaItem[] }>(`/api/youtube/person?name=${enc(name)}`),
+  youtubeChannel: (id: string) => cached<{ items: MediaItem[] }>(`/api/youtube/channel/${enc(id)}`),
+  playVideo: (video: MediaItem) => call<{ ok: boolean; playing: Playing }>("/api/youtube/play", json("POST", { id: video.id, video })),
+  videoState: (id: string) => call<VideoState>(`/api/youtube/video/${enc(id)}`),
+  saveForLater: async (video: MediaItem, on: boolean) => {
+    const r = on ? await call<{ saved: boolean }>("/api/youtube/later", json("POST", { id: video.id, video }))
+      : await call<{ saved: boolean }>(`/api/youtube/later/${enc(video.id)}`, { method: "DELETE" });
+    invalidate();
+    return r;
+  },
+  rateVideo: (id: string, rating: "like" | "none") => call<{ rating: string }>(`/api/youtube/video/${enc(id)}/rate`, json("POST", { rating })),
+  subscribe: (channelId: string, on: boolean) =>
+    call<{ subscribed: boolean }>(`/api/youtube/channel/${enc(channelId)}/subscribe`, json("POST", { on })),
+  youtubeLink: () => call<{ code: string; url: string; expires_in: number }>("/api/youtube/link", { method: "POST" }),
+  youtubeUnlink: () => call<YouTubeStatus>("/api/youtube/link", { method: "DELETE" }),
+  trailerPark: (channel: string) => call<{ ok: boolean; playing: Playing }>("/api/trailerpark", json("POST", { channel })),
+  nextTrailer: () => call<{ ok: boolean }>("/api/trailerpark/skip", { method: "POST" }),
   player: (action: "pause" | "stop" | "back30" | "fwd30" | "back10" | "fwd10" | "front" | "skip") =>
     call<{ ok: boolean }>(`/api/player/${action}`, { method: "POST" }),
   seekTo: (positionMs: number) => call<{ ok: boolean }>("/api/player/seek", json("POST", { position_ms: Math.round(positionMs) })),

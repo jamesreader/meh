@@ -1,7 +1,7 @@
 export interface MediaItem {
   source: "plex" | "youtube" | "reclinarr";
   id: string;
-  type: string; // movie, show, season, episode, clip (an extra)
+  type: string; // movie, show, season, episode, clip (an extra), video (YouTube)
   title: string;
   subtitle: string;
   summary: string;
@@ -24,6 +24,8 @@ export interface MediaItem {
   content_rating?: string | null;
   extra_kind?: string;
   aired?: string | null; // YYYY-MM-DD
+  channel?: string; // YouTube: who posted it
+  channel_id?: string | null;
 }
 
 export interface Track {
@@ -234,11 +236,58 @@ export interface Playing {
   next?: MediaItem | null; // the episode after this one
   continuing?: boolean; // ending, and the next episode starts right after
   transcoding?: boolean; // direct play failed: Plex is converting it
+  trailer_park?: ParkView; // Trailer Park is on
 }
+
+/** What the trailer playing now is for, and what the one button does. */
+export interface ParkMatch {
+  key: string | null;
+  state: TitleStateName;
+  id: string | null;
+  title: string;
+  year: number | null;
+}
+export interface ParkView {
+  channel: string;
+  channel_title: string;
+  match: ParkMatch | null;
+  left: number;
+}
+export interface TrailerChannel {
+  id: string;
+  title: string;
+}
+
+export interface YouTubeStatus {
+  available: boolean;
+  signed_in: boolean; // Google sign-in: like, subscribe, playlists
+  can_sign_in: boolean; // MEH_GOOGLE_CLIENT_ID is set on the box
+  account: { name: string | null } | null;
+  feeds: boolean; // his own feeds (cookies file)
+  linking: boolean;
+  sponsorblock: SponsorBlock;
+}
+export interface YouTubeRow {
+  id: string;
+  title: string;
+  items: MediaItem[];
+}
+export interface YouTubeHome extends YouTubeStatus {
+  rows: YouTubeRow[];
+  trailer_park: TrailerChannel[];
+}
+export interface VideoState {
+  saved: boolean;
+  signed_in: boolean;
+  rating?: "like" | "dislike" | "none";
+  subscribed?: boolean;
+}
+export type SponsorBlock = "off" | "button" | "auto";
 
 /** Where Plex found an intro or the credits. `final`: the credits run to the end of the file. */
 export interface Marker {
-  type: "intro" | "credits";
+  type: "intro" | "credits" | "sponsor"; // sponsor: SponsorBlock, on YouTube videos
+  category?: string;
   start_ms: number;
   end_ms: number;
   final: boolean;
@@ -256,11 +305,12 @@ export interface Settings {
   match_frame_rate: boolean;
   audio_passthrough: Passthrough;
   audio_channels: Channels;
+  sponsorblock: SponsorBlock;
   switch: { key: number | null; label: string | null; learning: boolean };
 }
 export type Passthrough = "off" | "dd" | "ddp";
 export type Channels = "auto" | "stereo" | "5.1" | "7.1";
-export type SettingsPatch = Partial<Pick<Settings, "taglines" | "menu" | "match_frame_rate" | "audio_passthrough" | "audio_channels">> & {
+export type SettingsPatch = Partial<Pick<Settings, "taglines" | "menu" | "match_frame_rate" | "audio_passthrough" | "audio_channels" | "sponsorblock">> & {
   switch_key?: number | null;
 };
 
@@ -285,4 +335,5 @@ export type DaemonEvent =
   | { type: "switch"; front: string | null }
   | { type: "switch-learn"; key: number | null; label: string | null; error: string | null }
   | { type: "ui"; show: "player" | "video" }
-  | { type: "arrival"; key: string; id: string; title: string };
+  | { type: "arrival"; key: string; id: string; title: string }
+  | ({ type: "youtube-link"; state: "linked" | "expired" | "denied" } & YouTubeStatus);

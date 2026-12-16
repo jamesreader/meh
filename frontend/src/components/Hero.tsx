@@ -5,7 +5,7 @@ import { duration } from "../util";
 
 /** The lead actors, text only (James). An episode gets its show's; fetched once focus settles. */
 function useStarring(item: MediaItem | undefined): string[] {
-  const id = item ? (item.type === "episode" && item.grandparent_id ? item.grandparent_id : item.id) : null;
+  const id = item?.source === "plex" ? (item.type === "episode" && item.grandparent_id ? item.grandparent_id : item.id) : null;
   const [got, setGot] = useState<{ id: string; names: string[] } | null>(null);
   useEffect(() => {
     if (!id) return;

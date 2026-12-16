@@ -18,6 +18,7 @@ import time
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote_plus
 
 log = logging.getLogger(__name__)
 
@@ -152,7 +153,9 @@ class YouTube:
         return items
 
     async def search(self, query: str, limit: int = 20, newest: bool = False) -> list[dict[str, Any]]:
-        return await self._list(f"{'ytsearchdate' if newest else 'ytsearch'}{limit}:{query}", limit)
+        if newest:  # YouTube's own "sort by upload date" (yt-dlp dropped ytsearchdate)
+            return await self._list(f"https://www.youtube.com/results?search_query={quote_plus(query)}&sp=CAI%3D", limit)
+        return await self._list(f"ytsearch{limit}:{query}", limit)
 
     async def channel(self, channel_id: str, limit: int = 30) -> list[dict[str, Any]]:
         return await self._list(f"https://www.youtube.com/channel/{channel_id}/videos", limit)

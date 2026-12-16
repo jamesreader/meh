@@ -1,7 +1,8 @@
-import { FocusContext, getCurrentFocusKey, setFocus, useFocusable } from "@noriginmedia/norigin-spatial-navigation";
+import { FocusContext, doesFocusableExist, getCurrentFocusKey, setFocus, useFocusable } from "@noriginmedia/norigin-spatial-navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, api, useDaemonEvents } from "../api/client";
-import { markerAt, type Marker, type Person, type Playing, type PlayerTracks } from "../api/types";
+import { markerAt, type Marker, type ParkMatch, type Person, type Playing, type PlayerTracks, type TitleStateName,
+  type VideoState } from "../api/types";
 import { Button } from "../components/Button";
 import { Icon } from "../components/Icon";
 import { PersonCard } from "../components/PersonCard";
@@ -25,7 +26,8 @@ function SkipButton({ marker, next, hot, onSkip }: { marker: Marker; next: boole
     <button ref={ref} type="button" tabIndex={-1} onClick={onSkip}
       className={`skip-pill${focused || hot ? " hot" : ""}`}>
       <Icon name="skip" className="btn-icon" />
-      {marker.type === "intro" ? "Skip intro" : marker.final && next ? "Next episode" : "Skip credits"}
+      {marker.type === "intro" ? "Skip intro" : marker.type === "sponsor" ? (marker.category === "interaction" ? "Skip the plug" : "Skip sponsor")
+        : marker.final && next ? "Next episode" : "Skip credits"}
     </button>
   );
 }
@@ -67,7 +69,12 @@ function Scrubber({ p, onSeek, control }: { p: Playing; onSeek: (ms: number) => 
   const { ref, focused } = useFocusable<HTMLDivElement>({
     focusKey: "pl:scrub",
     onArrowPress: (d) => {
-      if (d === "up") return false; // nothing above it
+      if (d === "up") {
+        // Trailer Park: its buttons are above the bar; otherwise nothing is
+        const to = ["pk:act", "pk:later"].find((k) => doesFocusableExist(k));
+        if (to) setFocus(to);
+        return false;
+      }
       if (d === "down") {
         setFocus("pl:pause"); // straight back to Play/Pause, not whatever sits under the bar's left end
         return false;
@@ -96,6 +103,100 @@ function Scrubber({ p, onSeek, control }: { p: Playing; onSeek: (ms: number) => 
         <span>-{clock(p.duration_ms - at)}</span>
       </div>
     </div>
+  );
+}
+
+/** What the trailer is for, always on screen in Trailer Park (James: the title, and one button). */
+function parkLine(m: ParkMatch | null, override?: TitleStateName): string {
+  if (!m) return "Couldn't tell which movie this is.";
+  const st = override ?? m.state;
+  const what = `${m.title}${m.year ? ` (${m.year})` : ""}`;
+  if (st === "play") return `${what} · in your library`;
+  if (st === "get") return `${what} · not in your library`;
+  if (st === "unavailable") return what;
+  return `${what} · on its way`;
+}
+
+/** Trailer Park's buttons: the one that acts on the movie, Watch later, Next trailer. */
+function ParkBar({ p, toast, onPlayMovie, got, setGot }: {
+  p: Playing;
+  toast: (m: string) => void;
+  onPlayMovie: (id: string) => void;
+  got: Record<string, TitleStateName>; // what Get It did this session (the daemon's match is from before)
+  setGot: (f: (g: Record<string, TitleStateName>) => Record<string, TitleStateName>) => void;
+}) {
+  const park = p.trailer_park!;
+  const m = park.match;
+  const st = m?.key ? got[m.key] ?? m.state : m?.state;
+  const get = async () => {
+    if (!m?.key) return;
+    try {
+      await api.getIt(m.key);
+      setGot((g) => ({ ...g, [m.key!]: "acquiring" }));
+      toast(`Getting ${m.title}. The trailers keep rolling.`);
+    } catch {
+      toast("Radarr didn't take that one.");
+    }
+  };
+  const later = async () => {
+    await api.saveForLater(p.item, true).catch(() => undefined);
+    toast("Saved for later: it's on YouTube's tab.");
+  };
+  return (
+    <div className="park-bar">
+      {st === "play" && m?.id && <Button focusKey="pk:act" primary icon="play" onPress={() => onPlayMovie(m.id!)}>Play the movie</Button>}
+      {st === "get" && <Button focusKey="pk:act" primary icon="download" onPress={() => void get()}>Get It</Button>}
+      {st && st !== "play" && st !== "get" && st !== "unavailable" && (
+        <Button focusKey="pk:act" icon="clock" onPress={() => toast(`${m!.title} is on its way.`)}>On its way</Button>
+      )}
+      <Button focusKey="pk:later" icon="clock" onPress={() => void later()}>Watch later</Button>
+      <Button focusKey="pk:next" icon="skip" onPress={() => api.nextTrailer().catch(() => undefined)}>Next trailer</Button>
+    </div>
+  );
+}
+
+/** A YouTube video's own buttons: Watch later, and with Google sign-in, Like and Subscribe. */
+function VideoButtons({ p, toast, onChannel }: { p: Playing; toast: (m: string) => void; onChannel: () => void }) {
+  const v = p.item;
+  const [st, setSt] = useState<VideoState | null>(null);
+  useEffect(() => {
+    api.videoState(v.id).then(setSt, () => undefined);
+  }, [v.id]);
+  const later = async () => {
+    const on = !st?.saved;
+    await api.saveForLater(v, on).catch(() => undefined);
+    setSt((x) => x && { ...x, saved: on });
+    toast(on ? "Saved for later." : "Off the list.");
+  };
+  const like = async () => {
+    const r = st?.rating === "like" ? "none" : "like";
+    try {
+      await api.rateVideo(v.id, r);
+      setSt((x) => x && { ...x, rating: r });
+    } catch {
+      toast("YouTube didn't take that.");
+    }
+  };
+  const sub = async () => {
+    if (!v.channel_id) return;
+    const on = !st?.subscribed;
+    try {
+      await api.subscribe(v.channel_id, on);
+      setSt((x) => x && { ...x, subscribed: on });
+      toast(on ? `Subscribed to ${v.channel}.` : `Unsubscribed from ${v.channel}.`);
+    } catch {
+      toast("YouTube didn't take that.");
+    }
+  };
+  return (
+    <>
+      <Button focusKey="yt:later" icon={st?.saved ? "check" : "clock"} onPress={() => void later()}>{st?.saved ? "Saved" : "Watch later"}</Button>
+      {st?.signed_in && <Button focusKey="yt:like" icon={st.rating === "like" ? "check" : "like"} onPress={() => void like()}>{st.rating === "like" ? "Liked" : "Like"}</Button>}
+      {st?.signed_in && v.channel_id && (
+        <Button focusKey="yt:sub" icon={st.subscribed ? "check" : "youtube"} onPress={() => void sub()}>{st.subscribed ? "Subscribed" : "Subscribe"}</Button>
+      )}
+      {v.channel_id && <Button focusKey="yt:channel" icon="more" onPress={onChannel}>More from {v.channel}</Button>}
+    </>
   );
 }
 
@@ -152,9 +253,13 @@ export function Player({ toast }: { toast: (m: string) => void }) {
   const skip = useCallback(() => {
     api.player("skip").then(refresh, () => undefined);
   }, [refresh]);
+  const parkRef = useRef(false);
+  parkRef.current = !!p?.trailer_park;
   const reveal = useCallback(() => {
     setShown(true);
-    setFocus(markerRef.current ? "pl:skip" : "pl:pause"); // OK again skips, or pauses
+    // Trailer Park: straight to the movie's button (Get It / Play); otherwise OK again skips, or pauses
+    setFocus(parkRef.current ? "pk:act" : markerRef.current ? "pl:skip" : "pl:pause");
+    if (parkRef.current) window.setTimeout(() => getCurrentFocusKey() !== "pk:act" && setFocus("pk:later"), 0);
   }, []);
   useEffect(() => {
     if (paused) setShown(true); // paused: the controls stay
@@ -169,7 +274,8 @@ export function Player({ toast }: { toast: (m: string) => void }) {
     if (!SHELL || shown) return;
     const onKey = (e: KeyboardEvent) => {
       const k = e.key;
-      if (k === "Enter" && markerRef.current) skip(); // the Skip button is up: OK skips (Plex)
+      if (k === "Enter" && markerRef.current && !parkRef.current) skip(); // the Skip button is up: OK skips (Plex)
+      else if (k === "ArrowRight" && parkRef.current) api.nextTrailer().catch(() => undefined); // Trailer Park: on to the next
       else if (k === "Enter" || k === "ArrowUp" || k === "ArrowDown") reveal();
       else if (k === "ArrowLeft" || k === "ArrowRight") {
         // Scrub right away (James): up come the controls with the scrub bar in focus, already
@@ -213,12 +319,23 @@ export function Player({ toast }: { toast: (m: string) => void }) {
     if (e.type === "ui" && e.show === "video" && SHELL) setShown(false);
   });
 
-  useInitialFocus(p !== null, "pl:pause");
+  // Trailer Park moved on: the buttons were for the last trailer; keep focus on this one's
+  const playingId = p?.item.id;
+  useEffect(() => {
+    if (!playingId) return;
+    const t = window.setTimeout(() => {
+      const k = getCurrentFocusKey();
+      if (k && doesFocusableExist(k)) return;
+      setFocus(["pk:act", "pk:later", "pl:pause"].find((x) => doesFocusableExist(x)) ?? "pl:pause");
+    }, 0);
+    return () => window.clearTimeout(t);
+  }, [playingId]);
+  useInitialFocus(p !== null, () => (p?.trailer_park ? (doesFocusableExist("pk:act") ? "pk:act" : "pk:later") : "pl:pause"));
 
   // Who's in it, a press below the controls (James: see the cast while watching). An episode
   // without its own credits falls back to the show's.
   const [cast, setCast] = useState<Person[]>([]);
-  const itemId = p?.item.id;
+  const itemId = p?.item.source === "plex" ? p.item.id : undefined; // a YouTube video has no cast
   const showId = p?.item.grandparent_id;
   useEffect(() => {
     if (!itemId) return;
@@ -233,6 +350,7 @@ export function Player({ toast }: { toast: (m: string) => void }) {
   // The cast row only exists after Down from the controls (it would cover the movie otherwise);
   // Up or Back from it puts it away again.
   const [castOpen, setCastOpen] = useState(false);
+  const [parkGot, setParkGot] = useState<Record<string, TitleStateName>>({});
   useEffect(() => {
     if (!shown) return;
     const onKey = (e: KeyboardEvent) => {
@@ -283,7 +401,19 @@ export function Player({ toast }: { toast: (m: string) => void }) {
   };
 
   if (!p) return <div className="center-screen" />;
+  const park = p.trailer_park;
   const item = p.item;
+  const isVideo = item.source === "youtube";
+  const parkState = park?.match?.key ? parkGot[park.match.key] : undefined;
+  const toChannel = () => {
+    if (!item.channel_id) return;
+    const ch = { name: "channel" as const, id: item.channel_id, title: item.channel ?? "Channel" };
+    stop();
+    window.setTimeout(() => nav.push(ch), 0);
+  };
+  const playMovie = (id: string) => {
+    api.play(id, true).catch(() => toast("That didn't play."));
+  };
   const audio = tracks?.audio.find((t) => t.selected);
   const sub = tracks?.subtitle.find((t) => t.selected);
 
@@ -292,18 +422,22 @@ export function Player({ toast }: { toast: (m: string) => void }) {
       <div className={`player${SHELL ? " player-shell" : ""}${shown ? "" : " player-away"}`}>
         {!SHELL && item.backdrop && <div className="title-backdrop dim" style={{ backgroundImage: `url("${item.backdrop}")` }} />}
         <div ref={ref} className="player-panel">
-          <div className="title-kicker">{p.paused ? "Paused" : "Now playing"}</div>
+          <div className="title-kicker">{park ? `Trailer Park · ${park.channel_title}` : p.paused ? "Paused" : isVideo ? "YouTube" : "Now playing"}</div>
           <h1>{item.type === "episode" ? item.episode_title : item.title}</h1>
           {item.type === "episode" && <div className="player-sub">{item.title} · {item.subtitle.split("  ")[0]}</div>}
+          {isVideo && !park && <div className="player-sub">{item.subtitle}</div>}
+          {park && <div className="player-sub">{parkLine(park.match, parkState)}</div>}
+          {park && <ParkBar key={item.id} p={p} toast={toast} onPlayMovie={playMovie} got={parkGot} setGot={setParkGot} />}
           <Scrubber p={p} control={scrub} onSeek={(ms) => api.seekTo(ms).then(refresh, () => undefined)} />
           <div className="player-bar">
             <div className="player-side">
-              <Button focusKey="pl:subs" icon="subtitles" onPress={() => tracks && setPicker("subtitle")}>
+              {!park && <Button focusKey="pl:subs" icon="subtitles" onPress={() => tracks && setPicker("subtitle")}>
                 Subtitles: {sub?.label ?? "Off"}
-              </Button>
-              <Button focusKey="pl:audio" icon="audio" onPress={() => tracks?.audio.length && setPicker("audio")}>
+              </Button>}
+              {!isVideo && <Button focusKey="pl:audio" icon="audio" onPress={() => tracks?.audio.length && setPicker("audio")}>
                 Audio: {audio?.label ?? "—"}
-              </Button>
+              </Button>}
+              {isVideo && !park && <VideoButtons key={item.id} p={p} toast={toast} onChannel={toChannel} />}
             </div>
             <div className="player-transport">
               <Button focusKey="pl:back30" icon="back30" onPress={() => api.player("back30").then(refresh)}>Back 30 s</Button>
@@ -326,7 +460,14 @@ export function Player({ toast }: { toast: (m: string) => void }) {
             </div>
           )}
         </div>
-        {marker && !castOpen && !picker && <SkipButton key={`${marker.type}:${marker.start_ms}`} marker={marker} next={!!p.next} hot={SHELL && !shown} onSkip={skip} />}
+        {park && SHELL && !shown && (
+          <div className="park-now">
+            <div className="park-now-kicker">Trailer Park · {park.channel_title}</div>
+            <div className="park-now-title">{parkLine(park.match, parkState)}</div>
+            <div className="park-now-hint">OK for {park.match?.state === "get" ? "Get It" : park.match?.state === "play" ? "Play" : "options"} · ▸ next trailer</div>
+          </div>
+        )}
+        {marker && !park && !castOpen && !picker && <SkipButton key={`${marker.type}:${marker.start_ms}`} marker={marker} next={!!p.next} hot={SHELL && !shown} onSkip={skip} />}
         {picker === "audio" && tracks && (
           <Picker title="Audio" onClose={() => closePicker("audio")} onPick={(o) => pick("audio", o)}
             options={tracks.audio.map((t) => ({ id: t.id, label: t.label, selected: t.selected }))} />

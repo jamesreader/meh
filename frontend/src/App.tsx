@@ -1,11 +1,11 @@
 import { useRef, useCallback, useEffect, useState } from "react";
 import { ApiError, api, invalidate, startEventSocket, useDaemonEvents } from "./api/client";
-import type { DaemonEvent, MediaItem, Section, Settings as SettingsT } from "./api/types";
+import type { DaemonEvent, MediaItem, Section, Settings as SettingsT, TrailerChannel } from "./api/types";
 import { MenuContext } from "./components/MainNav";
 import { COPY, PLAIN_TAGLINE, TaglinesContext, pickTagline } from "./copy";
 import { itemUnderFocus, pagePlay } from "./nav/focus";
 import { useBack, useMediaKeys } from "./nav/keys";
-import { NavProvider, useNav } from "./nav/router";
+import { NavProvider, useNav, videoPlayer } from "./nav/router";
 import { Home } from "./screens/Home";
 import { Library } from "./screens/Library";
 import { Link } from "./screens/Link";
@@ -16,13 +16,14 @@ import { Search } from "./screens/Search";
 import { Settings } from "./screens/Settings";
 import { RemoteTitle } from "./screens/RemoteTitle";
 import { Title } from "./screens/Title";
+import { Channel, YouTube } from "./screens/YouTube";
 import { ArtworkPicker } from "./screens/ArtworkPicker";
 import { FixMatch } from "./screens/FixMatch";
 
 type Boot = "splash" | "link" | "ready" | "down";
 
 const DEFAULT_SETTINGS: SettingsT = {
-  taglines: true, menu: "top", subtitle_languages: ["en"], match_frame_rate: false, audio_passthrough: "off",
+  taglines: true, menu: "top", subtitle_languages: ["en"], match_frame_rate: false, audio_passthrough: "off", sponsorblock: "button",
   audio_channels: "auto", switch: { key: null, label: null, learning: false },
 };
 const SPLASH_MIN_MS = 900;
@@ -134,7 +135,29 @@ function Shell() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nav, taglines]);
 
+  const playVideo = useCallback(async (video: MediaItem) => {
+    try {
+      await api.playVideo(video);
+      if (nav.topName() !== "player") nav.push({ name: "player" });
+    } catch (e) {
+      setToast(e instanceof ApiError && e.status === 503 ? plain("playerMissing") : plain("playFailed"));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nav, taglines]);
+  videoPlayer.current = (v) => void playVideo(v);
+  const startPark = useCallback(async (c: TrailerChannel) => {
+    setToast(`Trailer Park: ${c.title}. Rolling…`);
+    try {
+      await api.trailerPark(c.id);
+      if (nav.topName() !== "player") nav.push({ name: "player" });
+    } catch (e) {
+      setToast(e instanceof ApiError && e.status === 503 ? plain("playerMissing") : "YouTube isn't answering right now.");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nav, taglines]);
+
   const playNow = async (item: MediaItem) => {
+    if (item.source === "youtube") return playVideo(item);
     try {
       if (item.type === "show") {
         const d = await api.item(item.id);
@@ -175,6 +198,8 @@ function Shell() {
     else if (r.name === "person") screen = <Person key={key} id={r.id} name={r.personName} photo={r.photo} />;
     else if (r.name === "artwork") screen = <ArtworkPicker key={key} id={r.id} kind={r.kind} title={r.title} toast={setToast} />;
     else if (r.name === "match") screen = <FixMatch key={key} id={r.id} title={r.title} year={r.year} toast={setToast} />;
+    else if (r.name === "youtube") screen = <YouTube key={key} sections={sections} startPark={startPark} />;
+    else if (r.name === "channel") screen = <Channel key={key} id={r.id} title={r.title} />;
     else if (r.name === "player") screen = <Player key={key} toast={setToast} />;
   }
 

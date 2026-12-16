@@ -7,6 +7,7 @@ import { Picker, type PickerOption } from "../components/Picker";
 import { useCopy } from "../copy";
 import { useInitialFocus, useKeepFocus } from "../nav/focus";
 import { Title } from "./Title";
+import { OnYouTube } from "../components/OnYouTube";
 
 const UNDO_S = 10; // Get It's Undo stays up this long (PLAN: a 10 s Undo, not a confirm dialog)
 const POLL_MS: Partial<Record<TitleState["state"], number>> = { acquiring: 5000, almost: 5000, wanted: 30000 };
@@ -146,6 +147,7 @@ export function RemoteTitle({ id, onPlay, toast }: { id: string; onPlay: (item: 
               </dl>
             )}
           </header>
+          <OnYouTube rowKey={`yt-${t.key}`} query={{ title: m.title, year: m.year, kind: isShow ? "show" : "movie" }} />
         </div>
         {choose && (
           <Picker title="Get which episodes?" options={MONITORS.map((o, i): PickerOption => ({ id: i, label: o.label, detail: o.detail, selected: false }))}

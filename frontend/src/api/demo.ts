@@ -2,7 +2,8 @@ import type { Api } from "./client";
 import { markerAt } from "./types";
 import { dispatchEvent } from "./client";
 import type {
-  ArtKind, GetResult, GroupAttr, LibraryView, MatchResults, ReclinarrSettings, TitleState, TvMonitor,
+  ArtKind, GetResult, GroupAttr, LibraryView, MatchResults, ParkView, ReclinarrSettings, TitleState, TvMonitor,
+  VideoState, YouTubeStatus,
   Hub, MediaItem, PersonPage, Playing, PlayerTracks, Section, Settings, TitleDetail, Track,
 } from "./types";
 
@@ -174,8 +175,41 @@ function find(id: string): MediaItem | undefined {
 
 let settings: Settings = {
   taglines: true, menu: "top", subtitle_languages: ["en"], match_frame_rate: false, audio_passthrough: "off",
-  audio_channels: "auto", switch: { key: null, label: null, learning: false },
+  audio_channels: "auto", sponsorblock: "button", switch: { key: null, label: null, learning: false },
 };
+
+// ---- YouTube, demo-style: made-up videos, a sign-in that "works" after a few seconds ----------
+function video(n: number, title: string, channel: string, mins: number): MediaItem {
+  return {
+    source: "youtube", id: `demo${String(n).padStart(7, "0")}`, type: "video", title, channel, channel_id: `UCdemo${n}`,
+    subtitle: `${channel} · ${(n * 37) % 900 + 12}K views · ${n % 6 + 1} days ago`, summary: "A demo YouTube video.",
+    poster: null, still: art(title, 640, 360), backdrop: art(title, 1920, 1080, false), duration_ms: mins * 60_000,
+    view_offset_ms: 0, progress: 0, watched: false,
+  };
+}
+const VIDEOS = [
+  video(1, "How a Film Score Gets Recorded", "Studio Notes", 18), video(2, "The Best Knife Steels, Ranked", "Edge Lab", 24),
+  video(3, "Desert Lawns That Actually Work", "Yard Science", 12), video(4, "Building a Quiet Media PC", "Small Form Factor", 31),
+  video(5, "Every Pixar Easter Egg Explained", "Frame by Frame", 27), video(6, "Why Old Movies Look Like That", "Lens Talk", 15),
+  video(7, "Coffee Roasting at Home", "Bean There", 22), video(8, "The Making of a Practical Effect", "Studio Notes", 19),
+];
+const TRAILERS = [
+  { v: video(20, "Gran Turismo | Official Trailer", "Sony Pictures", 2.5), match: { key: null, state: "play" as const, id: GT.id, title: "Gran Turismo", year: 2023 } },
+  { v: video(21, "Dune (1984) Original Trailer", "Movieclips Classic", 3), match: { key: "movie:tmdb:841", state: "get" as const, id: null, title: "Dune", year: 1984 } },
+  { v: video(22, "Nightwatch Lane | Teaser Trailer", "Indie Horror", 1.5), match: null },
+  { v: video(23, "Dune: Part Three | Final Trailer", "Warner Bros.", 2.7), match: { key: "movie:tmdb:1170608", state: "wanted" as const, id: null, title: "Dune: Part Three", year: 2026 } },
+];
+const PARK_CHANNELS = [
+  { id: "coming-soon", title: "Coming soon" }, { id: "horror", title: "Horror" }, { id: "sci-fi", title: "Sci-fi" },
+  { id: "action", title: "Action" }, { id: "comedy", title: "Comedy" }, { id: "80s", title: "The 80s" }, { id: "90s", title: "The 90s" },
+];
+let yt: YouTubeStatus = { available: true, signed_in: false, can_sign_in: true, account: null, feeds: false, linking: false, sponsorblock: "button" };
+let savedForLater: MediaItem[] = [];
+let liked = new Set<string>();
+let subscribed = new Set<string>();
+let park: { channel: string; title: string; queue: typeof TRAILERS; match: ParkView["match"] } | null = null;
+const parkView = (): ParkView | undefined =>
+  park ? { channel: park.channel, channel_title: park.title, match: park.match, left: park.queue.length } : undefined;
 let playing: Playing | null = null;
 let ticker: ReturnType<typeof setInterval> | undefined;
 let tracks: PlayerTracks = { audio: [], subtitle: [] };
@@ -184,6 +218,7 @@ const later = <T>(v: T, ms = 120): Promise<T> => new Promise((r) => setTimeout((
 
 function endPlayback(continuing = false) {
   if (!playing) return;
+  if (!continuing && playing.item.source !== "youtube") park = null;
   clearInterval(ticker);
   const ended = { ...playing, ended: true, continuing };
   playing = null;
@@ -204,7 +239,92 @@ if (isDemo) {
   };
 }
 
+function playDemoVideo(v: MediaItem): Playing {
+  endPlayback(!!park);
+  const dur = v.duration_ms;
+  const markers = park ? [] : [{ type: "sponsor" as const, category: "sponsor", start_ms: 5000, end_ms: 45_000, final: false }];
+  const next = park?.queue[0]?.v ?? null;
+  playing = { id: v.id, title: v.title, item: v, position_ms: 0, duration_ms: dur, paused: false, ended: false, markers, next,
+    trailer_park: parkView() };
+  tracks = { audio: [{ id: 1, label: "English (Opus)", language: "en", forced: false, external: false, selected: true }], subtitle: [] };
+  clearInterval(ticker);
+  ticker = setInterval(() => {
+    if (!playing || playing.paused) return;
+    playing = { ...playing, position_ms: Math.min(playing.position_ms + 1000, playing.duration_ms) };
+    if (park && playing.position_ms >= playing.duration_ms) void nextDemoTrailer();
+  }, 1000);
+  const p = playing;
+  setTimeout(() => dispatchEvent({ type: "playback", state: "started", ...p }), 50);
+  return p;
+}
+
+function nextDemoTrailer(): Promise<{ ok: boolean }> {
+  if (!park) return later({ ok: false });
+  const nxt = park.queue.shift();
+  if (!nxt) {
+    park = null;
+    endPlayback();
+    return later({ ok: true });
+  }
+  park.match = nxt.match;
+  playDemoVideo(nxt.v);
+  return later({ ok: true });
+}
+
 export const demoApi: Api = {
+  youtube: () => later(yt, 50),
+  youtubeHome: () => later({
+    ...yt,
+    rows: [
+      { id: "yt.home", title: yt.feeds ? "Recommended" : "New trailers", items: yt.feeds ? VIDEOS : TRAILERS.map((t) => t.v) },
+      ...(savedForLater.length ? [{ id: "yt.meh-later", title: "Saved for later", items: savedForLater }] : []),
+      { id: "yt.more", title: "Because you watch Studio Notes", items: [...VIDEOS].reverse() },
+    ],
+    trailer_park: PARK_CHANNELS,
+  }, 400),
+  youtubeSearch: (q) => later({ items: VIDEOS.filter((v) => v.title.toLowerCase().includes(q.toLowerCase().slice(0, 3))).concat(VIDEOS.slice(0, 3)) }, 700),
+  youtubeAbout: (title) => later({ items: [video(30, `${title} | Official Trailer`, "Studio", 2.5), video(31, `${title} | Teaser`, "Studio", 1.2),
+    video(32, `${title} Review`, "Critics Corner", 14)] }, 600),
+  youtubePerson: (name) => later({ items: [video(40, `${name} on the Late Show`, "Late Show", 8), video(41, `${name} Breaks Down Their Career`, "Vanity", 24)] }, 600),
+  youtubeChannel: () => later({ items: VIDEOS }, 300),
+  playVideo: (v) => {
+    park = null;
+    return later({ ok: true, playing: playDemoVideo(v) });
+  },
+  videoState: (id): Promise<VideoState> => later({ saved: savedForLater.some((v) => v.id === id), signed_in: yt.signed_in,
+    ...(yt.signed_in ? { rating: liked.has(id) ? "like" as const : "none" as const, subscribed: subscribed.has(playing?.item.channel_id ?? "") } : {}) }, 80),
+  saveForLater: (v, on) => {
+    savedForLater = on ? [v, ...savedForLater.filter((x) => x.id !== v.id)] : savedForLater.filter((x) => x.id !== v.id);
+    return later({ saved: on }, 100);
+  },
+  rateVideo: (id, rating) => {
+    if (rating === "like") liked.add(id); else liked.delete(id);
+    return later({ rating }, 150);
+  },
+  subscribe: (channelId, on) => {
+    if (on) subscribed.add(channelId); else subscribed.delete(channelId);
+    return later({ subscribed: on }, 150);
+  },
+  youtubeLink: () => {
+    yt = { ...yt, linking: true };
+    setTimeout(() => {
+      yt = { ...yt, linking: false, signed_in: true, account: { name: "James" } };
+      dispatchEvent({ type: "youtube-link", state: "linked", ...yt });
+    }, 5000);
+    return later({ code: "MEHD-EMO1", url: "https://www.google.com/device", expires_in: 1800 }, 300);
+  },
+  youtubeUnlink: () => {
+    yt = { ...yt, signed_in: false, account: null };
+    return later(yt, 100);
+  },
+  trailerPark: (channel) => {
+    const c = PARK_CHANNELS.find((x) => x.id === channel)!;
+    park = { channel, title: c.title, queue: [...TRAILERS], match: null };
+    const first = park.queue.shift()!;
+    park.match = first.match;
+    return later({ ok: true, playing: playDemoVideo(first.v) }, 500);
+  },
+  nextTrailer: () => nextDemoTrailer(),
   linkStatus: () => later({ state: "linked" as const, server: "Demo" }),
   startLink: () => later({ state: "linked" as const, server: "Demo" }),
   home: () => later({ hubs }),
@@ -328,6 +448,7 @@ export const demoApi: Api = {
   play: (id, resume = true) => {
     const it = find(id);
     if (!it) return Promise.reject(new Error("not found"));
+    park = null;
     endPlayback();
     const dur = it.duration_ms || 3_000_000;
     const from = resume ? it.view_offset_ms : 0;
@@ -394,6 +515,7 @@ export const demoApi: Api = {
       ...(patch.match_frame_rate !== undefined ? { match_frame_rate: patch.match_frame_rate } : {}),
       ...(patch.audio_passthrough !== undefined ? { audio_passthrough: patch.audio_passthrough } : {}),
       ...(patch.audio_channels !== undefined ? { audio_channels: patch.audio_channels } : {}),
+      ...(patch.sponsorblock !== undefined ? { sponsorblock: patch.sponsorblock } : {}),
       ...(patch.switch_key !== undefined ? { switch: { key: patch.switch_key, label: patch.switch_key ? "Home page" : null, learning: false } } : {}),
     };
     return later(settings, 10);

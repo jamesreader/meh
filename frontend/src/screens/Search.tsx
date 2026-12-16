@@ -10,6 +10,7 @@ import { Row, cardKey } from "../components/Row";
 import { useCopy } from "../copy";
 import { useBackToMenu, useInitialFocus } from "../nav/focus";
 import { routeFor, useNav } from "../nav/router";
+import { OnYouTube } from "../components/OnYouTube";
 
 /**
  * Plex search: type on the on-screen keyboard (or the remote's own keys), results come in as you
@@ -95,6 +96,7 @@ export function Search({ sections }: { sections: Section[] }) {
             {canGet.length > 0 && (
               <Row rowKey="search-get" title="Can get it" items={canGet} onPress={(it) => nav.push(routeFor(it))} />
             )}
+            {query.trim().length >= 3 && <OnYouTube rowKey="search-yt" query={{ search: query.trim() }} />}
             {!!results?.people.length && (
               <Row rowKey="search-people" title="People" items={[]}>
                 {results.people.map((p) => (

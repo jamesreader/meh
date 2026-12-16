@@ -176,6 +176,20 @@ h1, h2, h3 { margin: 0; }
   display: grid; place-items: center; font-size: 1rem; background: rgb(0 0 0 / 0.7); color: var(--accent);
 }
 .card-count { background: var(--accent); color: var(--accent-ink); font-weight: 750; padding: 0 0.45rem; box-sizing: border-box; }
+.card-duration {
+  position: absolute; right: 0.5rem; bottom: 0.5rem; padding: 0.1rem 0.45rem; border-radius: 0.35rem;
+  font-size: 0.95rem; font-weight: 650; background: rgb(0 0 0 / 0.78); color: #fff; font-variant-numeric: tabular-nums;
+}
+.park-tile {
+  display: flex; flex-direction: column; justify-content: flex-end; padding: 1.2rem 1.4rem; box-sizing: border-box;
+  background:
+    radial-gradient(circle at 85% 20%, hsl(var(--hue) 70% 55% / 0.55), transparent 55%),
+    linear-gradient(135deg, hsl(var(--hue) 45% 22%), hsl(calc(var(--hue) + 50) 40% 9%));
+}
+.park-kicker { font-size: 0.95rem; letter-spacing: 0.14em; text-transform: uppercase; color: var(--accent); font-weight: 700; }
+.park-title { font-size: 2rem; font-weight: 800; line-height: 1.1; margin-top: 0.2rem; }
+.yt-hint { max-width: 60rem; }
+.channel-kicker { position: relative; z-index: 1; margin: 2.5rem 0 0 var(--edge, 4rem); }
 .card-caption { margin-top: 0.7rem; }
 .card-caption-title { font-size: 1.2rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .card-caption-sub { font-size: 1.05rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 0.15rem; }
@@ -213,6 +227,8 @@ h1, h2, h3 { margin: 0; }
 .remote-status { font-size: 1.3rem; color: #dfe4ee; margin: 1rem 0 0; }
 .remote-progress { width: 26rem; height: 0.35rem; border-radius: 0.2rem; background: rgb(255 255 255 / 0.18); overflow: hidden; margin-top: 0.8rem; }
 .remote-progress > span { display: block; height: 100%; background: var(--accent); transition: width 600ms var(--ease); }
+.yt-code b { color: #fff; }
+.yt-code-big { font-size: 2rem; letter-spacing: 0.12em; margin-left: 0.3rem; font-variant-numeric: tabular-nums; }
 .setting-now { margin-left: 0.6rem; font-size: 0.8em; font-weight: 600; color: var(--accent); }
 .match-for { margin: 0 0 1rem; font-size: 1.35rem; color: var(--muted); }
 .match-for strong { color: var(--fg); font-weight: 650; }
@@ -438,6 +454,15 @@ html.meh-video #root, html.meh-video .app { background: transparent !important; 
 .player-cast { margin: 0.6rem calc(-1 * var(--gutter)) 0; }
 .player-cast .row h2 { margin-top: 0.8rem; }
 .player-sub { font-size: 1.5rem; color: var(--muted); margin-top: 0.4rem; }
+.park-bar { display: flex; gap: 0.8rem; margin: 1.1rem 0 0.4rem; }
+.park-now {
+  position: absolute; left: var(--gutter); bottom: 4.5rem; z-index: 1; max-width: 60rem;
+  padding: 1rem 1.4rem; border-radius: 0.9rem; background: rgb(0 0 0 / 0.55); backdrop-filter: blur(6px);
+  animation: fade-in 400ms var(--ease);
+}
+.park-now-kicker { font-size: 0.95rem; letter-spacing: 0.14em; text-transform: uppercase; color: var(--accent); font-weight: 700; }
+.park-now-title { font-size: 1.9rem; font-weight: 750; margin-top: 0.2rem; }
+.park-now-hint { font-size: 1.05rem; color: var(--muted); margin-top: 0.35rem; }
 .progress { margin-top: 2rem; position: relative; }
 .progress-bar { height: 0.45rem; border-radius: 0.3rem; background: rgb(255 255 255 / 0.18); overflow: hidden; transition: height 150ms var(--ease); }
 .progress-bar > div { height: 100%; background: var(--accent); transition: width 900ms linear; }

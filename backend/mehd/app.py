@@ -704,7 +704,9 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
                     rows.append({"id": f"yt.{n}", "title": title, "items": items})
         else:
             new = await asyncio.gather(d.youtube.search("official trailer", 30, newest=True), return_exceptions=True)
-            if not isinstance(new[0], BaseException):
+            if isinstance(new[0], BaseException):
+                log.warning("YouTube new trailers failed: %s", new[0])
+            else:
                 rows.append({"id": "yt.trailers", "title": "New trailers", "items": [v for v in new[0] if is_trailer(v)]})
         saved = d.later.items()
         if saved:

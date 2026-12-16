@@ -1,7 +1,7 @@
 import { FocusContext, useFocusable } from "@noriginmedia/norigin-spatial-navigation";
 import { useEffect, useState } from "react";
 import { api, useDaemonEvents } from "../api/client";
-import type { Channels, Passthrough, ReclinarrSettings, Section, Settings as SettingsT, TvMonitor } from "../api/types";
+import type { Channels, Passthrough, ReclinarrSettings, Section, Settings as SettingsT, TvMonitor, SponsorBlock, YouTubeStatus } from "../api/types";
 import { Button } from "../components/Button";
 import { MainNav } from "../components/MainNav";
 import { PLAIN_TAGLINE, pickTagline, useCopy, useTaglines } from "../copy";
@@ -19,6 +19,7 @@ const LEARN_SECONDS = 15;
 
 const PASS: Record<Passthrough, string> = { off: "Off", dd: "Dolby Digital", ddp: "Dolby Digital Plus" };
 const CHANNELS: Record<Channels, string> = { auto: "Automatic", stereo: "Stereo", "5.1": "5.1", "7.1": "7.1" };
+const SPONSOR: Record<SponsorBlock, string> = { off: "Off", button: "Skip button", auto: "Skip automatically" };
 const TV_MONITOR: Record<TvMonitor, string> = { all: "Everything", latest: "Latest season", future: "Just new episodes" };
 const next = <T,>(xs: T[], cur: T): T => xs[(xs.indexOf(cur) + 1) % xs.length];
 const short = (path: string | null) => (path ? path.replace(/\/+$/, "").split("/").slice(-3).join("/") : "—");
@@ -37,6 +38,25 @@ export function Settings({ sections, settings, onChange, server, toast }: Props)
     api.reclinarr().then(setRec, () => setRec({ enabled: false, tv_monitor: "all" }));
   }, []);
   const patchRec = async (p: Parameters<typeof api.patchReclinarr>[0]) => setRec(await api.patchReclinarr(p));
+  const [yt, setYt] = useState<YouTubeStatus | null>(null);
+  const [ytCode, setYtCode] = useState<{ code: string; url: string } | null>(null);
+  useEffect(() => {
+    api.youtube().then(setYt, () => undefined);
+  }, []);
+  const ytSignIn = async () => {
+    if (yt?.signed_in) {
+      setYt(await api.youtubeUnlink());
+      toast("Signed out of YouTube.");
+      return;
+    }
+    try {
+      const c = await api.youtubeLink();
+      setYtCode({ code: c.code, url: c.url.replace(/^https?:\/\/(www\.)?/, "") });
+    } catch {
+      toast("YouTube sign-in isn't set up on this box yet.");
+    }
+  };
+  const nextSponsor = async () => onChange(await api.patchSettings({ sponsorblock: cycle(SPONSOR, settings.sponsorblock) }));
   const { ref, focusKey } = useFocusable<HTMLDivElement>({ focusKey: "settings", trackChildren: true });
   useInitialFocus(true, "set:taglines");
   const learning = settings.switch.learning;
@@ -49,6 +69,13 @@ export function Settings({ sections, settings, onChange, server, toast }: Props)
   }, [learning]);
 
   useDaemonEvents((e) => {
+    if (e.type === "youtube-link") {
+      const { type: _t, state, ...st } = e;
+      setYt(st);
+      setYtCode(null);
+      toast(state === "linked" ? `Signed in to YouTube${st.account?.name ? ` as ${st.account.name}` : ""}.` : "That code ran out. Try again.");
+      return;
+    }
     if (e.type !== "switch-learn") return;
     if (e.key !== null) {
       setLearnError(null);
@@ -148,6 +175,29 @@ export function Settings({ sections, settings, onChange, server, toast }: Props)
               <p>What everything else is mixed to. Automatic follows the TV.</p>
             </div>
             <Button focusKey="set:channels" icon="audio" onPress={nextChannels}>{CHANNELS[settings.audio_channels]}</Button>
+          </section>
+
+          <section className="setting">
+            <div className="setting-text">
+              <h2>YouTube <span className="setting-now">{yt?.signed_in ? `Signed in${yt.account?.name ? ` as ${yt.account.name}` : ""}` : "Not signed in"}</span></h2>
+              {ytCode ? (
+                <p className="yt-code">On your phone, go to <b>{ytCode.url}</b> and enter <b className="yt-code-big">{ytCode.code}</b></p>
+              ) : (
+                <p>{yt?.signed_in ? "Like, subscribe and your playlists work from the couch."
+                  : yt?.can_sign_in ? "Sign in with Google for likes, subscriptions and your playlists."
+                  : "Sign-in needs a Google OAuth client on this box (MEH_GOOGLE_CLIENT_ID)."}
+                {" "}{yt?.feeds ? "Your feeds come from your YouTube cookies." : "Your own feeds need your YouTube cookies on the box."}</p>
+              )}
+            </div>
+            <Button focusKey="set:youtube" icon="youtube" onPress={() => void ytSignIn()}>{yt?.signed_in ? "Sign out" : ytCode ? "New code" : "Sign in"}</Button>
+          </section>
+
+          <section className="setting">
+            <div className="setting-text">
+              <h2>SponsorBlock <span className="setting-now">{SPONSOR[settings.sponsorblock]}</span></h2>
+              <p>Sponsor reads and "smash that subscribe" bits in YouTube videos, from SponsorBlock's crowd-sourced list.</p>
+            </div>
+            <Button focusKey="set:sponsor" icon="skip" onPress={nextSponsor}>{SPONSOR[settings.sponsorblock]}</Button>
           </section>
 
           <section className="setting">

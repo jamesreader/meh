@@ -1,6 +1,7 @@
 import { useFocusable } from "@noriginmedia/norigin-spatial-navigation";
 import type { MediaItem } from "../api/types";
 import { holdFocusedItem, scrollToFocus } from "../nav/focus";
+import { clock } from "../util";
 
 export type CardVariant = "poster" | "landscape";
 
@@ -41,6 +42,7 @@ export function Card({ item, focusKey, onPress, onFocusItem, variant = "poster",
           </div>
         )}
         {item.watched && <div className="card-badge" aria-label="watched">✓</div>}
+        {item.type === "video" && item.duration_ms > 0 && <div className="card-duration">{clock(item.duration_ms)}</div>}
         {!item.watched && unwatched > 0 && (item.type === "show" || item.type === "season") && (
           <div className="card-badge card-count" aria-label={`${unwatched} unwatched`}>{unwatched}</div>
         )}
