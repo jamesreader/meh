@@ -247,12 +247,17 @@ export const demoApi: Api = {
     if (playing && action === "pause") {
       playing = { ...playing, paused: !playing.paused };
       dispatchEvent({ type: "playback", state: playing.paused ? "paused" : "playing", ...playing });
-    } else if (playing && (action === "back30" || action === "fwd30")) {
-      playing = { ...playing, position_ms: Math.max(0, playing.position_ms + (action === "fwd30" ? 30_000 : -30_000)) };
+    } else if (playing && action !== "front" && action !== "stop") {
+      const step = Number(action.slice(-2)) * 1000;
+      playing = { ...playing, position_ms: Math.max(0, playing.position_ms + (action.startsWith("fwd") ? step : -step)) };
     } else if (action === "stop") {
       endPlayback();
     }
     return later({ ok: action !== "front" }, 10);
+  },
+  seekTo: (ms) => {
+    if (playing) playing = { ...playing, position_ms: Math.max(0, Math.min(ms, playing.duration_ms)) };
+    return later({ ok: !!playing }, 10);
   },
   tracks: () => later(tracks, 10),
   setTrack: (kind, id) => {

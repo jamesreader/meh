@@ -14,6 +14,60 @@ import { clock } from "../util";
 const IDLE_MS = 5000;
 
 /**
+ * The scrub bar: Up from the controls. Left/Right move a marker, 10 s a press, faster while held
+ * (30 s, then 1 min); it jumps there a moment after you stop, or at once on OK.
+ */
+function Scrubber({ p, onSeek }: { p: Playing; onSeek: (ms: number) => void }) {
+  const [target, setTarget] = useState<number | null>(null);
+  const live = useRef({ p, target: null as number | null, at: 0, streak: 0, timer: 0 });
+  live.current.p = p;
+  const go = (ms: number) => {
+    window.clearTimeout(live.current.timer);
+    live.current.target = null;
+    setTarget(null);
+    onSeek(ms);
+  };
+  useEffect(() => () => window.clearTimeout(live.current.timer), []);
+  const { ref, focused } = useFocusable<HTMLDivElement>({
+    focusKey: "pl:scrub",
+    onArrowPress: (d) => {
+      if (d === "up") return false; // nothing above it
+      if (d === "down") {
+        setFocus("pl:pause"); // straight back to Play/Pause, not whatever sits under the bar's left end
+        return false;
+      }
+      const s = live.current;
+      const now = performance.now();
+      s.streak = now - s.at < 450 ? s.streak + 1 : 0;
+      s.at = now;
+      const step = s.streak > 12 ? 60_000 : s.streak > 4 ? 30_000 : 10_000;
+      const from = s.target ?? s.p.position_ms;
+      const next = Math.max(0, Math.min(from + (d === "left" ? -step : step), s.p.duration_ms - 1000));
+      s.target = next;
+      setTarget(next);
+      window.clearTimeout(s.timer);
+      s.timer = window.setTimeout(() => go(next), 900);
+      return false;
+    },
+    onEnterPress: () => {
+      if (live.current.target !== null) go(live.current.target);
+    },
+  });
+  const at = target ?? p.position_ms;
+  const pct = p.duration_ms ? Math.min(100, (at / p.duration_ms) * 100) : 0;
+  return (
+    <div ref={ref} className={`progress${focused ? " focused" : ""}${target !== null ? " scrubbing" : ""}`}>
+      <div className="progress-bar"><div style={{ width: `${pct}%` }} /></div>
+      {focused && <div className="progress-knob" style={{ left: `${pct}%` }} />}
+      <div className="progress-times">
+        <span>{clock(at)}</span>
+        <span>-{clock(p.duration_ms - at)}</span>
+      </div>
+    </div>
+  );
+}
+
+/**
  * Now playing, laid out like Plex's player: transport in the middle, audio and subtitles on the
  * left, Back to video on the right (Back stops, so no Stop button: James), the cast one press Down. OK or an arrow in the video brings it up with
  * Play/Pause in focus; it goes back to the video after a few idle seconds, and stays while paused.
@@ -122,7 +176,6 @@ export function Player({ toast }: { toast: (m: string) => void }) {
 
   if (!p) return <div className="center-screen" />;
   const item = p.item;
-  const pct = p.duration_ms ? Math.min(100, (p.position_ms / p.duration_ms) * 100) : 0;
   const audio = tracks?.audio.find((t) => t.selected);
   const sub = tracks?.subtitle.find((t) => t.selected);
 
@@ -134,13 +187,7 @@ export function Player({ toast }: { toast: (m: string) => void }) {
           <div className="title-kicker">{p.paused ? "Paused" : "Now playing"}</div>
           <h1>{item.type === "episode" ? item.episode_title : item.title}</h1>
           {item.type === "episode" && <div className="player-sub">{item.title} · {item.subtitle.split("  ")[0]}</div>}
-          <div className="progress">
-            <div className="progress-bar"><div style={{ width: `${pct}%` }} /></div>
-            <div className="progress-times">
-              <span>{clock(p.position_ms)}</span>
-              <span>-{clock(p.duration_ms - p.position_ms)}</span>
-            </div>
-          </div>
+          <Scrubber p={p} onSeek={(ms) => api.seekTo(ms).then(refresh, () => undefined)} />
           <div className="player-bar">
             <div className="player-side">
               <Button focusKey="pl:subs" icon="subtitles" onPress={() => tracks && setPicker("subtitle")}>

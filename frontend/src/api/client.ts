@@ -90,8 +90,9 @@ export const liveApi = {
   },
   play: (id: string, resume = true) => call<{ ok: boolean; playing: Playing }>("/api/play", json("POST", { source: "plex", id, resume })),
   playing: () => call<{ playing: Playing | null }>("/api/player"),
-  player: (action: "pause" | "stop" | "back30" | "fwd30" | "front") =>
+  player: (action: "pause" | "stop" | "back30" | "fwd30" | "back10" | "fwd10" | "front") =>
     call<{ ok: boolean }>(`/api/player/${action}`, { method: "POST" }),
+  seekTo: (positionMs: number) => call<{ ok: boolean }>("/api/player/seek", json("POST", { position_ms: Math.round(positionMs) })),
   tracks: () => call<PlayerTracks>("/api/player/tracks"),
   setTrack: (kind: "audio" | "subtitle", id: number | null) => call<PlayerTracks>("/api/player/tracks", json("POST", { kind, id })),
   settings: () => call<Settings>("/api/settings"),
