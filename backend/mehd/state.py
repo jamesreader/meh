@@ -46,6 +46,12 @@ class Prefs:
         "match_frame_rate": False,  # the TV switches to the video's rate while it plays (off until tried on the TV)
         "audio_passthrough": "off",  # "off", "dd" (AC3), "ddp" (AC3 + E-AC3): sent to the TV to decode
         "audio_channels": "auto",  # "auto", "stereo", "5.1", "7.1": what mpv mixes PCM to
+        # Reclinarr defaults for Get It; None = worked out from Radarr/Sonarr (see Reclinarr.defaults)
+        "reclinarr_movie_profile": None,
+        "reclinarr_movie_root": None,
+        "reclinarr_show_profile": None,
+        "reclinarr_show_root": None,
+        "reclinarr_tv_monitor": "all",  # "all" (Everything), "latest" (Latest season), "future" (Just new episodes)
     }
 
     def __init__(self, state_dir: Path):

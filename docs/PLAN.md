@@ -180,6 +180,7 @@ Sources are matched on **external IDs**, not titles: Plex items carry `Guid` ent
 ### Phase 4: the title page
 - `titles/` merge layer keyed by external IDs; one title page for movies and shows; the dynamic primary button (Plex-only states first)
 - Unified search: one box, results grouped by state (Have it, Can get it, On YouTube)
+- Built 2026-12-16: `mehd/titles.py` (keys `movie:tmdb:…` / `show:tvdb:…`, a Plex index by external id from one `includeGuids` listing per library, ~1 s for 2,000 movies, cached 10 min); Plex title pages carry their key; `GET /api/titles/{key}` gives the primary button's state; `/api/search` = Plex's results plus **Can get it** (Radarr/Sonarr finds Plex doesn't have). On YouTube joins with Phase 5.
 - **Match check** (James, 2026-12-15: Plex's matches "are usually good but when they're not they're very not"). 300 went to a bikini parody twice: Plex re-adds an upgraded file under a new id and guesses again from the name. First line: Radarr/Sonarr put `{tmdb-…}`/`{tvdb-…}` in folder names, so Plex matches on the id. Second: mehd reviews new and changed matches against the file (name, year, runtime, the agent's ids, whether the match has a poster or cast), asks the local LLM only about the doubtful ones, fixes the clear cases with Fix match and lists the rest for James. Fix match itself shipped 2026-12-15 (title page → More).
 
 ### Phase 5: YouTube
@@ -188,10 +189,12 @@ Sources are matched on **external IDs**, not titles: Plex items carry `Guid` ent
 - Trailers, reviews and related videos on title pages; **YouTube clips on person pages** (interviews, talk-show spots) next to their library titles; SponsorBlock as an option
 - **Trailer Park** (James, 2026-12-15): a lean-back mode that just plays trailers, one after another. Channels: **Coming soon** (latest trailers for upcoming releases), **genre** (horror, sci-fi…), **time period** (80s, 90s…), and more of the same kind. The title of each trailer is on screen with one button to act on it: Get It (Reclinarr), Play if it's in the library, Watch later. Skip moves on; it never plays the same trailer twice in a session.
 
-### Phase 6: Reclinarr
+### Phase 6: Reclinarr *(built 2026-12-16; live once its keys are on the box)*
 - Radarr/Sonarr lookup feeding title pages for things you don't have
 - Get It (with Undo), the TV monitor choices, Acquiring… progress, Wanted/release dates
 - Import webhooks → **It's here.** notification; Lidarr later
+- Built (`backend/mehd/reclinarr/`, `screens/RemoteTitle.tsx`): title states play / get / wanted (with the next home release date, or "In cinemas") / acquiring (queue progress, ETA) / almost (Plex nudged to scan); Get It with a 10 s Undo button; shows get "Choose seasons" (Everything / Latest season / Just new episodes); defaults in Settings → Reclinarr (quality and folder per service, worked out as the library's most-used profile and the MorMedia folder until changed); what you Get is tracked across restarts and polled every 30 s until Plex has it, then **It's here.**; `POST /api/reclinarr/webhook` takes Radarr/Sonarr's Connect → Webhook (On Import) to make that immediate. Checked read-only against the real Radarr (lookups, queue, profiles, folders); Get It itself only in tests and `?demo=1`.
+- To switch it on: `MEH_RADARR_URL`/`MEH_RADARR_KEY` and `MEH_SONARR_URL`/`MEH_SONARR_KEY` in `~/.config/meh/env` on the box (James), then optionally the webhooks.
 
 ### Phase 7: voice
 - Push-to-talk from the voice remote's USB mic → Granite STT on daedalus (home LLM box, over the tailnet) → intent through the local LLM gateway → actions: play, get, search, transport, TV volume and power

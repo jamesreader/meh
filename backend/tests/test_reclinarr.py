@@ -1,0 +1,177 @@
+import json
+from datetime import datetime, timedelta, timezone
+
+import httpx
+
+from mehd.reclinarr import Radarr, Reclinarr, Sonarr
+from mehd.state import Prefs, StateStore
+from mehd.titles import PlexIndex, TitleKey, key_for
+
+SOON = (datetime.now(timezone.utc) + timedelta(days=40)).strftime("%Y-%m-%dT00:00:00Z")
+LATER = (datetime.now(timezone.utc) + timedelta(days=90)).strftime("%Y-%m-%dT00:00:00Z")
+
+
+def tmdb_img(kind):
+    return {"coverType": kind, "remoteUrl": f"https://image.tmdb.org/t/p/original/{kind}.jpg"}
+
+
+MOVIES = {  # what Radarr knows, by TMDB id; "id" = it's in Radarr
+    "603": {"title": "The Matrix", "year": 1999, "tmdbId": 603},  # in Plex
+    "438631": {"title": "Dune", "year": 2021, "tmdbId": 438631, "overview": "Spice.", "runtime": 155,
+               "genres": ["Science Fiction"], "certification": "PG-13", "studio": "Legendary",
+               "ratings": {"imdb": {"value": 8.0}}, "youTubeTrailerId": "n9xhJrPXop4",
+               "images": [tmdb_img("poster"), tmdb_img("fanart")]},
+    "1170608": {"id": 12, "title": "Dune: Part Three", "year": 2026, "tmdbId": 1170608, "monitored": True,
+                "hasFile": False, "status": "inCinemas", "inCinemas": "2026-12-15T00:00:00Z",
+                "digitalRelease": LATER, "physicalRelease": SOON.replace(SOON[:4], str(int(SOON[:4]) + 1))},
+    "693134": {"id": 13, "title": "Dune: Part Two", "year": 2024, "tmdbId": 693134, "hasFile": False},
+    "100": {"id": 14, "title": "Downloaded", "year": 2020, "tmdbId": 100, "hasFile": True},
+}
+SHOWS = {"81189": {"title": "Breaking Bad", "year": 2008, "tvdbId": 81189,
+                   "seasons": [{"seasonNumber": 0}, {"seasonNumber": 1}, {"seasonNumber": 2}]}}
+
+
+def arr_transport(log):
+    def handler(req: httpx.Request) -> httpx.Response:
+        assert req.headers["X-Api-Key"] in ("rk", "sk")
+        p, q = req.url.path, req.url.params
+        log.append((req.method, p, dict(q), json.loads(req.content) if req.content else None))
+        if p == "/api/v3/movie" and req.method == "GET" and "tmdbId" in q:
+            m = MOVIES.get(q["tmdbId"])
+            return httpx.Response(200, json=[m] if m and "id" in m else [])
+        if p == "/api/v3/movie" and req.method == "GET":
+            return httpx.Response(200, json=[{"qualityProfileId": 4}, {"qualityProfileId": 4}, {"qualityProfileId": 1}])
+        if p == "/api/v3/movie/lookup/tmdb":
+            m = MOVIES.get(q["tmdbId"])
+            return httpx.Response(200, json=m) if m else httpx.Response(404, json={})
+        if p == "/api/v3/movie/lookup":
+            return httpx.Response(200, json=[m for m in MOVIES.values() if q["term"].lower() in m["title"].lower()])
+        if p == "/api/v3/movie" and req.method == "POST":
+            return httpx.Response(201, json={**json.loads(req.content), "id": 99})
+        if p.startswith("/api/v3/movie/") and req.method == "DELETE":
+            return httpx.Response(200)
+        if p in ("/api/v3/qualityprofile",):
+            return httpx.Response(200, json=[{"id": 1, "name": "Any"}, {"id": 4, "name": "HD-1080p"}])
+        if p == "/api/v3/rootfolder":
+            return httpx.Response(200, json=[{"id": 3, "path": "/mnt/media/Media/Movies"},
+                                             {"id": 4, "path": "/mnt/mormedia/Media/Movies"}])
+        if p == "/api/v3/queue":
+            recs = [{"movieId": 13, "size": 1000, "sizeleft": 570, "estimatedCompletionTime": "2026-12-16T09:00:00Z"}]
+            return httpx.Response(200, json={"records": recs if "includeMovie" in q else []})
+        if p == "/api/v3/series" and req.method == "GET" and "tvdbId" in q:
+            return httpx.Response(200, json=[])
+        if p == "/api/v3/series" and req.method == "GET":
+            return httpx.Response(200, json=[])
+        if p == "/api/v3/series/lookup":
+            t = q["term"]
+            return httpx.Response(200, json=[s for k, s in SHOWS.items() if t == f"tvdb:{k}" or t.lower() in s["title"].lower()])
+        if p == "/api/v3/series" and req.method == "POST":
+            return httpx.Response(201, json={**json.loads(req.content), "id": 7})
+        raise AssertionError(f"unexpected {req.method} {p}")
+    return httpx.MockTransport(handler)
+
+
+class FakePlex:
+    def __init__(self):
+        self.library = [{"ratingKey": "1", "type": "movie", "Guid": [{"id": "tmdb://603"}, {"id": "imdb://tt0133093"}]}]
+        self.scans = []
+
+    async def sections(self):
+        return [{"id": "1", "type": "movie"}, {"id": "2", "type": "show"}]
+
+    async def section_guids(self, sid):
+        return [m for m in self.library if (m["type"] == "movie") == (sid == "1")]
+
+    async def refresh_section(self, sid):
+        self.scans.append(sid)
+
+
+async def make(tmp_path, log, events):
+    http = httpx.AsyncClient(transport=arr_transport(log))
+    plex = FakePlex()
+
+    async def emit(e):
+        events.append(e)
+
+    r = Reclinarr(Radarr(http, "http://arr:7878", "rk"), Sonarr(http, "http://arr:8989", "sk"), PlexIndex(plex),
+                  StateStore(tmp_path), Prefs(tmp_path), emit, plex)
+    return r, plex, http
+
+
+def test_in_cinemas_with_no_home_date_yet():
+    from mehd.reclinarr.service import _release
+    now = datetime.now(timezone.utc)
+    assert _release({"status": "inCinemas", "inCinemas": "2026-12-15T00:00:00Z"}, now) == {
+        "date": "2026-12-15", "label": "In cinemas"}
+    assert _release({"status": "released"}, now) is None
+
+
+def test_title_keys():
+    assert str(TitleKey.parse("movie:tmdb:603")) == "movie:tmdb:603"
+    assert str(key_for({"type": "show", "Guid": [{"id": "imdb://tt1"}, {"id": "tvdb://81189"}]})) == "show:tvdb:81189"
+    assert key_for({"type": "movie", "Guid": []}) is None
+
+
+async def test_every_state_of_the_primary_button(tmp_path):
+    log, events = [], []
+    r, _, http = await make(tmp_path, log, events)
+    async with http:
+        st = lambda k: r.state(TitleKey.parse(k))  # noqa: E731
+        assert (await st("movie:tmdb:603")) == {"key": "movie:tmdb:603", "state": "play", "id": "1"}
+        assert (await st("movie:imdb:tt0133093"))["state"] == "play"  # the same movie, by IMDb
+        get = await st("movie:tmdb:438631")
+        assert get["state"] == "get"
+        assert get["meta"]["poster"] == "https://image.tmdb.org/t/p/w500/poster.jpg"
+        assert get["meta"]["trailer"] == "n9xhJrPXop4" and get["meta"]["rating"] == 8.0
+        wanted = await st("movie:tmdb:1170608")
+        # in cinemas already; at home: the digital date, not the disc one a year off
+        assert wanted["state"] == "wanted" and wanted["release"] == {"date": LATER[:10], "label": "Digital"}
+        acq = await st("movie:tmdb:693134")
+        assert acq["state"] == "acquiring" and acq["progress"] == 0.43
+        assert (await st("movie:tmdb:100"))["state"] == "almost"
+        assert (await st("show:tvdb:81189"))["meta"]["seasons"] == 2  # specials don't count
+
+
+async def test_get_it_with_defaults_undo_and_arrival(tmp_path):
+    log, events = [], []
+    r, plex, http = await make(tmp_path, log, events)
+    async with http:
+        got = await r.get_it(TitleKey.parse("movie:tmdb:438631"))
+        post = next(b for m, p, _, b in log if m == "POST")
+        # the profile most of the library uses, the MorMedia folder, and a search right away
+        assert post["qualityProfileId"] == 4 and post["rootFolderPath"] == "/mnt/mormedia/Media/Movies"
+        assert post["addOptions"] == {"searchForMovie": True} and "id" not in post
+        assert got["undo"] == 99 and "movie:tmdb:438631" in r.tracked
+
+        await r.undo(TitleKey.parse("movie:tmdb:438631"))
+        assert ("DELETE", "/api/v3/movie/99", {"deleteFiles": "false", "addImportExclusion": "false"}, None) in log
+        assert r.tracked == {}
+
+        # Get it again; then Plex has it: "It's here."
+        await r.get_it(TitleKey.parse("movie:tmdb:438631"))
+        assert await r.check_arrivals() == []
+        plex.library.append({"ratingKey": "77", "type": "movie", "Guid": [{"id": "tmdb://438631"}]})
+        assert await r.check_arrivals() == ["movie:tmdb:438631"]
+        assert events[-1] == {"type": "arrival", "key": "movie:tmdb:438631", "id": "77", "title": "Dune"}
+        assert r.tracked == {}
+        await r.close()
+
+
+async def test_shows_get_the_monitor_choice(tmp_path):
+    log, events = [], []
+    r, _, http = await make(tmp_path, log, events)
+    async with http:
+        await r.get_it(TitleKey.parse("show:tvdb:81189"), monitor="latest")
+        post = next(b for m, p, _, b in log if m == "POST" and p == "/api/v3/series")
+        assert post["addOptions"]["monitor"] == "latestSeason" and post["seasonFolder"] is True
+        await r.close()
+
+
+async def test_search_leaves_out_what_plex_has(tmp_path):
+    log, events = [], []
+    r, _, http = await make(tmp_path, log, events)
+    async with http:
+        found = await r.search("dune")
+        assert [f["title"] for f in found] == ["Dune", "Dune: Part Three", "Dune: Part Two"]
+        assert found[0]["key"] == "movie:tmdb:438631" and not found[0]["in_arr"] and found[1]["in_arr"]
+        assert [f["title"] for f in await r.search("matrix")] == []  # Plex has it

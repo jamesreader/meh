@@ -210,6 +210,9 @@ h1, h2, h3 { margin: 0; }
 .key-wide { grid-column: span 4; font-size: 1.2rem; }
 .key.focused { background: var(--fg); color: var(--bg); transform: scale(1.08); }
 .key-icon { width: 1.6rem; height: 1.6rem; }
+.remote-status { font-size: 1.3rem; color: #dfe4ee; margin: 1rem 0 0; }
+.remote-progress { width: 26rem; height: 0.35rem; border-radius: 0.2rem; background: rgb(255 255 255 / 0.18); overflow: hidden; margin-top: 0.8rem; }
+.remote-progress > span { display: block; height: 100%; background: var(--accent); transition: width 600ms var(--ease); }
 .setting-now { margin-left: 0.6rem; font-size: 0.8em; font-weight: 600; color: var(--accent); }
 .match-for { margin: 0 0 1rem; font-size: 1.35rem; color: var(--muted); }
 .match-for strong { color: var(--fg); font-weight: 650; }

@@ -14,6 +14,7 @@ from urllib.parse import parse_qsl, quote, unquote, urlencode, urlsplit, urlunsp
 import httpx
 
 from .. import __version__
+from ..titles import key_for
 
 PLEX_TV = "https://plex.tv"
 DISCOVER = "https://discover.provider.plex.tv"
@@ -233,6 +234,17 @@ class PlexServer:
             if d.get("type") in ("movie", "show")
         ]
 
+    async def section_guids(self, section_id: str) -> list[dict[str, Any]]:
+        """Every item of a library with its external IDs (Guid), for the title index."""
+        mc = await self._get(f"/library/sections/{quote(str(section_id))}/all", includeGuids=1)
+        return mc.get("Metadata", [])
+
+    async def refresh_section(self, section_id: str) -> None:
+        """Ask Plex to scan a library now (an import just landed in it)."""
+        r = await self.http.get(f"{self.base_url}/library/sections/{quote(str(section_id))}/refresh",
+                                headers=self.identity.headers(self.token))
+        r.raise_for_status()
+
     async def section_items(self, section_id: str, start: int = 0, size: int = 60, sort: str = "titleSort",
                             desc: bool = False, unwatched: bool = False,
                             group: str | None = None, value: str | None = None) -> dict[str, Any]:
@@ -279,10 +291,12 @@ class PlexServer:
 
     async def detail(self, rating_key: str) -> dict[str, Any] | None:
         """Everything the title page shows: metadata, media facts, tracks, and a show's next episode."""
-        meta = await self.metadata(rating_key, includeOnDeck=1, includeExtras=1)
+        meta = await self.metadata(rating_key, includeOnDeck=1, includeExtras=1, includeGuids=1)
         if not meta:
             return None
         d = normalize_detail(meta)
+        key = key_for(meta)
+        d["key"] = str(key) if key else None  # the title's external-id key (movie:tmdb:603)
         if d["type"] == "show" and not d["on_deck"]:
             # Plex has no next episode for a show you've seen all of: Play starts it over, as Plex's does
             with contextlib.suppress(httpx.HTTPError):

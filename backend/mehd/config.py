@@ -27,6 +27,11 @@ class Settings:
     shell_socket: Path | None = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp")) / "meh-shell-mpv.sock"
     # Only read key devices whose name starts with this (e.g. the remote's dongle); None = any keys.
     remote_name: str | None = None
+    # Reclinarr (optional): Radarr and Sonarr base URLs and API keys, from ~/.config/meh/env only
+    radarr_url: str | None = None
+    radarr_key: str | None = None
+    sonarr_url: str | None = None
+    sonarr_key: str | None = None
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -44,4 +49,8 @@ class Settings:
             mpv_args=tuple(os.environ.get("MEH_MPV_ARGS", "").split()),
             shell_socket=Path(_env("MEH_SHELL_SOCKET", str(cls.shell_socket))),
             remote_name=os.environ.get("MEH_REMOTE_NAME") or None,
+            radarr_url=os.environ.get("MEH_RADARR_URL") or None,
+            radarr_key=os.environ.get("MEH_RADARR_KEY") or None,
+            sonarr_url=os.environ.get("MEH_SONARR_URL") or None,
+            sonarr_key=os.environ.get("MEH_SONARR_KEY") or None,
         )

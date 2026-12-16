@@ -1,5 +1,5 @@
 export interface MediaItem {
-  source: "plex" | "youtube";
+  source: "plex" | "youtube" | "reclinarr";
   id: string;
   type: string; // movie, show, season, episode, clip (an extra)
   title: string;
@@ -140,6 +140,62 @@ export interface LibraryView {
 export interface SearchResults {
   hubs: Hub[]; // Movies, Shows, Episodes
   people: Person[];
+  get?: GetResult[]; // what Radarr/Sonarr could get (not in Plex)
+}
+
+/** A movie or show Plex doesn't have, as Radarr or Sonarr found it. */
+export interface GetResult {
+  key: string; // movie:tmdb:438631
+  kind: "movie" | "show";
+  title: string;
+  year: number | null;
+  poster: string | null;
+  in_arr: boolean; // already wanted or downloading
+}
+
+export type TitleStateName = "play" | "get" | "wanted" | "acquiring" | "almost" | "unavailable";
+
+/** Where a title stands across Plex and Reclinarr: what the primary button should be. */
+export interface TitleState {
+  key: string;
+  state: TitleStateName;
+  id: string | null; // Plex rating key, once Plex has it
+  arr_id?: number;
+  progress?: number;
+  eta?: string | null;
+  release?: { date: string; label: string } | null;
+  undo?: number;
+  meta?: {
+    title: string;
+    year: number | null;
+    summary: string;
+    poster: string | null;
+    backdrop: string | null;
+    genres: string[];
+    runtime_min: number | null;
+    content_rating: string | null;
+    studio: string | null;
+    rating: number | null;
+    seasons: number | null;
+    trailer: string | null; // a YouTube video id
+    status: string | null;
+  };
+}
+
+export type TvMonitor = "all" | "latest" | "future";
+
+export interface ReclinarrKindSettings {
+  profile: number | null;
+  root: string | null;
+  profiles: { id: number; name: string }[];
+  roots: { id: number; path: string; free_bytes: number | null }[];
+}
+
+export interface ReclinarrSettings {
+  enabled: boolean;
+  tv_monitor: TvMonitor;
+  movie?: ReclinarrKindSettings;
+  show?: ReclinarrKindSettings;
 }
 
 export interface SortOption { key: string; title: string }
@@ -228,4 +284,5 @@ export type DaemonEvent =
   | ({ type: "settings" } & Settings)
   | { type: "switch"; front: string | null }
   | { type: "switch-learn"; key: number | null; label: string | null; error: string | null }
-  | { type: "ui"; show: "player" | "video" };
+  | { type: "ui"; show: "player" | "video" }
+  | { type: "arrival"; key: string; id: string; title: string };

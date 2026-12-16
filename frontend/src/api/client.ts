@@ -1,6 +1,6 @@
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { demoApi, isDemo } from "./demo";
-import type { SettingsPatch,
+import type { ReclinarrSettings, TitleState, TvMonitor, SettingsPatch,
   DaemonEvent, GroupAttr, SearchResults, GroupValue, Hub, Letter, LibraryView, LinkState, PersonPage, SortOption, Playing, PlayerTracks, Section, SectionPage, Settings,
   SwitchStatus, TitleDetail, MediaItem, ArtKind, Artwork, MatchResults,
 } from "./types";
@@ -76,7 +76,21 @@ export const liveApi = {
     }
     return cached<SectionPage>(`/api/plex/sections/${enc(id)}/items?${q}`);
   },
-  search: (q: string) => cached<SearchResults>(`/api/plex/search?q=${enc(q)}`),
+  search: (q: string) => cached<SearchResults>(`/api/search?q=${enc(q)}`),
+  titleState: (key: string) => call<TitleState>(`/api/titles/${enc(key)}`),
+  getIt: async (key: string, monitor?: TvMonitor) => {
+    const r = await call<TitleState>(`/api/titles/${enc(key)}/get`, json("POST", monitor ? { monitor } : {}));
+    invalidate();
+    return r;
+  },
+  undoGet: async (key: string) => {
+    const r = await call<{ ok: boolean }>(`/api/titles/${enc(key)}/get`, { method: "DELETE" });
+    invalidate();
+    return r;
+  },
+  reclinarr: () => call<ReclinarrSettings>("/api/reclinarr"),
+  patchReclinarr: (patch: Partial<{ movie_profile: number; movie_root: string; show_profile: number; show_root: string; tv_monitor: TvMonitor }>) =>
+    call<ReclinarrSettings>("/api/reclinarr", json("PATCH", patch)),
   sectionSorts: (id: string) => cached<{ sorts: SortOption[] }>(`/api/plex/sections/${enc(id)}/sorts`),
   sectionLetters: (id: string, unwatched: boolean) =>
     cached<{ letters: Letter[] }>(`/api/plex/sections/${enc(id)}/letters${unwatched ? "?unwatched=true" : ""}`),

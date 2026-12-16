@@ -1,7 +1,7 @@
 import { FocusContext, useFocusable } from "@noriginmedia/norigin-spatial-navigation";
 import { useEffect, useState } from "react";
 import { api, useDaemonEvents } from "../api/client";
-import type { Channels, Passthrough, Section, Settings as SettingsT } from "../api/types";
+import type { Channels, Passthrough, ReclinarrSettings, Section, Settings as SettingsT, TvMonitor } from "../api/types";
 import { Button } from "../components/Button";
 import { MainNav } from "../components/MainNav";
 import { PLAIN_TAGLINE, pickTagline, useCopy, useTaglines } from "../copy";
@@ -19,6 +19,9 @@ const LEARN_SECONDS = 15;
 
 const PASS: Record<Passthrough, string> = { off: "Off", dd: "Dolby Digital", ddp: "Dolby Digital Plus" };
 const CHANNELS: Record<Channels, string> = { auto: "Automatic", stereo: "Stereo", "5.1": "5.1", "7.1": "7.1" };
+const TV_MONITOR: Record<TvMonitor, string> = { all: "Everything", latest: "Latest season", future: "Just new episodes" };
+const next = <T,>(xs: T[], cur: T): T => xs[(xs.indexOf(cur) + 1) % xs.length];
+const short = (path: string | null) => (path ? path.replace(/\/+$/, "").split("/").slice(-3).join("/") : "—");
 const cycle = <K extends string>(opts: Record<K, string>, cur: K): K => {
   const ks = Object.keys(opts) as K[];
   return ks[(ks.indexOf(cur) + 1) % ks.length];
@@ -29,6 +32,11 @@ export function Settings({ sections, settings, onChange, server, toast }: Props)
   const taglines = useTaglines();
   const [learnError, setLearnError] = useState<string | null>(null);
   const [left, setLeft] = useState(0);
+  const [rec, setRec] = useState<ReclinarrSettings | null>(null);
+  useEffect(() => {
+    api.reclinarr().then(setRec, () => setRec({ enabled: false, tv_monitor: "all" }));
+  }, []);
+  const patchRec = async (p: Parameters<typeof api.patchReclinarr>[0]) => setRec(await api.patchReclinarr(p));
   const { ref, focusKey } = useFocusable<HTMLDivElement>({ focusKey: "settings", trackChildren: true });
   useInitialFocus(true, "set:taglines");
   const learning = settings.switch.learning;
@@ -141,6 +149,38 @@ export function Settings({ sections, settings, onChange, server, toast }: Props)
             </div>
             <Button focusKey="set:channels" icon="audio" onPress={nextChannels}>{CHANNELS[settings.audio_channels]}</Button>
           </section>
+
+          <section className="setting">
+            <div className="setting-text">
+              <h2>Reclinarr</h2>
+              <p>{rec?.enabled ? "Get It sends movies to Radarr and shows to Sonarr with these choices. Shows can also pick per request." : copy("noReclinarr")}</p>
+            </div>
+          </section>
+          {rec?.movie && (
+            <section className="setting">
+              <div className="setting-text">
+                <h2>Movies <span className="setting-now">{rec.movie.profiles.find((p) => p.id === rec.movie!.profile)?.name ?? "—"} · {short(rec.movie.root)}</span></h2>
+                <p>The quality Radarr looks for, and the folder it puts them in.</p>
+              </div>
+              <div className="setting-actions">
+                <Button focusKey="set:mq" icon="film" onPress={() => void patchRec({ movie_profile: next(rec.movie!.profiles.map((p) => p.id), rec.movie!.profile ?? -1) })}>Quality</Button>
+                <Button focusKey="set:mf" icon="download" onPress={() => void patchRec({ movie_root: next(rec.movie!.roots.map((r) => r.path), rec.movie!.root ?? "") })}>Folder</Button>
+              </div>
+            </section>
+          )}
+          {rec?.show && (
+            <section className="setting">
+              <div className="setting-text">
+                <h2>Shows <span className="setting-now">{rec.show.profiles.find((p) => p.id === rec.show!.profile)?.name ?? "—"} · {short(rec.show.root)} · {TV_MONITOR[rec.tv_monitor]}</span></h2>
+                <p>Sonarr's quality and folder, and which episodes Get It asks for unless you choose.</p>
+              </div>
+              <div className="setting-actions">
+                <Button focusKey="set:sq" icon="film" onPress={() => void patchRec({ show_profile: next(rec.show!.profiles.map((p) => p.id), rec.show!.profile ?? -1) })}>Quality</Button>
+                <Button focusKey="set:sf" icon="download" onPress={() => void patchRec({ show_root: next(rec.show!.roots.map((r) => r.path), rec.show!.root ?? "") })}>Folder</Button>
+                <Button focusKey="set:sm" icon="seasons" onPress={() => void patchRec({ tv_monitor: next(Object.keys(TV_MONITOR) as TvMonitor[], rec.tv_monitor) })}>Episodes</Button>
+              </div>
+            </section>
+          )}
 
           <section className="setting">
             <div className="setting-text">

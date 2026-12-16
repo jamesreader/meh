@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useRef, useCallback, useEffect, useState } from "react";
 import { ApiError, api, invalidate, startEventSocket, useDaemonEvents } from "./api/client";
 import type { DaemonEvent, MediaItem, Section, Settings as SettingsT } from "./api/types";
 import { MenuContext } from "./components/MainNav";
@@ -14,6 +14,7 @@ import { Player } from "./screens/Player";
 import { Season } from "./screens/Season";
 import { Search } from "./screens/Search";
 import { Settings } from "./screens/Settings";
+import { RemoteTitle } from "./screens/RemoteTitle";
 import { Title } from "./screens/Title";
 import { ArtworkPicker } from "./screens/ArtworkPicker";
 import { FixMatch } from "./screens/FixMatch";
@@ -44,6 +45,8 @@ function Shell() {
   const [tagline] = useState(() => pickTagline());
   const taglines = settings.taglines;
   const plain = (k: keyof typeof COPY) => COPY[k][taglines ? 0 : 1];
+  const taglinesRef = useRef(taglines); // for event handlers that outlive a render
+  taglinesRef.current = taglines;
 
   const load = useCallback(async () => {
     const started = Date.now();
@@ -94,6 +97,10 @@ function Shell() {
     if (e.type === "settings") {
       const { type: _type, ...s } = e;
       setSettings(s as SettingsT);
+    }
+    if (e.type === "arrival") {
+      invalidate(); // it's in the library now: rows, search and its title page
+      setToast(taglinesRef.current ? `It's here: ${e.title}. You seemed interested at the time.` : `It's here: ${e.title}.`);
     }
     if (e.type === "playback" && e.state === "transcoding") setToast("This file won't play directly. Plex is converting it.");
     if (e.type === "link" && e.state === "linked") load();
@@ -162,6 +169,7 @@ function Shell() {
     else if (r.name === "library") screen = <Library key={key} sectionId={r.sectionId} title={r.title} sections={sections} />;
     else if (r.name === "search") screen = <Search key={key} sections={sections} />;
     else if (r.name === "settings") screen = <Settings key={key} sections={sections} settings={settings} onChange={setSettings} server={server} toast={setToast} />;
+    else if (r.name === "title" && r.id.includes(":")) screen = <RemoteTitle key={key} id={r.id} onPlay={onPlay} toast={setToast} />;
     else if (r.name === "title") screen = <Title key={key} id={r.id} onPlay={onPlay} toast={setToast} />;
     else if (r.name === "season") screen = <Season key={key} id={r.id} showId={r.showId} showTitle={r.showTitle} onPlay={onPlay} />;
     else if (r.name === "person") screen = <Person key={key} id={r.id} name={r.personName} photo={r.photo} />;

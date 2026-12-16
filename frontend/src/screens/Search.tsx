@@ -1,12 +1,13 @@
 import { FocusContext, useFocusable } from "@noriginmedia/norigin-spatial-navigation";
 import { useContext, useEffect, useRef, useState } from "react";
 import { api } from "../api/client";
-import type { SearchResults, Section } from "../api/types";
+import type { MediaItem, SearchResults, Section } from "../api/types";
 import { Icon } from "../components/Icon";
 import { Keyboard, useTyping } from "../components/Keyboard";
 import { MainNav, MenuContext, menuItemKey } from "../components/MainNav";
 import { PersonCard } from "../components/PersonCard";
 import { Row, cardKey } from "../components/Row";
+import { useCopy } from "../copy";
 import { useBackToMenu, useInitialFocus } from "../nav/focus";
 import { routeFor, useNav } from "../nav/router";
 
@@ -22,6 +23,7 @@ export function Search({ sections }: { sections: Section[] }) {
   const [query, setQuery] = useState(() => (nav.top.memo?.query as string | undefined) ?? "");
   const [results, setResults] = useState<SearchResults | null>(null);
   const [busy, setBusy] = useState(false);
+  const copy = useCopy();
   const latest = useRef("");
   const { ref, focusKey } = useFocusable<HTMLDivElement>({ focusKey: "search", trackChildren: true });
 
@@ -60,7 +62,13 @@ export function Search({ sections }: { sections: Section[] }) {
     return null;
   }, menuItemKey(menu, "search"));
 
-  const nothing = results && !results.hubs.length && !results.people.length;
+  const canGet: MediaItem[] = (results?.get ?? []).map((g) => ({
+    source: "reclinarr", id: g.key, type: g.kind, title: g.title, subtitle: g.year ? String(g.year) : "", summary: "",
+    year: g.year, poster: g.poster, still: null, backdrop: null, duration_ms: 0, view_offset_ms: 0, progress: 0, watched: false,
+  }));
+  if (canGet[0]) firsts["search-get"] = cardKey("search-get", canGet[0]);
+  const inPlex = !!results && (results.hubs.length > 0 || results.people.length > 0);
+  const nothing = results && !inPlex && !canGet.length;
   return (
     <FocusContext.Provider value={focusKey}>
       <div className="search">
@@ -76,13 +84,17 @@ export function Search({ sections }: { sections: Section[] }) {
               onDelete={() => update(query.slice(0, -1))} onClear={() => update("")} />
           </div>
           <div className="search-results">
-            {!query && <p className="row-empty">Movies, shows, episodes and people, from everything on Plex.</p>}
+            {!query && <p className="row-empty">Movies, shows, episodes and people on Plex, and anything Radarr or Sonarr can get.</p>}
             {query && busy && !results && <p className="row-empty">Looking…</p>}
-            {nothing && !busy && <p className="row-empty">Nothing on Plex matches "{query.trim()}".</p>}
+            {nothing && !busy && <p className="row-empty">{copy("neverHeard")}</p>}
+            {results && !inPlex && canGet.length > 0 && <p className="row-empty">{copy("notHereYet")}</p>}
             {results?.hubs.map((h) => (
               <Row key={h.id} rowKey={`search-${h.id}`} title={h.title} items={h.items}
                 variant={h.id === "episode" ? "landscape" : "poster"} onPress={(it) => nav.push(routeFor(it))} />
             ))}
+            {canGet.length > 0 && (
+              <Row rowKey="search-get" title="Can get it" items={canGet} onPress={(it) => nav.push(routeFor(it))} />
+            )}
             {!!results?.people.length && (
               <Row rowKey="search-people" title="People" items={[]}>
                 {results.people.map((p) => (

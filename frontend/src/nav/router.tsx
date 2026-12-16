@@ -85,6 +85,7 @@ export function useNav(): Nav {
 
 /** Where Enter on a card goes: a show's or movie's title page, a season's episode list. */
 export function routeFor(item: MediaItem): Route {
+  if (item.source === "reclinarr") return { name: "title", id: item.id }; // a title key: Plex doesn't have it
   if (item.type === "season") {
     return { name: "season", id: item.id, showId: item.parent_id ?? null, showTitle: item.subtitle };
   }

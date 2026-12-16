@@ -1,0 +1,297 @@
+"""Reclinarr: get things from the couch, and know when they're here.
+
+For any title key it answers one question, what the title page's primary button should be:
+
+    play       Plex has it
+    get        nowhere: Get It adds it to Radarr/Sonarr and searches
+    wanted     Radarr/Sonarr have it, monitored, nothing found yet (with the release date if unreleased)
+    acquiring  in the download queue (progress, ETA)
+    almost     downloaded, Plex hasn't scanned it yet (Plex gets nudged)
+
+What you Get stays tracked (in state.json, across restarts) until Plex has it; then everyone hears
+"It's here." Radarr/Sonarr's import webhook (Connect → Webhook, On Import) speeds that up; without
+it a poll every POLL_S seconds does the same while anything is in flight.
+"""
+
+import asyncio
+import contextlib
+import logging
+import time
+from collections import Counter
+from collections.abc import Awaitable, Callable
+from datetime import datetime, timezone
+from typing import Any
+
+from ..titles import PlexIndex, TitleKey
+from .arr import Arr, ArrError, Radarr, Sonarr
+
+log = logging.getLogger(__name__)
+
+POLL_S = 30
+Emit = Callable[[dict[str, Any]], Awaitable[None]]
+
+
+def _image(found: dict[str, Any], kind: str, size: str) -> str | None:
+    for img in found.get("images") or []:
+        if img.get("coverType") == kind and (url := img.get("remoteUrl") or img.get("url")):
+            # TMDB serves any size: a poster needn't come down at full resolution
+            return url.replace("/t/p/original/", f"/t/p/{size}/") if "image.tmdb.org" in url else url
+    return found.get("remotePoster") if kind == "poster" else None
+
+
+def _release(found: dict[str, Any], now: datetime) -> dict[str, str] | None:
+    """The next date this title becomes watchable, if that's still ahead."""
+    dates = [("In cinemas", found.get("inCinemas")), ("Digital", found.get("digitalRelease")),
+             ("Disc", found.get("physicalRelease")), ("Next episode", found.get("nextAiring")),
+             ("Premieres", found.get("firstAired") if found.get("status") == "upcoming" else None)]
+    ahead = []
+    for label, d in dates:
+        if not d:
+            continue
+        with contextlib.suppress(ValueError):
+            when = datetime.fromisoformat(d.replace("Z", "+00:00"))
+            if when.tzinfo is None:
+                when = when.replace(tzinfo=timezone.utc)
+            if when > now:
+                ahead.append((when, label))
+    if not ahead:
+        if found.get("status") == "inCinemas" and found.get("inCinemas"):
+            return {"date": found["inCinemas"][:10], "label": "In cinemas"}  # out, not at home yet
+        return None
+    # a movie in cinemas isn't watchable at home: the digital (or disc) date is the one that matters
+    home = [a for a in ahead if a[1] != "In cinemas"] or ahead
+    when, label = min(home)
+    return {"date": when.date().isoformat(), "label": label}
+
+
+def summarize(kind: str, found: dict[str, Any]) -> dict[str, Any]:
+    """What the title page shows for something Plex doesn't have, from Radarr's or Sonarr's record."""
+    ratings = found.get("ratings") or {}
+    score = (ratings.get("imdb") or {}).get("value") or (ratings.get("tmdb") or {}).get("value") or ratings.get("value")
+    return {
+        "title": found.get("title", ""),
+        "year": found.get("year") or None,
+        "summary": found.get("overview") or "",
+        "poster": _image(found, "poster", "w500"),
+        "backdrop": _image(found, "fanart", "w1280"),
+        "genres": (found.get("genres") or [])[:4],
+        "runtime_min": found.get("runtime") or None,
+        "content_rating": found.get("certification") or None,
+        "studio": found.get("studio") or found.get("network") or None,
+        "rating": round(float(score), 1) if score else None,
+        "seasons": len([s for s in found.get("seasons") or [] if s.get("seasonNumber")]) or None,
+        "trailer": found.get("youTubeTrailerId") or None,
+        "status": found.get("status"),
+    }
+
+
+class Reclinarr:
+    def __init__(self, radarr: Radarr | None, sonarr: Sonarr | None, index: PlexIndex, store: Any, prefs: Any,
+                 emit: Emit, plex: Any):
+        self.arrs: dict[str, Arr] = {a.kind: a for a in (radarr, sonarr) if a}
+        self.index = index
+        self.store = store  # StateStore: "reclinarr_tracked" survives restarts
+        self.prefs = prefs
+        self.emit = emit
+        self.plex = plex  # PlexServer: library sections, to nudge a scan
+        self._poller: asyncio.Task | None = None
+        self._defaults: dict[str, dict[str, Any]] = {}
+        self._nudged: set[str] = set()
+
+    @property
+    def enabled(self) -> bool:
+        return bool(self.arrs)
+
+    def arr_for(self, kind: str) -> Arr:
+        arr = self.arrs.get(kind)
+        if not arr:
+            raise LookupError(f"no {'Radarr' if kind == 'movie' else 'Sonarr'} configured")
+        return arr
+
+    # ---- tracking ----------------------------------------------------------------------------
+
+    @property
+    def tracked(self) -> dict[str, dict[str, Any]]:
+        return dict(self.store.get("reclinarr_tracked", {}))
+
+    def _track(self, key: str, value: dict[str, Any] | None) -> None:
+        t = self.tracked
+        if value is None:
+            t.pop(key, None)
+        else:
+            t[key] = value
+        self.store.update(reclinarr_tracked=t)
+
+    def start(self) -> None:
+        if self.tracked and (self._poller is None or self._poller.done()):
+            self._poller = asyncio.create_task(self._poll_loop(), name="reclinarr-poll")
+
+    async def close(self) -> None:
+        if self._poller:
+            self._poller.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await self._poller
+
+    async def _poll_loop(self) -> None:
+        while self.tracked:
+            await asyncio.sleep(POLL_S)
+            with contextlib.suppress(Exception):
+                await self.check_arrivals()
+
+    async def check_arrivals(self) -> list[str]:
+        """Anything tracked that Plex has now gets its "It's here."; downloaded but unscanned gets
+        Plex nudged. Returns the keys that arrived."""
+        if not self.tracked:
+            return []
+        await self.index.refresh()
+        arrived = []
+        for key, t in self.tracked.items():
+            rk = self.index.by_id.get(key)
+            if rk:
+                self._track(key, None)
+                arrived.append(key)
+                await self.emit({"type": "arrival", "key": key, "id": rk, "title": t.get("title", "")})
+                continue
+            if key not in self._nudged:
+                with contextlib.suppress(Exception):
+                    st = await self.state(TitleKey.parse(key), use_index=False)
+                    if st["state"] == "almost":
+                        await self.nudge_plex(TitleKey.parse(key).kind)
+                        self._nudged.add(key)
+        return arrived
+
+    async def nudge_plex(self, kind: str) -> None:
+        for section in await self.plex.sections():
+            if section["type"] == kind:
+                await self.plex.refresh_section(section["id"])
+
+    async def on_webhook(self, payload: dict[str, Any]) -> None:
+        """Radarr/Sonarr Connect → Webhook. On an import, Plex scans and we look for the arrival."""
+        event = payload.get("eventType")
+        if event not in ("Download", "Import", "MovieFileImported", "EpisodeFileImported"):
+            return
+        kind = "movie" if payload.get("movie") else "show"
+        with contextlib.suppress(Exception):
+            await self.nudge_plex(kind)
+        await asyncio.sleep(15)  # give Plex's scan a moment
+        await self.check_arrivals()
+
+    # ---- state -------------------------------------------------------------------------------
+
+    async def _find(self, key: TitleKey) -> dict[str, Any] | None:
+        arr = self.arr_for(key.kind)
+        if key.scheme == arr.scheme:
+            return await arr.by_id(key.id)
+        # an IMDb (or TMDB-for-a-show) key: look it up by that and keep the one that matches
+        term = f"imdb:{key.id}" if key.scheme == "imdb" else f"tmdb:{key.id}"
+        found = await arr.lookup(term)
+        return found[0] if found else None
+
+    async def state(self, key: TitleKey, use_index: bool = True) -> dict[str, Any]:
+        out: dict[str, Any] = {"key": str(key), "state": "unavailable", "id": None}
+        if use_index and (rk := await self.index.find(key)):
+            return {**out, "state": "play", "id": rk}
+        if key.kind not in self.arrs:
+            return out
+        found = await self._find(key)
+        if not found:
+            return out
+        out["meta"] = summarize(key.kind, found)
+        arr_id = found.get("id")
+        if not arr_id:
+            return {**out, "state": "get"}
+        out["arr_id"] = arr_id
+        queue = {q["id"]: q for q in await self.arr_for(key.kind).queue()}
+        if arr_id in queue:
+            q = queue[arr_id]
+            return {**out, "state": "acquiring", "progress": q["progress"], "eta": q["eta"]}
+        stats = found.get("statistics") or {}
+        has_file = found.get("hasFile") or (stats.get("episodeFileCount") or 0) > 0
+        if has_file and str(key) in self.tracked:
+            return {**out, "state": "almost"}
+        if has_file:  # in Radarr/Sonarr with files, not in Plex: Plex will get it on its next scan
+            return {**out, "state": "almost"}
+        return {**out, "state": "wanted", "release": _release(found, datetime.now(timezone.utc))}
+
+    # ---- Get It ------------------------------------------------------------------------------
+
+    async def defaults(self, kind: str) -> dict[str, Any]:
+        """Quality profile and root folder for a Get It: Settings, else the profile most of the
+        library already uses and the MorMedia folder (James's default), else the first."""
+        if kind in self._defaults:
+            return self._defaults[kind]
+        arr = self.arr_for(kind)
+        profiles = await arr.profiles()
+        roots = await arr.root_folders()
+        profile = self.prefs.get(f"reclinarr_{kind}_profile")
+        root = self.prefs.get(f"reclinarr_{kind}_root")
+        if profile is None and profiles:
+            used = Counter()
+            with contextlib.suppress(ArrError):
+                items = await arr._req("GET", "/movie" if kind == "movie" else "/series")
+                used = Counter(i.get("qualityProfileId") for i in items)
+            profile = used.most_common(1)[0][0] if used else profiles[0]["id"]
+        if root is None and roots:
+            root = next((r["path"] for r in roots if "mormedia" in r["path"].lower()), roots[0]["path"])
+        d = {"profile": profile, "root": root, "profiles": profiles, "roots": roots}
+        self._defaults[kind] = d
+        return d
+
+    def forget_defaults(self) -> None:
+        self._defaults.clear()
+
+    async def get_it(self, key: TitleKey, monitor: str | None = None) -> dict[str, Any]:
+        arr = self.arr_for(key.kind)
+        found = await self._find(key)
+        if not found:
+            raise LookupError(f"{key} not found")
+        if found.get("id"):
+            return await self.state(key)  # already there: nothing to add
+        d = await self.defaults(key.kind)
+        if key.kind == "show":
+            added = await arr.add(found, d["profile"], d["root"], monitor or self.prefs.get("reclinarr_tv_monitor"))
+        else:
+            added = await arr.add(found, d["profile"], d["root"])
+        self._track(str(key), {"arr_id": added.get("id"), "title": found.get("title", ""), "added": time.time()})
+        self.start()
+        log.info("Get It: %s (%s) added to %s", found.get("title"), key, type(arr).__name__)
+        return {**await self.state(key, use_index=False), "undo": added.get("id")}
+
+    async def undo(self, key: TitleKey) -> None:
+        t = self.tracked.get(str(key))
+        if not t or not t.get("arr_id"):
+            raise LookupError(f"nothing to undo for {key}")
+        await self.arr_for(key.kind).remove(int(t["arr_id"]))
+        self._track(str(key), None)
+
+    # ---- search ------------------------------------------------------------------------------
+
+    async def search(self, term: str, limit: int = 12) -> list[dict[str, Any]]:
+        """Movies and shows Radarr/Sonarr can find that Plex doesn't have, best matches first."""
+        await self.index.ensure()
+
+        async def one(arr: Arr) -> list[dict[str, Any]]:
+            try:
+                found = await arr.lookup(term)
+            except Exception as e:
+                log.warning("%s lookup failed: %s", type(arr).__name__, e)
+                return []
+            out = []
+            for f in found[:limit]:
+                ext = f.get("tmdbId") if arr.kind == "movie" else f.get("tvdbId")
+                if not ext:
+                    continue
+                key = f"{arr.kind}:{arr.scheme}:{ext}"
+                if key in self.index.by_id:
+                    continue  # Plex has it: it's in "In your library" already
+                meta = summarize(arr.kind, f)
+                out.append({"key": key, "kind": arr.kind, "title": meta["title"], "year": meta["year"],
+                            "poster": meta["poster"], "in_arr": bool(f.get("id"))})
+            return out
+
+        lists = await asyncio.gather(*(one(a) for a in self.arrs.values()))
+        # interleave movies and shows so neither buries the other
+        merged: list[dict[str, Any]] = []
+        for i in range(max((len(x) for x in lists), default=0)):
+            merged.extend(x[i] for x in lists if i < len(x))
+        return merged

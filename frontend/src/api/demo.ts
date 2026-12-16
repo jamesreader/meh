@@ -2,7 +2,7 @@ import type { Api } from "./client";
 import { markerAt } from "./types";
 import { dispatchEvent } from "./client";
 import type {
-  ArtKind, GroupAttr, LibraryView, MatchResults,
+  ArtKind, GetResult, GroupAttr, LibraryView, MatchResults, ReclinarrSettings, TitleState, TvMonitor,
   Hub, MediaItem, PersonPage, Playing, PlayerTracks, Section, Settings, TitleDetail, Track,
 } from "./types";
 
@@ -86,6 +86,35 @@ function demoLibrary(id: string, view?: Omit<LibraryView, "group">, group?: { at
   if (view?.desc) items.reverse();
   return items.map(({ it }) => it);
 }
+// Reclinarr in demo: three things Plex doesn't have, in three states
+const remote = (key: string, title: string, year: number, kind: "movie" | "show", state: TitleState["state"],
+  extra: Partial<TitleState> = {}): TitleState => ({
+  key, state, id: null, ...extra,
+  meta: {
+    title, year, summary: "Demo title from Radarr/Sonarr: Plex doesn't have it. In real use this is TMDB's overview.",
+    poster: art(title, 300, 450), backdrop: art(title, 1920, 1080, false), genres: ["Science Fiction", "Drama"],
+    runtime_min: kind === "movie" ? 155 : 50, content_rating: "PG-13", studio: kind === "movie" ? "Legendary" : "AMC",
+    rating: 7.9, seasons: kind === "show" ? 5 : null, trailer: null, status: "released",
+  },
+});
+const REMOTE: Record<string, TitleState> = {
+  "movie:tmdb:841": remote("movie:tmdb:841", "Dune", 1984, "movie", "get"),
+  "movie:tmdb:1170608": remote("movie:tmdb:1170608", "Dune: Part Three", 2026, "movie", "wanted",
+    { arr_id: 12, release: { date: "2027-03-10", label: "Digital" } }),
+  "show:tvdb:81189": remote("show:tvdb:81189", "Breaking Bad", 2008, "show", "get"),
+};
+const getResult = (t: TitleState): GetResult => ({
+  key: t.key, kind: t.key.startsWith("show") ? "show" : "movie", title: t.meta!.title, year: t.meta!.year,
+  poster: t.meta!.poster, in_arr: t.state !== "get",
+});
+let reclinarrSettings: ReclinarrSettings = {
+  enabled: true, tv_monitor: "all",
+  movie: { profile: 4, root: "/mnt/mormedia/Media/Movies", profiles: [{ id: 1, name: "Any" }, { id: 4, name: "HD-1080p" }],
+    roots: [{ id: 3, path: "/mnt/media/Media/Movies", free_bytes: null }, { id: 4, path: "/mnt/mormedia/Media/Movies", free_bytes: null }] },
+  show: { profile: 4, root: "/mnt/mormedia/Media/TV", profiles: [{ id: 1, name: "Any" }, { id: 4, name: "HD-1080p" }],
+    roots: [{ id: 5, path: "/mnt/mormedia/Media/TV", free_bytes: null }] },
+};
+
 const SHOWS = [HOMESTEAD, ...Array.from({ length: 11 }, (_, i) => show(`t${i}`, `Show ${i + 1}`, 2010 + i))];
 
 const hubs: Hub[] = [
@@ -184,6 +213,44 @@ export const demoApi: Api = {
     return later({ items: all.slice(start, start + size), more: start + size < all.length }, 300);
   },
   sections: () => later({ sections }),
+  titleState: (key: string) => {
+    const t = REMOTE[key];
+    return t ? later(t, 200) : Promise.reject(new Error("unknown title"));
+  },
+  getIt: (key: string, _monitor?: TvMonitor) => {
+    const t = REMOTE[key];
+    if (!t) return Promise.reject(new Error("unknown title"));
+    // acquiring, a bit more each look; "It's here." after about 20 s
+    const started = Date.now();
+    REMOTE[key] = { ...t, state: "acquiring", arr_id: 99, progress: 0 };
+    const tick = setInterval(() => {
+      const p = Math.min(1, (Date.now() - started) / 20_000);
+      if (REMOTE[key].state !== "acquiring") return clearInterval(tick);
+      REMOTE[key] = { ...REMOTE[key], progress: Math.round(p * 1000) / 1000, eta: null };
+      if (p >= 1) {
+        clearInterval(tick);
+        REMOTE[key] = { ...REMOTE[key], state: "play", id: GT.id };
+        dispatchEvent({ type: "arrival", key, id: GT.id, title: t.meta!.title });
+      }
+    }, 1000);
+    return later({ ...REMOTE[key], undo: 99 }, 300);
+  },
+  undoGet: (key: string) => {
+    const t = REMOTE[key];
+    if (t) REMOTE[key] = { ...t, state: "get", arr_id: undefined, progress: undefined };
+    return later({ ok: true }, 200);
+  },
+  reclinarr: () => later(reclinarrSettings, 100),
+  patchReclinarr: (patch) => {
+    const r = reclinarrSettings;
+    reclinarrSettings = {
+      ...r,
+      tv_monitor: patch.tv_monitor ?? r.tv_monitor,
+      movie: r.movie && { ...r.movie, profile: patch.movie_profile ?? r.movie.profile, root: patch.movie_root ?? r.movie.root },
+      show: r.show && { ...r.show, profile: patch.show_profile ?? r.show.profile, root: patch.show_root ?? r.show.root },
+    };
+    return later(reclinarrSettings, 100);
+  },
   sectionItems: (id, start, size, view, group) => {
     const all = demoLibrary(id, view, group);
     return later({ total: all.length, items: all.slice(start, start + size) });
@@ -194,7 +261,8 @@ export const demoApi: Api = {
       { id: "movie", title: "Movies", items: MOVIES.filter((m) => has(m.title)).slice(0, 12) },
       { id: "show", title: "Shows", items: SHOWS.filter((m) => has(m.title)).slice(0, 12) },
     ].filter((h) => h.items.length);
-    return later({ hubs, people: CAST.filter((p) => has(p.name)).map(({ role: _r, ...p }) => p) });
+    const get = Object.values(REMOTE).filter((t) => has(t.meta!.title)).map(getResult);
+    return later({ hubs, people: CAST.filter((p) => has(p.name)).map(({ role: _r, ...p }) => p), get });
   },
   sectionSorts: () => later({ sorts: [
     { key: "titleSort", title: "Title" }, { key: "addedAt", title: "Date Added" },

@@ -26,8 +26,10 @@ from .plex import (
     is_allowed_image_path,
     poll_pin,
 )
+from .reclinarr import ArrError, Radarr, Reclinarr, Sonarr
 from .remote import SwitchButton, is_reserved, key_label
 from .state import Prefs, StateStore
+from .titles import PlexIndex, TitleKey
 from .tv import RokuTV
 from .windows import Switcher
 
@@ -66,6 +68,18 @@ class SeekRequest(BaseModel):
 class TrackRequest(BaseModel):
     kind: str  # "audio" or "subtitle"
     id: int | None  # mpv track id; None turns subtitles off
+
+
+class GetRequest(BaseModel):
+    monitor: Literal["all", "latest", "future"] | None = None  # shows: Everything / Latest season / Just new episodes
+
+
+class ReclinarrPatch(BaseModel):
+    movie_profile: int | None = None
+    movie_root: str | None = None
+    show_profile: int | None = None
+    show_root: str | None = None
+    tv_monitor: Literal["all", "latest", "future"] | None = None
 
 
 class SettingsPatch(BaseModel):
@@ -115,6 +129,8 @@ class Daemon:
         self.tv = RokuTV(self.http, settings.tv_host) if settings.tv_host else None
         self.prefs = Prefs(settings.state_dir)
         self.display = RefreshMatcher()
+        self.index: PlexIndex | None = None
+        self.reclinarr: Reclinarr | None = None
         self.switcher = switcher if switcher is not None else Switcher.from_env()
         self.switch_button = SwitchButton(self.flip, self._learned, settings.remote_name,
                                           **({"listener_factory": listener_factory} if listener_factory else {}))
@@ -126,6 +142,7 @@ class Daemon:
         if token and url:
             self.server = PlexServer(self.http, url, server_token, self.identity)
             self.server_name = self.state.get("plex_server_name")
+            self._make_reclinarr()
         elif token:
             # Linked, but this box hasn't picked a server connection yet (e.g. a copied link).
             try:
@@ -257,6 +274,18 @@ class Daemon:
         )
         self.server = PlexServer(self.http, url, server.access_token, self.identity)
         self.server_name = server.name
+        self._make_reclinarr()
+
+    def _make_reclinarr(self) -> None:
+        """The title index over this Plex server, and Reclinarr if Radarr/Sonarr are configured."""
+        if self.server is None:
+            return
+        s = self.settings
+        self.index = PlexIndex(self.server)
+        radarr = Radarr(self.http, s.radarr_url, s.radarr_key) if s.radarr_url and s.radarr_key else None
+        sonarr = Sonarr(self.http, s.sonarr_url, s.sonarr_key) if s.sonarr_url and s.sonarr_key else None
+        self.reclinarr = Reclinarr(radarr, sonarr, self.index, self.state, self.prefs, self.events.broadcast, self.server)
+        self.reclinarr.start()
 
     async def run_link(self, pin: Pin, renewals: int = 8) -> None:
         """Wait for the code to be entered. When it expires, get a fresh one (up to ~2 h of codes)."""
@@ -281,6 +310,8 @@ class Daemon:
             self.pending_pin = None
 
     async def close(self) -> None:
+        if self.reclinarr:
+            await self.reclinarr.close()
         await self.switch_button.close()
         if self.link_task:
             self.link_task.cancel()
@@ -301,6 +332,7 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
         await d.close()
 
     app = FastAPI(title="mehd", version=__version__, lifespan=lifespan)
+    background: set[asyncio.Task] = set()  # fire-and-forget work started by a request
 
     @app.exception_handler(httpx.HTTPStatusError)
     async def plex_status_error(_, e: httpx.HTTPStatusError):
@@ -459,6 +491,82 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
     @app.get("/api/plex/search")
     async def plex_search(q: str = Query(..., min_length=1)) -> dict[str, Any]:
         return await server().search(q)
+
+    # ---- titles and Reclinarr ----------------------------------------------------------------
+
+    def title_key(key: str) -> TitleKey:
+        try:
+            return TitleKey.parse(key)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+
+    def reclinarr() -> Reclinarr:
+        server()
+        r = daemon().reclinarr
+        if r is None:
+            raise HTTPException(409, "Plex is not linked")
+        return r
+
+    @app.get("/api/search")
+    async def search_all(q: str = Query(..., min_length=1)) -> dict[str, Any]:
+        """One box for everything: what Plex has, and what Radarr/Sonarr could get."""
+        r = reclinarr()
+        plex, get = await asyncio.gather(server().search(q), r.search(q) if r.enabled else asyncio.sleep(0, []))
+        return {**plex, "get": get or []}
+
+    @app.get("/api/titles/{key}")
+    async def title_state(key: str) -> dict[str, Any]:
+        try:
+            return await reclinarr().state(title_key(key))
+        except ArrError as e:
+            raise HTTPException(502, str(e))
+
+    @app.post("/api/titles/{key}/get")
+    async def title_get(key: str, req: GetRequest | None = None) -> dict[str, Any]:
+        try:
+            return await reclinarr().get_it(title_key(key), req.monitor if req else None)
+        except LookupError as e:
+            raise HTTPException(404, str(e))
+        except ArrError as e:
+            raise HTTPException(502, str(e))
+
+    @app.delete("/api/titles/{key}/get")
+    async def title_undo(key: str) -> dict[str, Any]:
+        try:
+            await reclinarr().undo(title_key(key))
+        except LookupError as e:
+            raise HTTPException(404, str(e))
+        except ArrError as e:
+            raise HTTPException(502, str(e))
+        return {"ok": True}
+
+    @app.post("/api/reclinarr/webhook")
+    async def reclinarr_webhook(payload: dict[str, Any]) -> dict[str, Any]:
+        """Radarr/Sonarr → Settings → Connect → Webhook (On Import) points here."""
+        r = reclinarr()
+        task = asyncio.create_task(r.on_webhook(payload), name="reclinarr-webhook")
+        background.add(task)
+        task.add_done_callback(background.discard)
+        return {"ok": True}
+
+    @app.get("/api/reclinarr")
+    async def reclinarr_settings() -> dict[str, Any]:
+        r = reclinarr()
+        out: dict[str, Any] = {"enabled": r.enabled, "tv_monitor": daemon().prefs.get("reclinarr_tv_monitor")}
+        for kind in ("movie", "show"):
+            if kind in r.arrs:
+                with contextlib.suppress(ArrError, httpx.HTTPError):
+                    out[kind] = await r.defaults(kind)
+        return out
+
+    @app.patch("/api/reclinarr")
+    async def reclinarr_patch(patch: ReclinarrPatch) -> dict[str, Any]:
+        d = daemon()
+        values = {k: v for k, v in patch.model_dump(exclude_unset=True).items()}
+        if values:
+            d.prefs.update(**{f"reclinarr_{k}": v for k, v in values.items()})
+            reclinarr().forget_defaults()
+        return await reclinarr_settings()
 
     @app.get("/api/plex/image")
     async def plex_image(path: str, w: int = Query(300, le=3840), h: int = Query(450, le=2160)):

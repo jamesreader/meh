@@ -25,6 +25,16 @@ export const COPY = {
   noMatches: ["Plex found nothing. Try fewer words.", "No matches. Try a different title."],
   switchUnset: ["Not set. Pick one, or don't.", "Not set"],
   credit: ["A SofaWare production. Enterprise-grade laziness.", "A SofaWare production."],
+  itsHere: ["It's here. You seemed interested at the time.", "It's here."],
+  neverHeard: ["Never heard of it.", "Nothing found."],
+  notHereYet: ["Not here yet. Want us to Get It?", "Not in your library. Get it?"],
+  acquiringSlow: ["Acquiring… eventually.", "Downloading…"],
+  waitingToExist: ["Waiting for it to exist.", "Not released yet."],
+  searchingForIt: ["Looking for a copy. Patience is a virtue, apparently.", "Searching for a release."],
+  almost: ["Almost… Plex is looking at it.", "Downloaded. Plex is adding it."],
+  gettingIt: ["On it. Eventually.", "Added. Searching now."],
+  undone: ["Never mind, then.", "Cancelled."],
+  noReclinarr: ["Radarr and Sonarr aren't set up here. Getting things is someone else's problem.", "Radarr and Sonarr aren't set up."],
 } as const satisfies Record<string, readonly [string, string]>;
 
 export type CopyKey = keyof typeof COPY;

@@ -188,3 +188,15 @@ def test_artwork_and_fix_match(tmp_path, plex_transport):
         assert r.json() == {"ok": True, "refreshed": True}
         assert c.get("/api/plex/items/127876").json()["guid"] == "plex://movie/gt-other"
         assert c.put("/api/plex/items/127876/match", json={"guid": "not a guid", "title": "x"}).status_code == 422
+
+
+def test_titles_and_search_without_radarr_or_sonarr(tmp_path, plex_transport):
+    transport, _ = plex_transport
+    with linked_client(tmp_path, transport) as c:
+        assert c.get("/api/titles/not-a-key").status_code == 400
+        # no Radarr/Sonarr configured: nothing to Get, and the search box still answers from Plex
+        assert c.get("/api/titles/movie:tmdb:1").json()["state"] == "unavailable"
+        r = c.get("/api/search", params={"q": "gran"}).json()
+        assert r["get"] == [] and "hubs" in r
+        assert c.get("/api/reclinarr").json()["enabled"] is False
+        assert c.post("/api/titles/movie:tmdb:1/get").status_code == 404
