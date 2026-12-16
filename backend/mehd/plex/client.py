@@ -514,6 +514,8 @@ def media_facts(meta: dict[str, Any]) -> dict[str, Any] | None:
         "audio_channels": media.get("audioChannels"),
         "hdr": hdr,
         "container": media.get("container"),
+        "bitrate_kbps": media.get("bitrate"),
+        "size_bytes": part.get("size"),
     }
 
 

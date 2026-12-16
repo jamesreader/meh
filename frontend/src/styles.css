@@ -267,7 +267,17 @@ h1, h2, h3 { margin: 0; }
 .title-head { display: flex; gap: 3rem; align-items: flex-start; padding: 6rem var(--gutter) 1rem; }
 .title-poster { width: 23rem; flex: none; aspect-ratio: 2 / 3; object-fit: cover; border-radius: var(--radius); box-shadow: 0 1rem 3rem rgb(0 0 0 / 0.6); }
 .title-still { width: 28rem; aspect-ratio: 16 / 9; object-fit: cover; border-radius: var(--radius); box-shadow: 0 1rem 3rem rgb(0 0 0 / 0.6); }
-.title-info { max-width: 62rem; }
+.title-info { flex: 1 1 auto; min-width: 0; max-width: 58rem; }
+/* Plex's facts column, on the right */
+.title-facts {
+  flex: none; width: 24rem; margin: 0.6rem 0 0 auto; display: grid; gap: 1.05rem; font-size: 1.15rem;
+  padding: 1.5rem 1.7rem; border-radius: var(--radius); /* its own shade: the scrim is thinnest over here */
+  background: rgb(10 12 17 / 0.55); backdrop-filter: blur(1.2rem);
+}
+.title-facts dt { color: var(--muted); font-size: 0.95rem; font-weight: 650; text-transform: uppercase; letter-spacing: 0.08em; opacity: 0.8; }
+.title-facts dd { margin: 0.2rem 0 0; color: #f1f3f7; line-height: 1.35; }
+.fact-more { color: var(--muted); }
+.title-head .title-facts { text-shadow: 0 0.1rem 0.6rem rgb(0 0 0 / 0.7); }
 .title-kicker { font-size: 1.35rem; color: var(--accent); font-weight: 650; text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 0.5rem; }
 .title-info h1 { font-size: 3.8rem; font-weight: 780; letter-spacing: -0.02em; line-height: 1.05; margin-bottom: 0.8rem; }
 .title-genres { font-size: 1.25rem; color: var(--muted); margin-top: 0.7rem; }

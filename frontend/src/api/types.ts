@@ -48,6 +48,9 @@ export interface MediaFacts {
   audio_codec: string | null;
   audio_channels: number | null;
   hdr: string | null;
+  container?: string | null;
+  bitrate_kbps?: number | null;
+  size_bytes?: number | null;
 }
 
 export interface TitleDetail extends MediaItem {

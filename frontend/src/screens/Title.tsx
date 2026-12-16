@@ -1,7 +1,7 @@
 import { FocusContext, setFocus, useFocusable } from "@noriginmedia/norigin-spatial-navigation";
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { api, useDataVersion } from "../api/client";
-import type { Hub, MediaItem, Person, TitleDetail } from "../api/types";
+import type { Hub, MediaItem, Person, TitleDetail, Track } from "../api/types";
 import { Button } from "../components/Button";
 import { PersonCard } from "../components/PersonCard";
 import { Row } from "../components/Row";
@@ -26,10 +26,36 @@ function metaLine(d: TitleDetail): string[] {
   return out;
 }
 
-function techLine(d: TitleDetail): string[] {
+const join = (xs: (string | null | undefined | false)[]) => xs.filter(Boolean).join(" · ");
+
+/** The facts column on the right, like Plex's: who made it, then what the file is. */
+function Facts({ d, audio, sub }: { d: TitleDetail; audio?: Track; sub?: Track }) {
   const m = d.media;
-  if (!m) return [];
-  return [m.resolution, m.hdr, [m.audio_codec, channels(m.audio_channels)].filter(Boolean).join(" ")].filter(Boolean) as string[];
+  const others = (n: number) => (n > 1 ? <span className="fact-more"> +{n - 1} more</span> : null);
+  const rows: [string, ReactNode][] = [];
+  if (d.directors.length) rows.push([d.directors.length > 1 ? "Directors" : "Director", d.directors.join(", ")]);
+  if (d.studio) rows.push([d.type === "show" ? "Network" : "Studio", d.studio]);
+  if (m) {
+    const video = join([m.resolution, m.video_codec, m.hdr]);
+    if (video) rows.push(["Video", video]);
+  }
+  if (audio) rows.push(["Audio", <>{audio.label}{others(d.audio_tracks.length)}</>]);
+  else if (m?.audio_codec) rows.push(["Audio", join([m.audio_codec, channels(m.audio_channels)])]);
+  if (m && (sub || d.subtitle_tracks.length)) {
+    rows.push(["Subtitles", sub ? <>{sub.label}{others(d.subtitle_tracks.length)}</> : `Off · ${d.subtitle_tracks.length} available`]);
+  } else if (m) rows.push(["Subtitles", "None"]);
+  if (m?.size_bytes) {
+    rows.push(["File", join([m.container?.toUpperCase(), `${(m.size_bytes / 1e9).toFixed(1)} GB`,
+      m.bitrate_kbps ? `${(m.bitrate_kbps / 1000).toFixed(1)} Mbps` : null])]);
+  }
+  if (!rows.length) return null;
+  return (
+    <dl className="title-facts">
+      {rows.map(([k, v]) => (
+        <div key={k} className="fact"><dt>{k}</dt><dd>{v}</dd></div>
+      ))}
+    </dl>
+  );
 }
 
 /** The title page (Plex-only for now): movie, show or episode. */
@@ -89,7 +115,6 @@ export function Title({ id, onPlay, toast }: Props) {
                 {metaLine(d).map((x) => <span key={x}>{x}</span>)}
                 {d.content_rating && <span className="pill">{d.content_rating}</span>}
                 {d.rating ? <span>★ {d.rating.toFixed(1)}</span> : null}
-                {techLine(d).map((x) => <span key={x} className="pill pill-quiet">{x}</span>)}
               </div>
               {d.genres.length > 0 && <div className="title-genres">{d.genres.join(" · ")}</div>}
               {d.tagline && <p className="title-tagline">{d.tagline}</p>}
@@ -129,14 +154,8 @@ export function Title({ id, onPlay, toast }: Props) {
                 )}
               </div>
 
-              {(selectedAudio || selectedSub) && (
-                <div className="title-tracks">
-                  {selectedAudio && <span>Audio: {selectedAudio.label}</span>}
-                  {selectedSub && <span>Subtitles: {selectedSub.label}</span>}
-                </div>
-              )}
-              {d.directors.length > 0 && <div className="title-credits">Directed by {d.directors.join(", ")}</div>}
             </div>
+            <Facts d={d} audio={selectedAudio} sub={selectedSub} />
           </header>
 
           {isShow && <Seasons showId={d.id} showTitle={d.title} />}

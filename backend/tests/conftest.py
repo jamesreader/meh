@@ -57,8 +57,9 @@ GT_DETAIL = {
              {"id": 32, "tag": "Archie Madekwe", "role": "Jann", "thumb": "https://evil.example/x.jpg"}],
     "Media": [{
         "videoResolution": "4k", "videoCodec": "hevc", "audioCodec": "eac3", "audioChannels": 6, "container": "mkv",
+        "bitrate": 24000,
         "Part": [{
-            "id": 555, "key": "/library/parts/555/1700000000/file.mkv", "duration": 8055590,
+            "id": 555, "key": "/library/parts/555/1700000000/file.mkv", "duration": 8055590, "size": 24165900000,
             "Stream": [
                 {"id": 1, "streamType": 1, "index": 0, "codec": "hevc", "colorTrc": "smpte2084"},
                 {"id": 2, "streamType": 2, "index": 1, "codec": "eac3", "languageCode": "eng", "selected": True,
