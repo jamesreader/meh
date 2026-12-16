@@ -64,7 +64,9 @@ Plex HTPC is James's pick over every other client, but on Linux it has fixed lim
 
 ## Not now
 
-Live TV/DVR, music *playback* (Plexamp exists; music *requests* via Lidarr can come with Reclinarr), multiple user profiles, server management, and phone casting *into* MEH.
+Live TV/DVR, music *playback* (Plexamp exists; music *requests* via Lidarr can come with Reclinarr), multiple user profiles and server management.
+
+**No mobile component, ever** (James, 2026-12-15): MEH. lives on the TV. No phone app, no phone notifications, no casting from a phone. The couch, the remote and your voice are the whole interface.
 
 ## The title page: the core idea
 
@@ -97,7 +99,7 @@ Sources are matched on **external IDs**, not titles: Plex items carry `Guid` ent
 - **Config:** base URLs and API keys in `~/.config/meh/env` on the box, never in the repo.
 - **Defaults are settings, not code:** Settings → Reclinarr picks the quality profile and root folder per service (read live from Radarr's and Sonarr's own lists) and the TV default (Everything / Latest season / Just new episodes). James's default root folder is the **MorMedia** share (`/mnt/mormedia`). Get It uses the defaults; a long-press offers the choices for that one request.
 - **Arrival:** Radarr/Sonarr *Connect → Webhook* (On Import) posts to mehd. Fallback: poll the queue and history every 30 s while anything is in flight. Plex picks up the import through its existing connection; mehd confirms by GUID, then notifies.
-- **Notifications:** an on-screen toast on the TV. (A phone ping is possible later; not planned.)
+- **Notifications:** an on-screen toast on the TV. Nothing goes to a phone (see Not now).
 - **Lidarr** (music) once there's a music story.
 - **Prowlarr** stays behind Radarr and Sonarr; Reclinarr doesn't search indexers itself.
 
@@ -182,7 +184,7 @@ Sources are matched on **external IDs**, not titles: Plex items carry `Guid` ent
 
 ## Open questions for James
 
-None right now. Decided 2026-12-15: YouTube Premium with a Google sign-in; Reclinarr defaults are settings (MorMedia as the root folder); "It's here." is TV-only; taglines can be switched off.
+None right now. Decided 2026-12-15: YouTube Premium with a Google sign-in; Reclinarr defaults are settings (MorMedia as the root folder); "It's here." is TV-only and MEH. has no mobile component; taglines can be switched off.
 
 ## Needs James (when we get there)
 
