@@ -105,6 +105,19 @@ class Mpv:
                     await asyncio.sleep(0.1)
             self._read_task = asyncio.create_task(self._read_loop(), name="mpv-ipc-reader")
 
+    async def use_shell_if_up(self) -> None:
+        """Before a new video: if the shell has come up since we started our own mpv, move to its
+        mpv (quitting ours), so the next video plays under the UI."""
+        if self.embedded or not self.shell_socket:
+            return
+        try:
+            _, w = await asyncio.open_unix_connection(str(self.shell_socket))
+        except OSError:
+            return
+        w.close()
+        await self.close()
+        await self.start()
+
     async def close(self, quit_player: bool = True) -> None:
         if quit_player and self.connected and not self.embedded:  # the shell's mpv lives with the shell
             with contextlib.suppress(Exception):

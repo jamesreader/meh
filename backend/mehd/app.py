@@ -383,6 +383,8 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
             raise HTTPException(400, f"unknown source {req.source!r}")
         if d.session:
             await d.session.end()
+        with contextlib.suppress(MpvError, OSError):
+            await d.mpv.use_shell_if_up()
         d.session = PlaybackSession(d.mpv, server(), d.on_playback, d.on_player_message,
                                     tuple(d.prefs.get("subtitle_languages")))
         try:
