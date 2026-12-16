@@ -1,6 +1,6 @@
 import { useFocusable } from "@noriginmedia/norigin-spatial-navigation";
 import type { MediaItem } from "../api/types";
-import { scrollToFocus } from "../nav/focus";
+import { holdFocusedItem, scrollToFocus } from "../nav/focus";
 
 export type CardVariant = "poster" | "landscape";
 
@@ -19,6 +19,7 @@ export function Card({ item, focusKey, onPress, onFocusItem, variant = "poster",
     focusKey,
     onEnterPress: () => onPress(item),
     onFocus: (layout) => {
+      holdFocusedItem(item, focusKey);
       scrollToFocus(layout.node, block);
       onFocusItem?.(item);
     },

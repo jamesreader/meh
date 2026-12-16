@@ -3,6 +3,7 @@ import { ApiError, api, invalidate, startEventSocket, useDaemonEvents } from "./
 import type { DaemonEvent, MediaItem, Section, Settings as SettingsT } from "./api/types";
 import { MenuContext } from "./components/MainNav";
 import { COPY, PLAIN_TAGLINE, TaglinesContext, pickTagline } from "./copy";
+import { itemUnderFocus, pagePlay } from "./nav/focus";
 import { useBack, useMediaKeys } from "./nav/keys";
 import { NavProvider, useNav } from "./nav/router";
 import { Home } from "./screens/Home";
@@ -92,7 +93,17 @@ function Shell() {
   }, [nav, load]);
   useDaemonEvents(onEvent);
 
-  useMediaKeys({ onPlayPause: () => api.player("pause").catch(() => undefined) });
+  // Play/Pause: in the player it pauses and resumes; browsing, on a card, it plays that card's
+  // title at once (a show: its next episode; a season: its first unwatched), as Plex's remote does.
+  useMediaKeys({
+    onPlayPause: () => {
+      const item = itemUnderFocus();
+      if (nav.topName() === "player") api.player("pause").catch(() => undefined);
+      else if (item) void playNow(item);
+      else if (pagePlay.current) pagePlay.current();
+      else api.player("pause").catch(() => undefined);
+    },
+  });
   // Back on a pushed screen goes back; on a tab it goes Home; on Home it does nothing.
   useBack(() => {
     if (nav.pop()) return;
@@ -108,6 +119,22 @@ function Shell() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nav, taglines]);
+
+  const playNow = async (item: MediaItem) => {
+    try {
+      if (item.type === "show") {
+        const d = await api.item(item.id);
+        if (d.on_deck) return onPlay(d.on_deck, true);
+      } else if (item.type === "season") {
+        const eps = (await api.children(item.id)).items;
+        const ep = eps.find((e) => !e.watched) ?? eps[0];
+        if (ep) return onPlay(ep, true);
+      } else if (item.type === "movie" || item.type === "episode") return onPlay(item, true);
+      else if (item.type === "clip") return onPlay(item, false);
+    } catch {
+      setToast(plain("playFailed"));
+    }
+  };
 
   let screen: React.ReactNode = null;
   if (boot === "splash") {

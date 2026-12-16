@@ -4,7 +4,7 @@ import { api, useDataVersion } from "../api/client";
 import type { MediaItem } from "../api/types";
 import { Backdrop } from "../components/Backdrop";
 import { useCopy } from "../copy";
-import { useInitialFocus, useKeepFocus, scrollToFocus } from "../nav/focus";
+import { holdFocusedItem, useInitialFocus, useKeepFocus, scrollToFocus } from "../nav/focus";
 import { useNav } from "../nav/router";
 import { duration } from "../util";
 
@@ -19,7 +19,10 @@ function EpisodeRow({ ep, focusKey, onPlay, onUp }: {
   const { ref, focused } = useFocusable<HTMLDivElement>({
     focusKey,
     onEnterPress: () => onPlay(ep),
-    onFocus: (l) => scrollToFocus(l.node, "center"),
+    onFocus: (l) => {
+      holdFocusedItem(ep, focusKey);
+      scrollToFocus(l.node, "center");
+    },
     onArrowPress: (d) => {
       if (d === "up" && onUp) {
         onUp();
@@ -46,12 +49,14 @@ function EpisodeRow({ ep, focusKey, onPlay, onUp }: {
   );
 }
 
-function SeasonTab({ season, active, onFocus, onDown, onPress }: {
+/** One season in a row of tabs. Up goes to `upTo` (the show page's buttons), or nowhere. */
+export function SeasonTab({ season, active, onFocus, onDown, onPress, upTo }: {
   season: MediaItem;
   active: boolean;
   onFocus: () => void;
   onDown: () => void;
   onPress: () => void;
+  upTo?: string;
 }) {
   const { ref, focused } = useFocusable<HTMLButtonElement>({
     focusKey: `stab:${season.id}`,
@@ -63,6 +68,10 @@ function SeasonTab({ season, active, onFocus, onDown, onPress }: {
     onArrowPress: (d) => {
       if (d === "down") {
         onDown();
+        return false;
+      }
+      if (d === "up" && upTo) {
+        setFocus(upTo);
         return false;
       }
       return d !== "up"; // the main menu isn't on this screen
@@ -78,7 +87,7 @@ function SeasonTab({ season, active, onFocus, onDown, onPress }: {
   );
 }
 
-const firstUp = (eps: MediaItem[]) => Math.max(0, eps.findIndex((e) => !e.watched));
+export const firstUp = (eps: MediaItem[]) => Math.max(0, eps.findIndex((e) => !e.watched));
 
 /**
  * A show's episodes, a season at a time, like Plex: the seasons are tabs across the top, and

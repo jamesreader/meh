@@ -354,6 +354,23 @@ h1, h2, h3 { margin: 0; }
   display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
 }
 
+/* the show page's episodes: season tabs, a row of episodes, the focused one in full below */
+.show-eps { position: relative; margin-top: 1rem; }
+.show-eps .season-tabs { margin: 0; }
+.show-eps .row-track { padding-top: 0.9rem; padding-bottom: 0.6rem; }
+.show-ep .card-caption-title { font-size: 1.15rem; }
+.show-ep-next { position: absolute; left: 0.6rem; top: 0.6rem; padding: 0.15rem 0.6rem; border-radius: 0.35rem;
+  background: var(--accent); color: var(--accent-ink); font-size: 0.85rem; font-weight: 750; letter-spacing: 0.02em; }
+.show-ep-about { padding: 0.4rem var(--gutter) 0; max-width: 80rem; min-height: 8.5rem; }
+.show-ep-about h3 { font-size: 1.5rem; font-weight: 650; }
+.show-ep-about p { font-size: 1.2rem; line-height: 1.5; color: #c9d0dc; margin: 0.5rem 0 0;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+/* under a show's buttons: what Play plays */
+.up-next { display: flex; align-items: center; gap: 0.8rem; margin-top: 1rem; font-size: 1.2rem; }
+.up-next-label { font-weight: 700; color: var(--accent); text-transform: uppercase; font-size: 0.95rem; letter-spacing: 0.06em; }
+.up-next-bar { width: 8rem; height: 0.3rem; border-radius: 0.15rem; background: rgb(255 255 255 / 0.2); overflow: hidden; }
+.up-next-bar > span { display: block; height: 100%; background: var(--accent); }
+
 /* player */
 .player-panel { position: absolute; left: var(--gutter); right: var(--gutter); bottom: 5rem; z-index: 1; }
 /* In the native shell: no art, the movie itself is behind; a shade at the bottom for the text,

@@ -23,6 +23,7 @@ export interface MediaItem {
   grandparent_id?: string | null;
   content_rating?: string | null;
   extra_kind?: string;
+  aired?: string | null; // YYYY-MM-DD
 }
 
 export interface Track {

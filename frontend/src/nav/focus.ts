@@ -9,6 +9,32 @@ let instantUntil = 0;
  * Scroll a newly focused node into view: smooth for a move, instant when a screen first lands,
  * and instant while the page is hidden (a kiosk window behind Plex HTPC never runs the animation).
  */
+/**
+ * The card (or episode) that has focus, if any: the remote's Play key plays it straight away,
+ * like Plex's, without opening its page first. Cards set it on focus and clear it on blur.
+ */
+export const focusedItem: { current: import("../api/types").MediaItem | null; key: string | null } = { current: null, key: null };
+export const holdFocusedItem = (item: import("../api/types").MediaItem, key: string) => {
+  focusedItem.current = item;
+  focusedItem.key = key;
+};
+/** What the Play key plays on a page with no card in focus (a title page: its title). */
+export const pagePlay: { current: (() => void) | null } = { current: null };
+export function usePagePlay(play: (() => void) | null): void {
+  const ref = useRef(play);
+  ref.current = play;
+  useEffect(() => {
+    const own = () => ref.current?.();
+    pagePlay.current = own;
+    return () => {
+      if (pagePlay.current === own) pagePlay.current = null;
+    };
+  }, []);
+}
+
+/** The focused card's item, only while that card really still has focus (a screen change can skip blur). */
+export const itemUnderFocus = () => (focusedItem.key && getCurrentFocusKey() === focusedItem.key ? focusedItem.current : null);
+
 export function scrollToFocus(node: HTMLElement, block: ScrollLogicalPosition = "nearest"): void {
   const instant = performance.now() < instantUntil || document.visibilityState !== "visible";
   node.scrollIntoView({ behavior: instant ? "instant" : "smooth", block, inline: "nearest" });

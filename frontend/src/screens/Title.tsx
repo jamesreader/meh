@@ -6,8 +6,9 @@ import { Button } from "../components/Button";
 import { PersonCard } from "../components/PersonCard";
 import { Picker, type PickerOption } from "../components/Picker";
 import { Row } from "../components/Row";
+import { ShowEpisodes } from "../components/ShowEpisodes";
 import { useCopy } from "../copy";
-import { useInitialFocus, useKeepFocus } from "../nav/focus";
+import { useInitialFocus, useKeepFocus, usePagePlay } from "../nav/focus";
 import { routeFor, useNav } from "../nav/router";
 import { channels, clock, duration } from "../util";
 
@@ -82,6 +83,9 @@ export function Title({ id, onPlay, toast }: Props) {
 
   useInitialFocus(d !== null, "act:primary");
   useKeepFocus(d, "act:primary");
+  // the remote's Play key, anywhere on the page that isn't a card: what the primary button plays
+  const playTarget = d && (d.type === "show" ? d.on_deck : d.type === "clip" ? null : d);
+  usePagePlay(playTarget ? () => onPlay(playTarget, playTarget.view_offset_ms > 0) : null);
 
   if (failed) return <div className="center-screen"><p>{copy("error")}</p></div>;
   if (!d) return <div className="center-screen"><p>{copy("loading")}</p></div>;
@@ -150,11 +154,6 @@ export function Title({ id, onPlay, toast }: Props) {
                 {target && started && (
                   <Button focusKey="act:start" icon="restart" onPress={() => onPlay(target, false)}>Play from start</Button>
                 )}
-                {!target && isShow && (
-                  <Button focusKey="act:primary" primary icon="seasons" onPress={() => setFocus(`row:seasons-${d.id}`)}>
-                    Seasons
-                  </Button>
-                )}
                 {d.type === "episode" && d.parent_id && (
                   <Button focusKey="act:season" icon="season" onPress={() => nav.push({ name: "season", id: d.parent_id!, showId: d.grandparent_id ?? null, showTitle: d.title })}>
                     Season {d.parent_index}
@@ -170,12 +169,24 @@ export function Title({ id, onPlay, toast }: Props) {
                 )}
                 {editable && <Button focusKey="act:more" icon="more" onPress={() => setMenu(true)}>More</Button>}
               </div>
+              {isShow && target && (
+                <div className="up-next">
+                  <span className="up-next-label">{started ? "Resume" : watched ? "Start over" : "Up next"}</span>
+                  <span>{epLabel(target)} · {target.episode_title}</span>
+                  {started && (
+                    <>
+                      <span className="up-next-bar"><span style={{ width: `${Math.round(target.progress * 100)}%` }} /></span>
+                      <span className="muted">{duration(target.duration_ms - target.view_offset_ms)} left</span>
+                    </>
+                  )}
+                </div>
+              )}
 
             </div>
             <Facts d={d} audio={selectedAudio} sub={selectedSub} />
           </header>
 
-          {isShow && <Seasons showId={d.id} showTitle={d.title} />}
+          {isShow && <ShowEpisodes showId={d.id} upNext={target ?? null} upTo="act:primary" onPlay={onPlay} />}
           {d.extras.length > 0 && (
             <Row rowKey={`extras-${d.id}`} title="Extras" items={d.extras} variant="landscape"
               onPress={(x) => onPlay(x, false)} />
@@ -200,17 +211,5 @@ export function Title({ id, onPlay, toast }: Props) {
         )}
       </div>
     </FocusContext.Provider>
-  );
-}
-
-function Seasons({ showId, showTitle }: { showId: string; showTitle: string }) {
-  const nav = useNav();
-  const [seasons, setSeasons] = useState<MediaItem[]>([]);
-  useEffect(() => {
-    api.children(showId).then((r) => setSeasons(r.items), () => undefined);
-  }, [showId]);
-  return (
-    <Row rowKey={`seasons-${showId}`} title="Seasons" items={seasons}
-      onPress={(s) => nav.push({ name: "season", id: s.id, showId, showTitle })} />
   );
 }
