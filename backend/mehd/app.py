@@ -29,6 +29,7 @@ from .plex import (
 )
 from .reclinarr import ArrError, Radarr, Reclinarr, Sonarr
 from .reclinarr.service import identify as identify_title
+from .matchcheck import MatchCheck, llm_asker
 from .remote import SwitchButton, is_reserved, key_label
 from .state import Prefs, StateStore
 from .titles import PlexIndex, TitleKey
@@ -153,6 +154,8 @@ class Daemon:
         self.display = RefreshMatcher()
         self.index: PlexIndex | None = None
         self.reclinarr: Reclinarr | None = None
+        self.matchcheck: MatchCheck | None = None
+        self.run_background = True  # tests turn the timed jobs off
         self.youtube = YouTube()
         self.google = GoogleAccount(self.http, settings.google_client_id, settings.google_client_secret,
                                     load=lambda: self.state.get("google"), save=lambda t: self.state.update(google=t))
@@ -364,6 +367,12 @@ class Daemon:
         sonarr = Sonarr(self.http, s.sonarr_url, s.sonarr_key) if s.sonarr_url and s.sonarr_key else None
         self.reclinarr = Reclinarr(radarr, sonarr, self.index, self.state, self.prefs, self.events.broadcast, self.server)
         self.reclinarr.start()
+        if self.matchcheck:
+            asyncio.create_task(self.matchcheck.close())
+        ask = llm_asker(self.http, s.llm_url, s.llm_model) if s.llm_url else None
+        self.matchcheck = MatchCheck(self.server, self.state, self.prefs, radarr=radarr, ask=ask, emit=self.events.broadcast)
+        if self.run_background:
+            self.matchcheck.start()
 
     async def run_link(self, pin: Pin, renewals: int = 8) -> None:
         """Wait for the code to be entered. When it expires, get a fresh one (up to ~2 h of codes)."""
@@ -388,6 +397,8 @@ class Daemon:
             self.pending_pin = None
 
     async def close(self) -> None:
+        if self.matchcheck:
+            await self.matchcheck.close()
         if self.google_link:
             self.google_link.cancel()
         if self.reclinarr:
@@ -832,6 +843,50 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
             d.google_link.cancel()
         d.google.sign_out()
         return yt_view()
+
+    # ---- Match check -------------------------------------------------------------------------
+
+    def matchcheck() -> MatchCheck:
+        m = daemon().matchcheck
+        if m is None:
+            raise HTTPException(409, "Plex is not linked")
+        return m
+
+    @app.get("/api/matchcheck")
+    async def match_report() -> dict[str, Any]:
+        return {**matchcheck().report(), "autofix": daemon().prefs.get("match_autofix")}
+
+    @app.post("/api/matchcheck/run")
+    async def match_run(full: bool = False) -> dict[str, Any]:
+        m = matchcheck()
+        if not m.running:
+            task = asyncio.create_task(m.run(full=full), name="match-check-now")
+            background.add(task)
+            task.add_done_callback(background.discard)
+        return {"ok": True, "running": True}
+
+    @app.post("/api/matchcheck/{item_id}/fix")
+    async def match_fix(item_id: str) -> dict[str, Any]:
+        m = matchcheck()
+        f = next((x for x in m.report()["findings"] if x["id"] == item_id), None)
+        if f is None:
+            raise HTTPException(404, "no such finding")
+        if not f.get("want"):
+            raise HTTPException(409, "nothing to fix it to: use Fix match")
+        if not await m.fix(f):
+            raise HTTPException(502, "Plex didn't take the fix")
+        return {"ok": True, "fixed": item_id}
+
+    @app.post("/api/matchcheck/{item_id}/dismiss")
+    async def match_dismiss(item_id: str) -> dict[str, Any]:
+        matchcheck().dismiss(item_id)
+        return {"ok": True}
+
+    @app.patch("/api/matchcheck")
+    async def match_settings(body: dict[str, bool]) -> dict[str, Any]:
+        if "autofix" in body:
+            daemon().prefs.update(match_autofix=bool(body["autofix"]))
+        return await match_report()
 
     @app.get("/api/trailerpark")
     async def park_channels() -> dict[str, Any]:

@@ -76,6 +76,10 @@ class Radarr(Arr):
         except ArrError:
             return None
 
+    async def library(self) -> list[dict[str, Any]]:
+        """Every movie Radarr has: for Match check, what each folder really is."""
+        return await self._req("GET", "/movie")
+
     async def add(self, found: dict[str, Any], profile_id: int, root: str) -> dict[str, Any]:
         body = {**found, "qualityProfileId": profile_id, "rootFolderPath": root, "monitored": True,
                 "minimumAvailability": "released", "addOptions": {"searchForMovie": True}}

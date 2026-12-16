@@ -10,6 +10,7 @@ import type {
   Letter,
   LibraryView,
   LinkState,
+  MatchReport,
   MatchResults,
   MediaItem,
   PersonPage,
@@ -173,6 +174,15 @@ export const liveApi = {
     call<{ subscribed: boolean }>(`/api/youtube/channel/${enc(channelId)}/subscribe`, json("POST", { on })),
   youtubeLink: () => call<{ code: string; url: string; expires_in: number }>("/api/youtube/link", { method: "POST" }),
   youtubeUnlink: () => call<YouTubeStatus>("/api/youtube/link", { method: "DELETE" }),
+  matchReport: () => call<MatchReport>("/api/matchcheck"),
+  runMatchCheck: (full = false) => call<{ running: boolean }>(`/api/matchcheck/run${full ? "?full=true" : ""}`, { method: "POST" }),
+  fixFinding: async (id: string) => {
+    const r = await call<{ ok: boolean }>(`/api/matchcheck/${enc(id)}/fix`, { method: "POST" });
+    invalidate();
+    return r;
+  },
+  dismissFinding: (id: string) => call<{ ok: boolean }>(`/api/matchcheck/${enc(id)}/dismiss`, { method: "POST" }),
+  setMatchAutofix: (autofix: boolean) => call<MatchReport>("/api/matchcheck", json("PATCH", { autofix })),
   trailerPark: (channel: string) => call<{ ok: boolean; playing: Playing }>("/api/trailerpark", json("POST", { channel })),
   nextTrailer: () => call<{ ok: boolean }>("/api/trailerpark/skip", { method: "POST" }),
   player: (action: "pause" | "stop" | "back30" | "fwd30" | "back10" | "fwd10" | "front" | "skip") =>

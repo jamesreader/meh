@@ -519,6 +519,16 @@ html.meh-video #root, html.meh-video .app { background: transparent !important; 
 .setting-live { color: var(--accent) !important; font-weight: 600; }
 .setting-error { color: #ff7a6b !important; }
 .toggle.on:not(.focused) { background: rgb(255 176 32 / 0.25); color: var(--accent); }
+.finding { display: flex; gap: 2rem; padding: 1.6rem 0; border-bottom: 0.08rem solid rgb(255 255 255 / 0.08); max-width: 96rem; }
+.finding-poster { width: 7rem; height: 10.5rem; border-radius: 0.5rem; object-fit: cover; background: #232733; flex: 0 0 auto; }
+.finding-kicker { font-size: 0.95rem; letter-spacing: 0.12em; text-transform: uppercase; font-weight: 700; color: var(--muted); }
+.finding-wrong .finding-kicker { color: #ff9a7b; }
+.finding h2 { font-size: 1.6rem; font-weight: 650; margin: 0.2rem 0 0; }
+.finding p { font-size: 1.2rem; color: var(--muted); margin: 0.35rem 0 0; max-width: 70rem; }
+.finding-llm { font-style: italic; }
+.finding-file { font-size: 1rem !important; opacity: 0.7; word-break: break-all; }
+.finding .actions { margin-top: 0.9rem; }
+.finding-fixed { font-size: 1.15rem; color: var(--muted); margin: 1rem 0; }
 .about { padding: 3rem 0; }
 .about-tagline { font-size: 1.6rem; margin: 0.6rem 0 0.4rem; }
 .about .muted { font-size: 1.2rem; margin: 0; }

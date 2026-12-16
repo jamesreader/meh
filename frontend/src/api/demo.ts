@@ -3,7 +3,7 @@ import { markerAt } from "./types";
 import { dispatchEvent } from "./client";
 import type {
   ArtKind, GetResult, GroupAttr, LibraryView, MatchResults, ParkView, ReclinarrSettings, TitleState, TvMonitor,
-  VideoState, YouTubeStatus,
+  MatchReport, VideoState, YouTubeStatus,
   Hub, MediaItem, PersonPage, Playing, PlayerTracks, Section, Settings, TitleDetail, Track,
 } from "./types";
 
@@ -272,7 +272,46 @@ function nextDemoTrailer(): Promise<{ ok: boolean }> {
   return later({ ok: true });
 }
 
+let matchReport: MatchReport = {
+  ran_at: Math.floor(Date.now() / 1000) - 3 * 3600, checked: 1970, running: false, autofix: false,
+  fixed: [{ id: "m9", title: "Grey", year: null, to: { title: "The Grey", year: 2012 } }],
+  findings: [
+    { id: "m1", title: "Welcome to Dopeland", year: 2011, guid: "plex://movie/a", poster: art("Welcome to Dopeland", 200, 300),
+      folder: "Everything Must Go (2011)", file: "Everything Must Go (2011).mkv", name: "Everything Must Go", file_year: 2011,
+      severity: "wrong", reason: "Radarr got this file for Everything Must Go (2011), but Plex matched it to Welcome to Dopeland (2011).",
+      want: { search: "tmdb-50725", title: "Everything Must Go", year: 2011 } },
+    { id: "m2", title: "Pearl: An X-traordinary Origin Story", year: 2022, guid: "plex://movie/b", poster: art("Pearl doc", 200, 300),
+      folder: "Pearl (2022)", file: "Pearl (2022).mkv", name: "Pearl", file_year: 2022, severity: "wrong",
+      reason: "Plex says Pearl: An X-traordinary Origin Story (2022), but the file is called \"Pearl\".",
+      want: { search: "Pearl", title: "Pearl", year: 2022 }, llm: "The file is Ti West's 2022 horror film; Plex matched a making-of documentary." },
+    { id: "m3", title: "Guardians", year: 2017, guid: "plex://movie/c", poster: null, folder: "Guardians (2017)", file: "Guardians (2017).mkv",
+      name: "Guardians", file_year: 2017, severity: "doubtful", reason: "Plex and Radarr picked different movies called Guardians: Plex's is tmdb-354556, Radarr's tmdb-417859.",
+      want: { search: "tmdb-417859", title: "Guardians", year: 2017 } },
+  ],
+};
+
 export const demoApi: Api = {
+  matchReport: () => later(matchReport, 150),
+  runMatchCheck: () => {
+    matchReport = { ...matchReport, running: true };
+    setTimeout(() => {
+      matchReport = { ...matchReport, running: false, ran_at: Math.floor(Date.now() / 1000) };
+      dispatchEvent({ type: "matchcheck", state: "done", checked: 1970, wrong: 2, doubtful: 1, fixed: 0 });
+    }, 3000);
+    return later({ running: true });
+  },
+  fixFinding: (id) => {
+    matchReport = { ...matchReport, findings: matchReport.findings.filter((f) => f.id !== id) };
+    return later({ ok: true }, 600);
+  },
+  dismissFinding: (id) => {
+    matchReport = { ...matchReport, findings: matchReport.findings.filter((f) => f.id !== id) };
+    return later({ ok: true }, 100);
+  },
+  setMatchAutofix: (autofix) => {
+    matchReport = { ...matchReport, autofix };
+    return later(matchReport, 100);
+  },
   youtube: () => later(yt, 50),
   youtubeHome: () => later({
     ...yt,

@@ -1,11 +1,12 @@
 import { FocusContext, useFocusable } from "@noriginmedia/norigin-spatial-navigation";
 import { useEffect, useState } from "react";
 import { api, useDaemonEvents } from "../api/client";
-import type { Channels, Passthrough, ReclinarrSettings, Section, Settings as SettingsT, TvMonitor, SponsorBlock, YouTubeStatus } from "../api/types";
+import type { Channels, Passthrough, ReclinarrSettings, Section, Settings as SettingsT, TvMonitor, SponsorBlock, YouTubeStatus, MatchReport } from "../api/types";
 import { Button } from "../components/Button";
 import { MainNav } from "../components/MainNav";
 import { PLAIN_TAGLINE, pickTagline, useCopy, useTaglines } from "../copy";
 import { useInitialFocus } from "../nav/focus";
+import { useNav } from "../nav/router";
 
 interface Props {
   sections: Section[];
@@ -38,6 +39,11 @@ export function Settings({ sections, settings, onChange, server, toast }: Props)
     api.reclinarr().then(setRec, () => setRec({ enabled: false, tv_monitor: "all" }));
   }, []);
   const patchRec = async (p: Parameters<typeof api.patchReclinarr>[0]) => setRec(await api.patchReclinarr(p));
+  const nav = useNav();
+  const [mc, setMc] = useState<MatchReport | null>(null);
+  useEffect(() => {
+    api.matchReport().then(setMc, () => undefined);
+  }, []);
   const [yt, setYt] = useState<YouTubeStatus | null>(null);
   const [ytCode, setYtCode] = useState<{ code: string; url: string } | null>(null);
   useEffect(() => {
@@ -175,6 +181,14 @@ export function Settings({ sections, settings, onChange, server, toast }: Props)
               <p>What everything else is mixed to. Automatic follows the TV.</p>
             </div>
             <Button focusKey="set:channels" icon="audio" onPress={nextChannels}>{CHANNELS[settings.audio_channels]}</Button>
+          </section>
+
+          <section className="setting">
+            <div className="setting-text">
+              <h2>Match check {mc && <span className="setting-now">{mc.findings.length ? `${mc.findings.length} to look at` : mc.ran_at ? "All good" : "Not run yet"}</span>}</h2>
+              <p>Movies Plex may have matched to the wrong film (300 as a bikini parody), checked against Radarr and the folder names.</p>
+            </div>
+            <Button focusKey="set:matchcheck" icon="match" onPress={() => nav.push({ name: "matchcheck" })}>Review</Button>
           </section>
 
           <section className="setting">

@@ -222,3 +222,13 @@ def test_youtube_without_an_account(tmp_path, plex_transport):
         assert c.get("/api/youtube/later").json()["items"] == []
         assert c.patch("/api/settings", json={"sponsorblock": "auto"}).json()["sponsorblock"] == "auto"
         assert c.get("/api/youtube/playlist/x").status_code == 422
+
+
+def test_match_check_endpoints(tmp_path, plex_transport):
+    transport, _ = plex_transport
+    with linked_client(tmp_path, transport) as c:
+        r = c.get("/api/matchcheck").json()
+        assert r["findings"] == [] and r["autofix"] is False and r["ran_at"] is None
+        assert c.post("/api/matchcheck/123/fix").status_code == 404
+        assert c.patch("/api/matchcheck", json={"autofix": True}).json()["autofix"] is True
+        assert c.post("/api/matchcheck/run").json()["running"] is True

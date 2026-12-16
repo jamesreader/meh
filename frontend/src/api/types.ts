@@ -296,6 +296,31 @@ export interface VideoState {
 }
 export type SponsorBlock = "off" | "button" | "auto";
 
+/** One movie Match check thinks Plex has matched wrong (or can't tell). */
+export interface MatchFinding {
+  id: string;
+  title: string;
+  year: number | null;
+  guid: string | null;
+  poster: string | null;
+  folder: string;
+  file: string;
+  name: string; // what the file says it is
+  file_year: number | null;
+  severity: "wrong" | "doubtful";
+  reason: string;
+  want: { search: string; title: string | null; year: number | null } | null; // what Fix sets it to
+  llm?: string | null; // the local LLM's one-line take
+}
+export interface MatchReport {
+  ran_at: number | null;
+  checked: number;
+  findings: MatchFinding[];
+  fixed: { id: string; title: string; year: number | null; to: { title: string | null; year: number | null } }[];
+  running: boolean;
+  autofix: boolean;
+}
+
 /** Where Plex found an intro or the credits. `final`: the credits run to the end of the file. */
 export interface Marker {
   type: "intro" | "credits" | "sponsor"; // sponsor: SponsorBlock, on YouTube videos
@@ -348,4 +373,5 @@ export type DaemonEvent =
   | { type: "switch-learn"; key: number | null; label: string | null; error: string | null }
   | { type: "ui"; show: "player" | "video" }
   | { type: "arrival"; key: string; id: string; title: string }
+  | { type: "matchcheck"; state: "done"; checked: number; wrong: number; doubtful: number; fixed: number }
   | ({ type: "youtube-link"; state: "linked" | "expired" | "denied" } & YouTubeStatus);

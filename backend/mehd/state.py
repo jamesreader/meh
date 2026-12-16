@@ -52,7 +52,8 @@ class Prefs:
         "reclinarr_show_profile": None,
         "reclinarr_show_root": None,
         "reclinarr_tv_monitor": "all",
-        "sponsorblock": "button",  # "off", "button" (Skip shows up), "auto" (sponsors skip themselves)  # "all" (Everything), "latest" (Latest season), "future" (Just new episodes)
+        "sponsorblock": "button",
+        "match_autofix": False,  # Match check fixes the clear cases itself (off: it only reports; James's call)  # "off", "button" (Skip shows up), "auto" (sponsors skip themselves)  # "all" (Everything), "latest" (Latest season), "future" (Just new episodes)
     }
 
     def __init__(self, state_dir: Path):

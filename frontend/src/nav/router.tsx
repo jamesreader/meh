@@ -14,6 +14,7 @@ export type Route =
   | { name: "artwork"; id: string; kind: "poster" | "art"; title: string }
   | { name: "match"; id: string; title: string; year: number | null }
   | { name: "youtube" }
+  | { name: "matchcheck" }
   | { name: "channel"; id: string; title: string }
   | { name: "player" };
 

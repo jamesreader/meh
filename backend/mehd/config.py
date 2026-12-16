@@ -34,6 +34,8 @@ class Settings:
     sonarr_key: str | None = None
     google_client_id: str | None = None  # YouTube sign-in: James's own OAuth client ("TVs and Limited Input")
     google_client_secret: str | None = None
+    llm_url: str | None = None  # the local LLM (OpenAI-style, e.g. LiteLLM's /v1): Match check's second opinion, voice intent
+    llm_model: str = "default"
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -57,4 +59,6 @@ class Settings:
             sonarr_key=os.environ.get("MEH_SONARR_KEY") or None,
             google_client_id=os.environ.get("MEH_GOOGLE_CLIENT_ID") or None,
             google_client_secret=os.environ.get("MEH_GOOGLE_CLIENT_SECRET") or None,
+            llm_url=os.environ.get("MEH_LLM_URL") or None,
+            llm_model=os.environ.get("MEH_LLM_MODEL") or "default",
         )

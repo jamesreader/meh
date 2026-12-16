@@ -15,6 +15,7 @@ import { Season } from "./screens/Season";
 import { Search } from "./screens/Search";
 import { Settings } from "./screens/Settings";
 import { RemoteTitle } from "./screens/RemoteTitle";
+import { MatchReview } from "./screens/MatchReview";
 import { Title } from "./screens/Title";
 import { Channel, YouTube } from "./screens/YouTube";
 import { ArtworkPicker } from "./screens/ArtworkPicker";
@@ -199,6 +200,7 @@ function Shell() {
     else if (r.name === "artwork") screen = <ArtworkPicker key={key} id={r.id} kind={r.kind} title={r.title} toast={setToast} />;
     else if (r.name === "match") screen = <FixMatch key={key} id={r.id} title={r.title} year={r.year} toast={setToast} />;
     else if (r.name === "youtube") screen = <YouTube key={key} sections={sections} startPark={startPark} />;
+    else if (r.name === "matchcheck") screen = <MatchReview key={key} toast={setToast} />;
     else if (r.name === "channel") screen = <Channel key={key} id={r.id} title={r.title} />;
     else if (r.name === "player") screen = <Player key={key} toast={setToast} />;
   }
