@@ -15,7 +15,7 @@ const IDLE_MS = 5000;
 
 /**
  * Now playing, laid out like Plex's player: transport in the middle, audio and subtitles on the
- * left, Stop on the right, the cast one press Down. OK or an arrow in the video brings it up with
+ * left, Back to video on the right (Back stops, so no Stop button: James), the cast one press Down. OK or an arrow in the video brings it up with
  * Play/Pause in focus; it goes back to the video after a few idle seconds, and stays while paused.
  * Back stops playback, here as in mpv, and returns to the screen it started from (Plex's behavior).
  * (Until the native shell draws it over the video, it shows instead of the video.)
@@ -157,7 +157,6 @@ export function Player({ toast }: { toast: (m: string) => void }) {
             </div>
             <div className="player-side player-side-end">
               {canFront && <Button focusKey="pl:video" icon="video" onPress={backToVideo}>Back to video</Button>}
-              <Button focusKey="pl:stop" icon="stop" onPress={stop}>Stop</Button>
             </div>
           </div>
           {cast.length > 0 && (
