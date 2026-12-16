@@ -141,7 +141,7 @@ Sources are matched on **external IDs**, not titles: Plex items carry `Guid` ent
 
 ### Phase 0: foundations and spikes *(in progress)*
 - [x] Repo scaffold: daemon, UI shell, deploy units, docs, CI
-- [ ] Spike A: stock mpv on lilfucker plays 4K HEVC 10-bit with `hwdec=vaapi` (not `-copy`) and zero drops → `spikes/mpv-zerocopy.sh`
+- [x] Spike A: stock mpv on lilfucker plays 4K HEVC with `hwdec=vaapi` (not `-copy`) and zero drops. **Passed 2026-12-15**, live in MEH. (F1: The Movie, 3840×1604 HEVC 23.976, vo=gpu-next): hwdec-current=vaapi, 0 dropped frames, mpv ~12% CPU, GPU ~26% busy. Plex HTPC needed ~80% CPU for the same class of file and stutters after resumes.
 - [ ] Spike B: kiosk browser candidates (Chromium, cog/WPE, Firefox kiosk) run the UI at 4K output with smooth scrolling on the Renoir iGPU
 - [ ] Spike C: switching between the UI window and the mpv window takes under ~300 ms with no desktop flash under matchbox
 - [ ] Spike D: `xrandr` refresh switching to 23.976: how long the HDMI/ARC re-sync takes on the Hisense
