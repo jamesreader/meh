@@ -107,13 +107,13 @@ Sources are matched on **external IDs**, not titles: Plex items carry `Guid` ent
 
 ```
  remote (evdev) ──────────────┐
- voice remote mic ─► STT ─► intent ─┤                       (Phase 6)
+ voice remote mic ─► STT ─► intent ─┤                       (Phase 7)
                                ▼
  mehd: Python daemon, FastAPI + WebSocket on 127.0.0.1:8765
    ├─ plex/       PIN link, discovery, hubs, libraries, search, metadata,
    │              direct-play URLs, timeline + scrobble
-   ├─ youtube/    search, trailers/reviews by title, stream resolution  (Phase 4)
-   ├─ reclinarr/  Radarr/Sonarr lookup, add, queue, webhooks, notify  (Phase 5)
+   ├─ youtube/    search, trailers/reviews by title, stream resolution  (Phase 5)
+   ├─ reclinarr/  Radarr/Sonarr lookup, add, queue, webhooks, notify  (Phase 6)
    ├─ titles/     the merge: one title page from every source, keyed by external IDs
    ├─ player/     mpv over JSON IPC: hwdec=vaapi, vo=gpu-next, refresh switching
    ├─ tv/         Roku TV over ECP: power, input, volume (absorbs tvkeys later)
@@ -129,8 +129,13 @@ Sources are matched on **external IDs**, not titles: Plex items carry `Guid` ent
 
 ### Shell: two stages
 
-- **Stage 1:** a kiosk browser window for the UI plus a fullscreen mpv window for playback, with mpv's OSD (uosc) themed to match.
-- **Stage 2 (Phase 7):** Qt 6 WebEngine drawing the same UI transparently over embedded libmpv (built *with* EGL) in one window, the Plex HTPC / Jellyfin Media Player pattern. Then the UI can overlay live video: voice bubble, styled controls, "It's here." toasts mid-movie.
+- **Stage 1 (now, first look only):** Chromium in kiosk mode for the UI plus a separate fullscreen mpv window for playback.
+- **Stage 2 (Phase 2, moved up 2026-12-15):** the **native shell**. Qt 6 WebEngine draws the same React UI transparently over embedded libmpv (EGL, zero-copy VA-API) in one window, the Plex HTPC / Jellyfin Media Player pattern. Why it comes early (James agreed):
+  - the UI can draw over live video (styled controls, "It's here." mid-movie, the voice bubble), which two separate windows can't;
+  - no black flash or desktop peek between browsing and playing;
+  - no Chromium snap that updates and restarts itself mid-movie;
+  - the remote keys and the voice mic go straight to the app.
+  The UI code doesn't change: it still develops and previews in any browser. A fully native UI rewrite (QML, Flutter) is not planned.
 
 ## Phases
 
@@ -152,31 +157,35 @@ Sources are matched on **external IDs**, not titles: Plex items carry `Guid` ent
 - [x] Deploy to lilfucker as user services: `make deploy` installs and starts `mehd`; `meh-ui.service` (kiosk browser) is installed, not started
 - [ ] On the TV: mpv playback on the TV box (Spike A) and the window flip (Spike C). So far walked against the real library in a browser on the dev box.
 
-### Phase 2: playback polish
+### Phase 2: native shell *(moved up from Phase 7, 2026-12-15)*
+- One window: Qt 6 WebEngine (the existing React UI, transparent background) composited over libmpv via the mpv render API, with EGL (`QT_XCB_GL_INTEGRATION=xcb_egl`) so `hwdec=vaapi` is zero-copy
+- Replaces `meh-ui.service` (Chromium) and the separate mpv window; mehd keeps talking to mpv over IPC (or the shell exposes the same commands)
+- Remote input (evdev) and the voice-remote mic read by the shell/daemon directly; the Plex HTPC ⇄ MEH. flip keeps working
+- Language decided at the start of the phase: PyQt6 to stay all-Python, or C++ if the render path needs it
+- Done = 4K HEVC zero-copy with zero drops in the shell, the UI drawn over a playing movie, and no flash between browse and play, on lilfucker
+
+### Phase 3: playback polish
 - Skip intro/credits (Plex markers), auto-next episode, refresh-rate matching, themed OSD, seek thumbnails from Plex BIF, PipeWire-native audio, transcode fallback
 
-### Phase 3: the title page
+### Phase 4: the title page
 - `titles/` merge layer keyed by external IDs; one title page for movies and shows; the dynamic primary button (Plex-only states first)
 - Unified search: one box, results grouped by state (Have it, Can get it, On YouTube)
 
-### Phase 4: YouTube
+### Phase 5: YouTube
 - **YouTube is a first-class source, not a sidebar** (James, 2026-12-15): everything you'd do on youtube.com, from the couch. Search, browse, home feed, subscriptions, watch history, playlists, channels, and the write actions too: **like, subscribe/unsubscribe, save to playlist / Watch later**. Watch progress syncs back to his account.
 - James has **YouTube Premium**, so MEH. signs in with his Google account (TV-style device code: "go to google.com/device and enter ABCD-EFGH") and gets the real thing. Premium means no ads and the higher-bitrate 1080p streams.
 - Trailers, reviews and related videos on title pages; **YouTube clips on person pages** (interviews, talk-show spots) next to their library titles; SponsorBlock as an option
 
-### Phase 5: Reclinarr
+### Phase 6: Reclinarr
 - Radarr/Sonarr lookup feeding title pages for things you don't have
 - Get It (with Undo), the TV monitor choices, Acquiring… progress, Wanted/release dates
 - Import webhooks → **It's here.** notification; Lidarr later
 
-### Phase 6: voice
+### Phase 7: voice
 - Push-to-talk from the voice remote's USB mic → Granite STT on daedalus (home LLM box, over the tailnet) → intent through the local LLM gateway → actions: play, get, search, transport, TV volume and power
 
-### Phase 7: native shell
-- Qt 6 WebEngine + embedded libmpv (EGL); packaging for a fresh mini PC
-
 ### Phase 8: hardening
-- Crash recovery, structured logs, health endpoint, deploy-by-git, the nightly restart folded into mehd
+- Packaging for a fresh mini PC; crash recovery, structured logs, health endpoint, deploy-by-git, the nightly restart folded into mehd
 
 ## Development workflow
 
@@ -196,4 +205,4 @@ None right now. Decided 2026-12-15: YouTube Premium with a Google sign-in; Recli
 - Link Plex on the TV box: the UI shows a 4-character code to enter at plex.tv/link.
 - Pick the remote button for the Plex HTPC ⇄ MEH. switch (Settings → Set button).
 - Tell us when the TV is free, for the first look and Spike A.
-- Phase 5: OK to point Radarr/Sonarr webhooks at mehd, and to put their API keys in `~/.config/meh/env` on the box.
+- Phase 6: OK to point Radarr/Sonarr webhooks at mehd, and to put their API keys in `~/.config/meh/env` on the box.
