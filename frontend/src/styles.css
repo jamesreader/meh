@@ -128,6 +128,7 @@ h1, h2, h3 { margin: 0; }
   display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
 }
 .hero-cast { font-size: 1.15rem; line-height: 1.4; min-height: 1.4em; color: var(--muted); margin-top: 0.6rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hero-cast-names { animation: fade-in 450ms var(--ease) both; }
 .pill { border: 0.1rem solid currentColor; border-radius: 0.35rem; padding: 0 0.45rem; font-size: 1.05rem; line-height: 1.5; }
 .pill-quiet { border-color: rgb(255 255 255 / 0.25); }
 
