@@ -97,7 +97,7 @@ h1, h2, h3 { margin: 0; }
 .backdrop::after { /* dark on the left for the title text, toward the bottom for the rows */
   content: ""; position: absolute; inset: 0;
   background:
-    linear-gradient(to right, rgb(10 12 17 / 0.85) 0%, rgb(10 12 17 / 0.45) 45%, rgb(10 12 17 / 0.1) 75%),
+    linear-gradient(to right, rgb(10 12 17 / 0.92) 0%, rgb(10 12 17 / 0.7) 35%, rgb(10 12 17 / 0.25) 65%, rgb(10 12 17 / 0.1) 85%),
     linear-gradient(to bottom, rgb(10 12 17 / 0.35) 0%, rgb(10 12 17 / 0) 20%, rgb(10 12 17 / 0.55) 50%, rgb(10 12 17 / 0.88) 100%);
 }
 .backdrop-dim::after { background: rgb(10 12 17 / 0.82); }
@@ -208,8 +208,14 @@ h1, h2, h3 { margin: 0; }
 .title-backdrop.dim { filter: brightness(0.55); }
 .title-page::before {
   content: ""; position: absolute; inset: 0; z-index: 0;
-  background: linear-gradient(to right, rgb(10 12 17 / 0.92) 0%, rgb(10 12 17 / 0.55) 55%, transparent 100%);
+  background:
+    linear-gradient(to right, rgb(10 12 17 / 0.95) 0%, rgb(10 12 17 / 0.86) 40%, rgb(10 12 17 / 0.62) 70%, rgb(10 12 17 / 0.4) 100%),
+    linear-gradient(to bottom, transparent 45%, rgb(10 12 17 / 0.7) 85%);
 }
+/* Text over art (James: it needs ... something). Plex's answer: a heavy scrim on the text side,
+   brighter secondary text, and a soft shadow so a white shirt behind a line doesn't eat it. */
+.hero-text, .title-head, .player-panel { --muted: #c4cbd6; text-shadow: 0 0.1rem 0.6rem rgb(0 0 0 / 0.6); }
+.hero-text .btn, .title-head .btn, .player-panel .btn, .pill { text-shadow: none; }
 .title-scroll { position: relative; z-index: 1; height: 100%; overflow-y: auto; scrollbar-width: none; padding-bottom: 25vh; scroll-padding-block: 2rem; }
 .title-head { display: flex; gap: 3rem; align-items: flex-start; padding: 6rem var(--gutter) 1rem; }
 .title-poster { width: 17rem; aspect-ratio: 2 / 3; object-fit: cover; border-radius: var(--radius); box-shadow: 0 1rem 3rem rgb(0 0 0 / 0.6); }
