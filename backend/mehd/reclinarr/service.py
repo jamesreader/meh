@@ -220,24 +220,35 @@ class Reclinarr:
     # ---- Get It ------------------------------------------------------------------------------
 
     async def defaults(self, kind: str) -> dict[str, Any]:
-        """Quality profile and root folder for a Get It: Settings, else the profile most of the
-        library already uses and the MorMedia folder (James's default), else the first."""
+        """Quality profile and root folder for a Get It: what Settings pinned, else automatic (the
+        profile most of the library already uses; the MorMedia folder, James's default). `auto_*`
+        say what automatic would pick and `pinned_*` whether Settings overrides it. A pinned folder
+        Radarr/Sonarr no longer has falls back to automatic."""
         if kind in self._defaults:
             return self._defaults[kind]
         arr = self.arr_for(kind)
         profiles = await arr.profiles()
         roots = await arr.root_folders()
-        profile = self.prefs.get(f"reclinarr_{kind}_profile")
-        root = self.prefs.get(f"reclinarr_{kind}_root")
-        if profile is None and profiles:
+        auto_profile = None
+        if profiles:
             used = Counter()
             with contextlib.suppress(ArrError):
                 items = await arr._req("GET", "/movie" if kind == "movie" else "/series")
                 used = Counter(i.get("qualityProfileId") for i in items)
-            profile = used.most_common(1)[0][0] if used else profiles[0]["id"]
-        if root is None and roots:
-            root = next((r["path"] for r in roots if "mormedia" in r["path"].lower()), roots[0]["path"])
-        d = {"profile": profile, "root": root, "profiles": profiles, "roots": roots}
+            auto_profile = used.most_common(1)[0][0] if used else profiles[0]["id"]
+        auto_root = next((r["path"] for r in roots if "mormedia" in r["path"].lower()), roots[0]["path"]) if roots else None
+        profile = self.prefs.get(f"reclinarr_{kind}_profile")
+        root = self.prefs.get(f"reclinarr_{kind}_root")
+        if profile is not None and not any(p["id"] == profile for p in profiles):
+            log.warning("pinned %s profile %s is gone from %s: automatic instead", kind, profile, type(arr).__name__)
+            profile = None
+        if root is not None and not any(r["path"] == root for r in roots):
+            log.warning("pinned %s folder %s is gone from %s: automatic instead", kind, root, type(arr).__name__)
+            root = None
+        d = {"profile": auto_profile if profile is None else profile, "root": auto_root if root is None else root,
+             "auto_profile": auto_profile, "auto_root": auto_root,
+             "pinned_profile": profile is not None, "pinned_root": root is not None,
+             "profiles": profiles, "roots": roots}
         self._defaults[kind] = d
         return d
 

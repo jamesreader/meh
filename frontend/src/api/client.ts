@@ -151,7 +151,8 @@ export const liveApi = {
     return r;
   },
   reclinarr: () => call<ReclinarrSettings>("/api/reclinarr"),
-  patchReclinarr: (patch: Partial<{ movie_profile: number; movie_root: string; show_profile: number; show_root: string; tv_monitor: TvMonitor }>) =>
+  /** null on a profile or folder: back to automatic */
+  patchReclinarr: (patch: Partial<{ movie_profile: number | null; movie_root: string | null; show_profile: number | null; show_root: string | null; tv_monitor: TvMonitor }>) =>
     call<ReclinarrSettings>("/api/reclinarr", json("PATCH", patch)),
   sectionSorts: (id: string) => cached<{ sorts: SortOption[] }>(`/api/plex/sections/${enc(id)}/sorts`),
   sectionLetters: (id: string, unwatched: boolean) =>

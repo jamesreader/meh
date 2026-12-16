@@ -188,8 +188,12 @@ export interface TitleState {
 export type TvMonitor = "all" | "latest" | "future";
 
 export interface ReclinarrKindSettings {
-  profile: number | null;
+  profile: number | null; // what Get It uses: pinned in Settings, else automatic
   root: string | null;
+  auto_profile?: number | null; // what automatic picks (the library's most used; MorMedia)
+  auto_root?: string | null;
+  pinned_profile?: boolean;
+  pinned_root?: boolean;
   profiles: { id: number; name: string }[];
   roots: { id: number; path: string; free_bytes: number | null }[];
 }

@@ -2,7 +2,7 @@ import type { Api } from "./client";
 import { markerAt } from "./types";
 import { dispatchEvent } from "./client";
 import type {
-  ArtKind, GetResult, GroupAttr, LibraryView, MatchResults, ParkView, ReclinarrSettings, TitleState, TvMonitor,
+  ArtKind, GetResult, GroupAttr, LibraryView, MatchResults, ParkView, ReclinarrKindSettings, ReclinarrSettings, TitleState, TvMonitor,
   MatchReport, TvPicture, VideoState, VoiceStatus, YouTubeStatus,
   Hub, MediaItem, PersonPage, Playing, PlayerTracks, Section, Settings, TitleDetail, Track,
 } from "./types";
@@ -110,10 +110,14 @@ const getResult = (t: TitleState): GetResult => ({
 });
 let reclinarrSettings: ReclinarrSettings = {
   enabled: true, tv_monitor: "all",
-  movie: { profile: 4, root: "/mnt/mormedia/Media/Movies", profiles: [{ id: 1, name: "Any" }, { id: 4, name: "HD-1080p" }],
-    roots: [{ id: 3, path: "/mnt/media/Media/Movies", free_bytes: null }, { id: 4, path: "/mnt/mormedia/Media/Movies", free_bytes: null }] },
-  show: { profile: 4, root: "/mnt/mormedia/Media/TV", profiles: [{ id: 1, name: "Any" }, { id: 4, name: "HD-1080p" }],
-    roots: [{ id: 5, path: "/mnt/mormedia/Media/TV", free_bytes: null }] },
+  movie: { profile: 5, root: "/mnt/mormedia/Media/Movies", auto_profile: 4, auto_root: "/mnt/mormedia/Media/Movies",
+    pinned_profile: true, pinned_root: false,
+    profiles: [{ id: 1, name: "Any" }, { id: 4, name: "HD-1080p" }, { id: 5, name: "Ultra-HD" }],
+    roots: [{ id: 3, path: "/mnt/media/Media/Movies", free_bytes: 1.3e12 }, { id: 4, path: "/mnt/mormedia/Media/Movies", free_bytes: 13.6e12 }] },
+  show: { profile: 4, root: "/mnt/mormedia/Media/TV", auto_profile: 4, auto_root: "/mnt/mormedia/Media/TV",
+    pinned_profile: false, pinned_root: false,
+    profiles: [{ id: 1, name: "Any" }, { id: 4, name: "HD-1080p" }],
+    roots: [{ id: 5, path: "/mnt/mormedia/Media/TV", free_bytes: 13.6e12 }] },
 };
 
 const SHOWS = [HOMESTEAD, ...Array.from({ length: 11 }, (_, i) => show(`t${i}`, `Show ${i + 1}`, 2010 + i))];
@@ -515,11 +519,24 @@ export const demoApi: Api = {
   reclinarr: () => later(reclinarrSettings, 100),
   patchReclinarr: (patch) => {
     const r = reclinarrSettings;
+    // like mehd: only what's sent changes; null is automatic
+    const kind = (k: ReclinarrKindSettings | undefined, profile: number | null | undefined, root: string | null | undefined) => {
+      if (!k) return k;
+      const pinnedProfile = profile === undefined ? !!k.pinned_profile : profile !== null;
+      const pinnedRoot = root === undefined ? !!k.pinned_root : root !== null;
+      return {
+        ...k,
+        profile: profile === undefined ? k.profile : profile ?? k.auto_profile ?? null,
+        root: root === undefined ? k.root : root ?? k.auto_root ?? null,
+        pinned_profile: pinnedProfile,
+        pinned_root: pinnedRoot,
+      };
+    };
     reclinarrSettings = {
       ...r,
       tv_monitor: patch.tv_monitor ?? r.tv_monitor,
-      movie: r.movie && { ...r.movie, profile: patch.movie_profile ?? r.movie.profile, root: patch.movie_root ?? r.movie.root },
-      show: r.show && { ...r.show, profile: patch.show_profile ?? r.show.profile, root: patch.show_root ?? r.show.root },
+      movie: kind(r.movie, patch.movie_profile, patch.movie_root),
+      show: kind(r.show, patch.show_profile, patch.show_root),
     };
     return later(reclinarrSettings, 100);
   },

@@ -98,6 +98,7 @@ class PictureChange(BaseModel):
 
 
 class ReclinarrPatch(BaseModel):
+    """Only the fields sent change. null on a profile or folder goes back to automatic."""
     movie_profile: int | None = None
     movie_root: str | None = None
     show_profile: int | None = None
@@ -802,7 +803,7 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
     @app.patch("/api/reclinarr")
     async def reclinarr_patch(patch: ReclinarrPatch) -> dict[str, Any]:
         d = daemon()
-        values = {k: v for k, v in patch.model_dump(exclude_unset=True).items()}
+        values = {k: v for k, v in patch.model_dump(exclude_unset=True).items() if v is not None or k != "tv_monitor"}
         if values:
             d.prefs.update(**{f"reclinarr_{k}": v for k, v in values.items()})
             reclinarr().forget_defaults()

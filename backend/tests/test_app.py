@@ -285,3 +285,20 @@ def test_idle_for_deploys(tmp_path, plex_transport):
             c.post("/api/activity", json={"input_age_ms": 2_000, "screensaver": True})
             assert c.get("/api/idle").json()["why"] == "screensaver up"
             assert c.post("/api/activity", json={"input_age_ms": -1}).status_code == 422
+
+
+def test_reclinarr_patch_changes_only_what_it_names(tmp_path, plex_transport):
+    """The PATCH Settings sends: one field at a time; null on a folder or profile is automatic."""
+    from mehd.state import Prefs
+
+    transport, _ = plex_transport
+    with linked_client(tmp_path, transport) as c:
+        c.patch("/api/reclinarr", json={"movie_profile": 5})
+        prefs = Prefs(tmp_path / "state")
+        assert prefs.get("reclinarr_movie_profile") == 5 and prefs.get("reclinarr_movie_root") is None
+        c.patch("/api/reclinarr", json={"movie_root": "/mnt/media/Media/Movies"})
+        c.patch("/api/reclinarr", json={"movie_root": None, "tv_monitor": None})
+        prefs = Prefs(tmp_path / "state")
+        assert prefs.get("reclinarr_movie_root") is None and prefs.get("reclinarr_movie_profile") == 5
+        assert prefs.get("reclinarr_tv_monitor") == "all"  # null isn't a monitor choice: ignored
+

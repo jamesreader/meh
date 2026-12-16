@@ -175,3 +175,34 @@ async def test_search_leaves_out_what_plex_has(tmp_path):
         assert [f["title"] for f in found] == ["Dune", "Dune: Part Three", "Dune: Part Two"]
         assert found[0]["key"] == "movie:tmdb:438631" and not found[0]["in_arr"] and found[1]["in_arr"]
         assert [f["title"] for f in await r.search("matrix")] == []  # Plex has it
+
+
+async def test_a_quality_pick_never_pins_the_folder(tmp_path):
+    """2026-12-16: Spaceballs went to /mnt/media, not MorMedia. A pick in Settings pins only what it
+    picked; automatic stays automatic, null goes back to it, and a pinned folder that's gone falls back."""
+    log, events = [], []
+    r, _, http = await make(tmp_path, log, events)
+    async with http:
+        d = await r.defaults("movie")
+        assert d["root"] == d["auto_root"] == "/mnt/mormedia/Media/Movies" and d["pinned_root"] is False
+        assert d["profile"] == d["auto_profile"] == 4 and d["pinned_profile"] is False
+
+        r.prefs.update(reclinarr_movie_profile=1)  # Quality: pins the profile, nothing else
+        r.forget_defaults()
+        d = await r.defaults("movie")
+        assert (d["profile"], d["pinned_profile"]) == (1, True)
+        assert (d["root"], d["pinned_root"]) == ("/mnt/mormedia/Media/Movies", False)
+        assert r.prefs.get("reclinarr_movie_root") is None
+
+        r.prefs.update(reclinarr_movie_root="/mnt/media/Media/Movies")  # Folder: pinned
+        r.forget_defaults()
+        assert (await r.defaults("movie"))["root"] == "/mnt/media/Media/Movies"
+        r.prefs.update(reclinarr_movie_root=None)  # back to automatic
+        r.forget_defaults()
+        assert (await r.defaults("movie"))["root"] == "/mnt/mormedia/Media/Movies"
+
+        r.prefs.update(reclinarr_movie_root="/mnt/gone/Movies", reclinarr_movie_profile=42)  # removed in Radarr
+        r.forget_defaults()
+        d = await r.defaults("movie")
+        assert (d["root"], d["pinned_root"], d["profile"], d["pinned_profile"]) == ("/mnt/mormedia/Media/Movies", False, 4, False)
+        await r.close()

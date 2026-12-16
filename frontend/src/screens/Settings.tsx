@@ -1,7 +1,7 @@
 import { FocusContext, useFocusable } from "@noriginmedia/norigin-spatial-navigation";
 import { useEffect, useState } from "react";
 import { ApiError, api, useDaemonEvents } from "../api/client";
-import type { Channels, Passthrough, ReclinarrSettings, Section, Settings as SettingsT, TvMonitor, SponsorBlock, YouTubeStatus, MatchReport, VoiceStatus, Health, PictureChange, TvPicture } from "../api/types";
+import type { Channels, Passthrough, ReclinarrKindSettings, ReclinarrSettings, Section, Settings as SettingsT, TvMonitor, SponsorBlock, YouTubeStatus, MatchReport, VoiceStatus, Health, PictureChange, TvPicture } from "../api/types";
 import { Button } from "../components/Button";
 import { MainNav } from "../components/MainNav";
 import { startScreensaver } from "../components/Screensaver";
@@ -26,6 +26,25 @@ const TV_MONITOR: Record<TvMonitor, string> = { all: "Everything", latest: "Late
 const next = <T,>(xs: T[], cur: T): T => xs[(xs.indexOf(cur) + 1) % xs.length];
 const SAVER_WAITS = [2, 5, 10, 15, 30];
 const short = (path: string | null) => (path ? path.replace(/\/+$/, "").split("/").slice(-3).join("/") : "—");
+const tb = (bytes: number | null | undefined) =>
+  bytes == null ? "" : bytes >= 1e12 ? `${(bytes / 1e12).toFixed(1)} TB free` : `${Math.round(bytes / 1e9)} GB free`;
+
+type Kind = "movie" | "show";
+/** A Quality or Folder press goes to the next choice, Automatic first: pinned only on purpose. */
+const nextProfile = (k: ReclinarrKindSettings): number | null => {
+  const ids: (number | null)[] = [null, ...k.profiles.map((p) => p.id)];
+  return next(ids, k.pinned_profile ? k.profile : null);
+};
+const nextRoot = (k: ReclinarrKindSettings): string | null => {
+  const paths: (string | null)[] = [null, ...k.roots.map((r) => r.path)];
+  return next(paths, k.pinned_root ? k.root : null);
+};
+const profileName = (k: ReclinarrKindSettings) => k.profiles.find((p) => p.id === k.profile)?.name ?? "—";
+const rootLine = (k: ReclinarrKindSettings) => {
+  const free = tb(k.roots.find((r) => r.path === k.root)?.free_bytes);
+  return `${short(k.root)}${free ? ` (${free})` : ""}`;
+};
+const auto = (pinned: boolean | undefined) => (pinned === false ? " (automatic)" : "");
 const cycle = <K extends string>(opts: Record<K, string>, cur: K): K => {
   const ks = Object.keys(opts) as K[];
   return ks[(ks.indexOf(cur) + 1) % ks.length];
@@ -48,7 +67,25 @@ export function Settings({ sections, settings, onChange, server, toast }: Props)
   useEffect(() => {
     api.reclinarr().then(setRec, () => setRec({ enabled: false, tv_monitor: "all" }));
   }, []);
-  const patchRec = async (p: Parameters<typeof api.patchReclinarr>[0]) => setRec(await api.patchReclinarr(p));
+  const patchRec = async (p: Parameters<typeof api.patchReclinarr>[0]) => {
+    const r = await api.patchReclinarr(p);
+    setRec(r);
+    return r;
+  };
+  // say what changed: a folder press moves where every Get It lands (2026-12-16, one press sent
+  // Spaceballs to the small drive)
+  const pickRoot = async (kind: Kind) => {
+    const k = rec?.[kind];
+    if (!k) return;
+    const r = (await patchRec({ [`${kind}_root`]: nextRoot(k) }))[kind];
+    if (r) toast(`${kind === "movie" ? "Movies" : "Shows"} now go to ${rootLine(r)}${auto(r.pinned_root)}.`);
+  };
+  const pickProfile = async (kind: Kind) => {
+    const k = rec?.[kind];
+    if (!k) return;
+    const r = (await patchRec({ [`${kind}_profile`]: nextProfile(k) }))[kind];
+    if (r) toast(`${kind === "movie" ? "Movies" : "Shows"}: ${profileName(r)}${auto(r.pinned_profile)}.`);
+  };
   const nav = useNav();
   const [health, setHealth] = useState<Health | null>(null);
   useEffect(() => {
@@ -331,24 +368,24 @@ export function Settings({ sections, settings, onChange, server, toast }: Props)
           {rec?.movie && (
             <section className="setting">
               <div className="setting-text">
-                <h2>Movies <span className="setting-now">{rec.movie.profiles.find((p) => p.id === rec.movie!.profile)?.name ?? "—"} · {short(rec.movie.root)}</span></h2>
+                <h2>Movies <span className="setting-now">{profileName(rec.movie)}{auto(rec.movie.pinned_profile)} · {rootLine(rec.movie)}{auto(rec.movie.pinned_root)}</span></h2>
                 <p>The quality Radarr looks for, and the folder it puts them in.</p>
               </div>
               <div className="setting-actions">
-                <Button focusKey="set:mq" icon="film" onPress={() => void patchRec({ movie_profile: next(rec.movie!.profiles.map((p) => p.id), rec.movie!.profile ?? -1) })}>Quality</Button>
-                <Button focusKey="set:mf" icon="download" onPress={() => void patchRec({ movie_root: next(rec.movie!.roots.map((r) => r.path), rec.movie!.root ?? "") })}>Folder</Button>
+                <Button focusKey="set:mq" icon="film" onPress={() => void pickProfile("movie")}>Quality</Button>
+                <Button focusKey="set:mf" icon="download" onPress={() => void pickRoot("movie")}>Folder</Button>
               </div>
             </section>
           )}
           {rec?.show && (
             <section className="setting">
               <div className="setting-text">
-                <h2>Shows <span className="setting-now">{rec.show.profiles.find((p) => p.id === rec.show!.profile)?.name ?? "—"} · {short(rec.show.root)} · {TV_MONITOR[rec.tv_monitor]}</span></h2>
+                <h2>Shows <span className="setting-now">{profileName(rec.show)}{auto(rec.show.pinned_profile)} · {rootLine(rec.show)}{auto(rec.show.pinned_root)} · {TV_MONITOR[rec.tv_monitor]}</span></h2>
                 <p>Sonarr's quality and folder, and which episodes Get It asks for unless you choose.</p>
               </div>
               <div className="setting-actions">
-                <Button focusKey="set:sq" icon="film" onPress={() => void patchRec({ show_profile: next(rec.show!.profiles.map((p) => p.id), rec.show!.profile ?? -1) })}>Quality</Button>
-                <Button focusKey="set:sf" icon="download" onPress={() => void patchRec({ show_root: next(rec.show!.roots.map((r) => r.path), rec.show!.root ?? "") })}>Folder</Button>
+                <Button focusKey="set:sq" icon="film" onPress={() => void pickProfile("show")}>Quality</Button>
+                <Button focusKey="set:sf" icon="download" onPress={() => void pickRoot("show")}>Folder</Button>
                 <Button focusKey="set:sm" icon="seasons" onPress={() => void patchRec({ tv_monitor: next(Object.keys(TV_MONITOR) as TvMonitor[], rec.tv_monitor) })}>Episodes</Button>
               </div>
             </section>
