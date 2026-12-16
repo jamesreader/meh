@@ -64,6 +64,15 @@ def test_library_detail_and_watched(tmp_path, plex_transport):
         d = c.get("/api/plex/items/127876").json()
         assert d["extras"][1]["extra_kind"] == "Interview" and d["subtitle_tracks"][1]["selected"]
         assert c.get("/api/plex/items/404404").status_code == 404
+        cast = d["cast"]
+        assert cast[0]["id"] == "31" and "metadata-static.plex.tv" in cast[0]["photo"]
+        assert cast[1]["photo"] is None  # not an allowed image host
+        assert c.get(cast[0]["photo"]).status_code == 200
+        related = c.get("/api/plex/items/127876/related").json()["hubs"]
+        assert [h["title"] for h in related] == ["More Like This"]
+        person = c.get("/api/plex/people/31", params={"name": "David Harbour"}).json()
+        assert person["name"] == "David Harbour"
+        assert [i["title"] for i in person["items"]] == ["Gran Turismo", "Hellboy", "Stranger Things"]
         assert c.post("/api/plex/items/127876/watched").json() == {"ok": True}
         assert c.delete("/api/plex/items/127876/watched").json() == {"ok": True}
     assert [r.url.path for r in calls[-2:]] == ["/:/scrobble", "/:/unscrobble"]

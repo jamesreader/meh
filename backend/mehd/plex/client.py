@@ -194,6 +194,19 @@ class PlexServer:
         mc = await self._get(f"/library/metadata/{quote(rating_key)}/children")
         return [normalize_item(m) for m in mc.get("Metadata", [])]
 
+    async def related(self, rating_key: str) -> list[dict[str, Any]]:
+        """Plex's "More like this" hubs for a title (similar titles, more from the director...)."""
+        mc = await self._get(f"/library/metadata/{quote(rating_key)}/related", count=20)
+        return [normalize_hub(h) for h in mc.get("Hub", []) if h.get("Metadata")]
+
+    async def person_items(self, person_id: str) -> list[dict[str, Any]]:
+        """Everything in the video libraries with this actor, newest first."""
+        items: list[dict[str, Any]] = []
+        for sec in await self.sections():
+            mc = await self._get(f"/library/sections/{quote(sec['id'])}/all", actor=person_id)
+            items += [normalize_item(m) for m in mc.get("Metadata", [])]
+        return sorted(items, key=lambda i: i.get("year") or 0, reverse=True)
+
     async def search(self, query: str, limit: int = 12) -> list[dict[str, Any]]:
         mc = await self._get("/hubs/search", query=query, limit=limit)
         return [normalize_hub(h) for h in mc.get("Hub", []) if h.get("Metadata")]
@@ -264,9 +277,13 @@ async def poll_pin(account: PlexAccount, pin: Pin, interval: float = 2.0, attemp
 # ---- normalization: Plex metadata -> what the UI renders ------------------------------------
 
 IMAGE_PREFIXES = ("/library/metadata/", "/library/collections/", "/:/resources/")
+# Cast photos are absolute URLs on Plex's (and TMDB's) image hosts; the server's transcoder fetches them.
+IMAGE_HOSTS = ("https://metadata-static.plex.tv/", "https://image.tmdb.org/")
 
 
 def is_allowed_image_path(path: str) -> bool:
+    if path.startswith(IMAGE_HOSTS):
+        return ".." not in path and "@" not in path.split("/", 3)[2]
     return path.startswith(IMAGE_PREFIXES) and "://" not in path and ".." not in path
 
 
@@ -337,6 +354,16 @@ EXTRA_SUBTYPES = {
 }
 EXTRA_TYPES = {1: "Trailer", 2: "Deleted Scene", 3: "Interview", 4: "Music Video", 5: "Behind the Scenes",
                6: "Scene", 7: "Music Video", 8: "Music Video", 9: "Concert", 10: "Featurette", 11: "Short"}
+
+
+def normalize_person(r: dict[str, Any]) -> dict[str, Any]:
+    """A cast member: the tag id is what the library filters on (actor=<id>)."""
+    return {
+        "id": _key(r.get("id")),
+        "name": r["tag"],
+        "role": r.get("role"),
+        "photo": _img(r.get("thumb"), 300, 300) if r.get("thumb") and is_allowed_image_path(r["thumb"]) else None,
+    }
 
 
 def normalize_extra(m: dict[str, Any]) -> dict[str, Any]:
@@ -411,7 +438,7 @@ def normalize_detail(m: dict[str, Any]) -> dict[str, Any]:
         rating=m.get("audienceRating") or m.get("rating"),
         genres=_tags(m, "Genre", 4),
         directors=_tags(m, "Director", 3),
-        cast=[{"name": r["tag"], "role": r.get("role")} for r in (m.get("Role") or [])[:12] if r.get("tag")],
+        cast=[normalize_person(r) for r in (m.get("Role") or [])[:16] if r.get("tag")],
         media=media_facts(m),
         part_id=part.get("id") if part else None,
         audio_tracks=[s for s in streams if s["kind"] == "audio"],

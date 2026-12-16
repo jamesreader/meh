@@ -276,6 +276,16 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
             raise HTTPException(404, "not found")
         return item
 
+    @app.get("/api/plex/items/{rating_key}/related")
+    async def plex_related(rating_key: str) -> dict[str, Any]:
+        return {"hubs": await server().related(rating_key)}
+
+    @app.get("/api/plex/people/{person_id}")
+    async def plex_person(person_id: str, name: str = "", photo: str | None = None) -> dict[str, Any]:
+        """A cast member's page: who they are and what of theirs is in the library."""
+        return {"id": person_id, "name": name, "photo": photo, "bio": None,
+                "items": await server().person_items(person_id)}
+
     @app.post("/api/plex/items/{rating_key}/watched")
     async def plex_mark_watched(rating_key: str) -> dict[str, Any]:
         await server().set_watched(rating_key, True)

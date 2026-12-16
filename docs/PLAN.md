@@ -145,6 +145,7 @@ Sources are matched on **external IDs**, not titles: Plex items carry `Guid` ent
 ### Phase 1: Plex MVP
 - Home rows: Continue Watching, On Deck, Recently Added
 - Library grids; shows → seasons → episodes
+- A Plex-only title page with **extras** (trailers, behind the scenes, interviews, deleted scenes, featurettes), **cast → person page** (photo, bio, everything of theirs in the library) and **More like this** (James, 2026-12-15)
 - Playback in mpv with resume, timeline every 10 s, scrobble at the end; track pickers; **subtitles default on**
 - **A test switch:** one remote button flips between Plex HTPC and MEH. while both run. Plex HTPC stays the fallback until MEH. earns the TV.
 - Deploy to lilfucker as user services
@@ -157,8 +158,9 @@ Sources are matched on **external IDs**, not titles: Plex items carry `Guid` ent
 - Unified search: one box, results grouped by state (Have it, Can get it, On YouTube)
 
 ### Phase 4: YouTube
-- James has **YouTube Premium**, so MEH. signs in with his Google account (TV-style device code: "go to google.com/device and enter ABCD-EFGH") and gets the real thing: home feed, subscriptions, watch history, search. Premium means no ads and the higher-bitrate 1080p streams.
-- Trailers, reviews and related videos on title pages; SponsorBlock as an option
+- **YouTube is a first-class source, not a sidebar** (James, 2026-12-15): everything you'd do on youtube.com, from the couch. Search, browse, home feed, subscriptions, watch history, playlists, channels, and the write actions too: **like, subscribe/unsubscribe, save to playlist / Watch later**. Watch progress syncs back to his account.
+- James has **YouTube Premium**, so MEH. signs in with his Google account (TV-style device code: "go to google.com/device and enter ABCD-EFGH") and gets the real thing. Premium means no ads and the higher-bitrate 1080p streams.
+- Trailers, reviews and related videos on title pages; **YouTube clips on person pages** (interviews, talk-show spots) next to their library titles; SponsorBlock as an option
 
 ### Phase 5: Reclinarr
 - Radarr/Sonarr lookup feeding title pages for things you don't have

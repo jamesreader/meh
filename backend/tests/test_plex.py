@@ -88,7 +88,8 @@ async def test_sections_and_detail(plex_transport):
     assert q["includeExtras"] == "1" and q["includeOnDeck"] == "1"
     assert d["media"] == {"resolution": "4K", "video_codec": "HEVC", "audio_codec": "EAC3", "audio_channels": 6,
                           "hdr": "HDR", "container": "mkv"}
-    assert d["genres"] == ["Action", "Drama"] and d["cast"][0] == {"name": "David Harbour", "role": "Jack Salter"}
+    assert d["genres"] == ["Action", "Drama"] and d["cast"][0]["name"] == "David Harbour"
+    assert d["cast"][0]["role"] == "Jack Salter" and d["cast"][0]["id"] == "31"
     assert d["part_id"] == 555
     assert [a["label"] for a in d["audio_tracks"]] == ["English (EAC3 5.1)", "Español (AC3 5.1)"]
     subs = d["subtitle_tracks"]

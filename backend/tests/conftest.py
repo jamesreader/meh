@@ -50,7 +50,9 @@ GT_DETAIL = {
     "audienceRating": 6.9,
     "Genre": [{"tag": "Action"}, {"tag": "Drama"}],
     "Director": [{"tag": "Neill Blomkamp"}],
-    "Role": [{"tag": "David Harbour", "role": "Jack Salter"}, {"tag": "Archie Madekwe", "role": "Jann"}],
+    "Role": [{"id": 31, "tag": "David Harbour", "role": "Jack Salter",
+              "thumb": "https://metadata-static.plex.tv/people/5d7768.jpg"},
+             {"id": 32, "tag": "Archie Madekwe", "role": "Jann", "thumb": "https://evil.example/x.jpg"}],
     "Media": [{
         "videoResolution": "4k", "videoCodec": "hevc", "audioCodec": "eac3", "audioChannels": 6, "container": "mkv",
         "Part": [{
@@ -137,6 +139,11 @@ def fake_plex(calls: list[httpx.Request] | None = None) -> Callable[[httpx.Reque
                 return httpx.Response(200, content=b"\xff\xd8jpeg", headers={"content-type": "image/jpeg"})
             if path == "/library/sections":
                 return httpx.Response(200, json={"MediaContainer": {"Directory": SECTIONS}})
+            if path.startswith("/library/sections/") and path.endswith("/all") and "actor" in req.url.params:
+                sec = path.split("/")[3]
+                found = {"1": [GT, {"ratingKey": "8", "type": "movie", "title": "Hellboy", "year": 2019}],
+                         "2": [{**SHOW, "year": 2016, "title": "Stranger Things"}]}.get(sec, [])
+                return httpx.Response(200, json={"MediaContainer": {"Metadata": found}})
             if path.startswith("/library/sections/") and path.endswith("/all"):
                 start = int(req.url.params.get("X-Plex-Container-Start", 0))
                 size = int(req.url.params.get("X-Plex-Container-Size", 60))
@@ -144,6 +151,10 @@ def fake_plex(calls: list[httpx.Request] | None = None) -> Callable[[httpx.Reque
                           for i in range(130)]
                 return httpx.Response(200, json={"MediaContainer": {"totalSize": len(movies), "size": size,
                                                                     "Metadata": movies[start:start + size]}})
+            if path == "/library/metadata/127876/related":
+                return httpx.Response(200, json={"MediaContainer": {"Hub": [
+                    {"hubIdentifier": "movie.similar", "title": "More Like This", "Metadata": [GT]},
+                    {"hubIdentifier": "movie.empty", "title": "Nothing"}]}})
             if path == "/library/metadata/899/children":
                 return httpx.Response(200, json={"MediaContainer": {"Metadata": SEASONS}})
             if path == "/library/metadata/900/children":
