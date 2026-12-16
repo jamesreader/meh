@@ -38,6 +38,10 @@ class Settings:
     llm_model: str = "default"
     stt_url: str | None = None  # speech to text, OpenAI-style /v1 (Granite Speech on the home LLM box)
     voice_mic: str | None = None  # the mic: a PipeWire node name (or ALSA device); unset = the default source
+    # Radarr/Sonarr webhooks: a second listener (e.g. 0.0.0.0:8766) that serves only the webhook,
+    # and only to requests carrying the token. Without a token it doesn't start.
+    webhook_listen: str | None = None
+    webhook_token: str | None = field(default=None, repr=False)
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -63,6 +67,8 @@ class Settings:
             google_client_secret=os.environ.get("MEH_GOOGLE_CLIENT_SECRET") or None,
             llm_url=os.environ.get("MEH_LLM_URL") or None,
             llm_model=os.environ.get("MEH_LLM_MODEL") or "default",
+            webhook_listen=os.environ.get("MEH_WEBHOOK_LISTEN") or None,
+            webhook_token=os.environ.get("MEH_WEBHOOK_TOKEN") or None,
             stt_url=os.environ.get("MEH_STT_URL") or None,
             voice_mic=os.environ.get("MEH_VOICE_MIC") or None,
         )

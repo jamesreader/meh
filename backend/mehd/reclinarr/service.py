@@ -103,6 +103,9 @@ class Reclinarr:
         self._nudged: set[str] = set()
         self._titles: tuple[float, list[str]] = (0.0, [])
         self.live_ok: Callable[[], bool] = lambda: False  # Plex's notifications are coming in (Daemon sets it)
+        # One look at a time: the poll, Plex's socket and a webhook can all ask about the same import
+        # at once; one index refresh, and "It's here." once (the key is untracked before any await).
+        self._arrivals = asyncio.Lock()
 
     @property
     def enabled(self) -> bool:
@@ -145,8 +148,12 @@ class Reclinarr:
                 await self.check_arrivals()
 
     async def check_arrivals(self) -> list[str]:
-        """Anything tracked that Plex has now gets its "It's here."; downloaded but unscanned gets
-        Plex nudged. Returns the keys that arrived."""
+        """Anything tracked that Plex has now gets its "It's here." (once, however many things ask
+        at the same time); downloaded but unscanned gets Plex nudged. Returns the keys that arrived."""
+        async with self._arrivals:
+            return await self._check_arrivals()
+
+    async def _check_arrivals(self) -> list[str]:
         if not self.tracked:
             return []
         await self.index.refresh()

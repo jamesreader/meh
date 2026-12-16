@@ -1,3 +1,4 @@
+import asyncio
 import json
 from datetime import datetime, timedelta, timezone
 
@@ -80,6 +81,7 @@ class FakePlex:
         return [{"id": "1", "type": "movie"}, {"id": "2", "type": "show"}]
 
     async def section_guids(self, sid):
+        await asyncio.sleep(0)  # a real request yields: lets concurrent checks interleave
         return [m for m in self.library if (m["type"] == "movie") == (sid == "1")]
 
     async def refresh_section(self, sid):
@@ -205,4 +207,19 @@ async def test_a_quality_pick_never_pins_the_folder(tmp_path):
         r.forget_defaults()
         d = await r.defaults("movie")
         assert (d["root"], d["pinned_root"], d["profile"], d["pinned_profile"]) == ("/mnt/mormedia/Media/Movies", False, 4, False)
+        await r.close()
+
+
+async def test_its_here_once_when_everything_asks_at_once(tmp_path):
+    """The poll, Plex's socket and a webhook can all look for the same import at the same moment."""
+
+    log, events = [], []
+    r, plex, http = await make(tmp_path, log, events)
+    async with http:
+        await r.get_it(TitleKey.parse("movie:tmdb:438631"))
+        plex.library.append({"ratingKey": "77", "type": "movie", "Guid": [{"id": "tmdb://438631"}]})
+        results = await asyncio.gather(r.check_arrivals(), r.check_arrivals(), r.check_arrivals())
+        assert sorted(map(len, results)) == [0, 0, 1]
+        assert [e for e in events if e["type"] == "arrival"] == [
+            {"type": "arrival", "key": "movie:tmdb:438631", "id": "77", "title": "Dune"}]
         await r.close()

@@ -1,16 +1,17 @@
 """Run the daemon: python -m mehd"""
 
-import uvicorn
+import asyncio
 
 from .app import create_app
 from .config import Settings
 from .health import setup_logging
+from .webhook import serve_both
 
 
 def main() -> None:
     setup_logging()
     settings = Settings.from_env()
-    uvicorn.run(create_app(settings), host=settings.host, port=settings.port, log_level="info")
+    asyncio.run(serve_both(create_app(settings), settings))
 
 
 if __name__ == "__main__":

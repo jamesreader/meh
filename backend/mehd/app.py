@@ -191,6 +191,7 @@ class Daemon:
                                       load=lambda: self.state.get("display_original"))
         self.index: PlexIndex | None = None
         self.live: PlexLive | None = None  # Plex's notification socket
+        self.tasks: set[asyncio.Task] = set()  # fire-and-forget work (webhooks), kept from the GC
         self.reclinarr: Reclinarr | None = None
         self.matchcheck: MatchCheck | None = None
         self.run_background = True  # tests turn the timed jobs off
@@ -278,6 +279,14 @@ class Daemon:
         await self.events.broadcast({"type": "switch-learn", "key": code, "label": key_label(code), "error": error})
 
     # ---- Plex's library changing --------------------------------------------------------------
+
+    def webhook(self, payload: dict[str, Any]) -> None:
+        """Radarr or Sonarr says something imported: Plex scans, and the arrival is looked for."""
+        if self.reclinarr is None:
+            return
+        task = asyncio.create_task(self.reclinarr.on_webhook(payload), name="reclinarr-webhook")
+        self.tasks.add(task)
+        task.add_done_callback(self.tasks.discard)
 
     async def on_library_change(self) -> None:
         """Plex got (or lost) something: the title index catches up, a tracked Get It that's in
@@ -809,11 +818,10 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
 
     @app.post("/api/reclinarr/webhook")
     async def reclinarr_webhook(payload: dict[str, Any]) -> dict[str, Any]:
-        """Radarr/Sonarr → Settings → Connect → Webhook (On Import) points here."""
-        r = reclinarr()
-        task = asyncio.create_task(r.on_webhook(payload), name="reclinarr-webhook")
-        background.add(task)
-        task.add_done_callback(background.discard)
+        """The same webhook, from this box only. Radarr and Sonarr elsewhere reach it through the
+        webhook listener (mehd/webhook.py), which wants the token."""
+        reclinarr()
+        daemon().webhook(payload)
         return {"ok": True}
 
     @app.get("/api/reclinarr")
