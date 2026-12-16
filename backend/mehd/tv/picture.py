@@ -12,7 +12,7 @@ HDMI input:
 The menu closes itself after a few seconds, so every change replays the path from * in one go.
 A slider is set exactly without knowing where it was: press toward the end nearer the target until
 it must be there (110 presses, no pauses), then count back. From a value MEH. set itself, only the
-difference is pressed. Measured on the TV: ~0.1 s a counted press, ~0.06 s an unpaused one. A Roku update that moves menu items breaks this
+difference is pressed (to an end: the difference plus a few). Measured on the TV: ~0.1 s a counted press, ~0.06 s an unpaused one. A Roku update that moves menu items breaks this
 map; remap it the same way.
 """
 
@@ -29,6 +29,7 @@ TO_SCREEN = TO_PICTURE + ("Right",)
 TO_ADVANCED = TO_PICTURE + ("Down", "Down", "Right")
 FULL = 100
 CLAMP = FULL + 10  # to an end for sure, even if the TV drops a press or two at full speed
+SPARE = 5  # extra presses when heading to an end from a known value
 SCREEN_LIST = 10  # more presses than the screen-brightness list has choices
 PRESETS = {"night": {"backlight": 0}, "day": {"backlight": 50, "brightness": 50}}
 
@@ -109,15 +110,18 @@ class TvPicture:
                     at = i
                     v = sliders[name]
                     known = self.values.get(name)
-                    if v in (0, FULL) or known is None:
+                    if known is None:
                         # to the nearer end without pausing (extra presses there do nothing),
-                        # then count back: right wherever it was, and it re-syncs what MEH. knows
+                        # then count back: right wherever it was
                         end = "Left" if v <= FULL // 2 else "Right"
                         await self._press(end, CLAMP, 0)
                         await self._press("Right" if end == "Left" else "Left", v if end == "Left" else FULL - v)
+                    elif v in (0, FULL):
+                        # to an end from where MEH. left it, a few spare presses so it lands there even
+                        # if the remote moved it a little (James: 110 every time took far too long)
+                        await self._press("Left" if v == 0 else "Right", abs(v - int(known)) + SPARE, 0)
                     else:
-                        # MEH. set it last: just the difference (the remote's own menu would fool this;
-                        # a 0 or 100 puts it right again)
+                        # MEH. set it last: just the difference
                         await self._press("Right" if v > known else "Left", abs(v - int(known)))
                     self._remember(**{name: v})
         return self.values

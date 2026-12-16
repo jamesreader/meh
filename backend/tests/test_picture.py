@@ -43,8 +43,8 @@ async def test_a_slider_is_set_exactly_from_wherever_it_was():
     assert p.tv.keys == TO_ADVANCED + ["Right"] * 40 + ["Down"] + ["Right"] * 110 + ["Left"] * 20
     assert p.values == {"backlight": 70, "brightness": 80}
     p.tv.keys.clear()
-    await p.set(backlight=0)  # an end: all the way, whatever MEH. thought it was
-    assert p.tv.keys == TO_ADVANCED + ["Left"] * 110
+    await p.set(backlight=0)  # an end, from 70: the distance plus a few spare, not 110
+    assert p.tv.keys == TO_ADVANCED + ["Left"] * 75
 
 
 async def test_steps_presets_and_the_screen_list():
