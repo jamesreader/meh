@@ -74,7 +74,7 @@ deploy: ui vendor buildinfo
 	rsync -az build/BUILD $(DEPLOY_HOST):meh/BUILD
 	@# builds the native shell (when its packages are there), installs the units, restarts mehd
 	ssh $(DEPLOY_HOST) 'sh ~/meh/deploy/finish.sh'
-	@echo "mehd is running on $(DEPLOY_HOST). The UI is not on the TV; to show it: systemctl --user start meh-ui"
+	@echo "mehd is running on $(DEPLOY_HOST). A UI already on the TV reloads itself once nothing plays (not up? systemctl --user start meh-ui)"
 
 # ---- deploy-by-git: install on this machine ------------------------------------------------------
 # On the box itself, from a clone (deploy/install.sh makes ~/meh-src, deploy/update.sh pulls and
