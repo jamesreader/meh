@@ -1,13 +1,19 @@
-# User unit for the MEH daemon (Phase 1). Install to ~/.config/systemd/user/ on the TV box.
+# User unit for the MEH. daemon. `make deploy` installs it to ~/.config/systemd/user/ on the TV box.
+# No venv needed: the dependencies ship pre-built in ~/meh/vendor (the box's Python has no ensurepip).
 [Unit]
-Description=MEH media center daemon
+Description=MEH. media center daemon
 After=network-online.target pipewire.service
 
 [Service]
 WorkingDirectory=%h/meh/backend
-ExecStart=%h/meh/backend/.venv/bin/python -m mehd
+Environment=PYTHONPATH=%h/meh/backend:%h/meh/vendor
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/usr/bin/python3 -m mehd
 Environment=MEH_UI_DIR=%h/meh/frontend/dist
-# Box-specific settings (TV address, fixed Plex URL...) go in this file, not in the repo.
+# mpv draws on the TV's X screen, and the Plex HTPC / MEH. switch raises windows there.
+Environment=DISPLAY=:0
+Environment=XAUTHORITY=%h/.Xauthority
+# Box-specific settings (TV address, fixed Plex URL, remote name...) go in this file, not in the repo.
 EnvironmentFile=-%h/.config/meh/env
 Restart=on-failure
 RestartSec=3

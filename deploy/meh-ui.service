@@ -1,0 +1,19 @@
+# The MEH. UI in a kiosk browser on the TV. `make deploy` installs this but does not enable or
+# start it: putting MEH. on the TV is a choice made at the TV.
+#   systemctl --user start meh-ui     # first look
+#   systemctl --user enable meh-ui    # start it with the session from then on
+[Unit]
+Description=MEH. UI (kiosk browser on the TV)
+Wants=mehd.service
+After=mehd.service
+
+[Service]
+Environment=DISPLAY=:0
+Environment=XAUTHORITY=%h/.Xauthority
+EnvironmentFile=-%h/.config/meh/env
+ExecStart=%h/meh/deploy/meh-ui.sh
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target
