@@ -26,13 +26,14 @@ export const isMenuKey = (key: string | undefined): boolean => !!key && /^(tab|s
  * from the start, up to this screen's menu item; from the menu, on to the next handler (App:
  * Home from a library, nothing on Home). `startOf` names the first item of whatever holds `key`.
  */
-export function useBackToMenu(startOf: (key: string) => string | null, menuKey: string): void {
+export function useBackToMenu(startOf: (key: string) => string | null, menuKey: string, toTop?: () => void): void {
   useBack(() => {
     const key = getCurrentFocusKey();
     if (!key || isMenuKey(key)) return false;
     const start = startOf(key);
     if (start && start !== key && doesFocusableExist(start)) {
       setFocus(start);
+      toTop?.(); // the whole way up, header and all, not just far enough to show the first title
       return;
     }
     if (!doesFocusableExist(menuKey)) return false;

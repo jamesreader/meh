@@ -18,8 +18,19 @@ export function letterOffsets(letters: Letter[], desc: boolean): { letter: Lette
   });
 }
 
-function Jump({ letter, active, onPress }: { letter: Letter; active: boolean; onPress: () => void }) {
-  const { ref, focused } = useFocusable<HTMLButtonElement>({ focusKey: `jump:${letter.key}`, onEnterPress: onPress });
+function Jump({ letter, active, first, last, onPress }: {
+  letter: Letter;
+  active: boolean;
+  first: boolean;
+  last: boolean;
+  onPress: () => void;
+}) {
+  // The right edge of the screen: Right goes nowhere, and Up/Down stop at the ends of the bar.
+  const { ref, focused } = useFocusable<HTMLButtonElement>({
+    focusKey: `jump:${letter.key}`,
+    onEnterPress: onPress,
+    onArrowPress: (d) => d !== "right" && !(first && d === "up") && !(last && d === "down"),
+  });
   return (
     <button ref={ref} className={`jump${focused ? " focused" : ""}${active ? " active" : ""}`} onClick={onPress}
       aria-label={`Jump to ${letter.title}`}>
@@ -49,8 +60,9 @@ export function JumpBar({ letters, desc, current, onJump }: {
   return (
     <FocusContext.Provider value={focusKey}>
       <nav ref={ref} className="jumpbar" aria-label="Jump to letter">
-        {stops.map(({ letter, offset }) => (
-          <Jump key={letter.key} letter={letter} active={letter.key === here} onPress={() => onJump(offset)} />
+        {stops.map(({ letter, offset }, i) => (
+          <Jump key={letter.key} letter={letter} active={letter.key === here} first={i === 0} last={i === stops.length - 1}
+            onPress={() => onJump(offset)} />
         ))}
       </nav>
     </FocusContext.Provider>

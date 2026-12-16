@@ -48,13 +48,20 @@ h1, h2, h3 { margin: 0; }
   transition: background 150ms var(--ease), color 150ms var(--ease);
 }
 .tab.active { color: var(--fg); }
+.tab-iconic { display: inline-flex; align-items: center; padding-inline: 0.85rem; }
+.tab:not(.tab-iconic) + .tab-iconic { margin-left: auto; } /* Search, Settings: right, by the clock */
+.tab-icon { width: 1.6rem; height: 1.6rem; flex: none; }
+.tab-label { display: grid; grid-template-columns: 0fr; opacity: 0; margin-left: 0;
+  transition: grid-template-columns 200ms var(--ease), opacity 160ms var(--ease), margin-left 200ms var(--ease); }
+.tab-label > span { overflow: hidden; min-width: 0; white-space: nowrap; }
+.tab.focused .tab-label { grid-template-columns: 1fr; opacity: 1; margin-left: 0.6rem; }
 .tab.focused { background: var(--fg); color: var(--bg); }
 .clock { font-size: 1.4rem; color: var(--muted); font-variant-numeric: tabular-nums; }
 .clock-corner { position: fixed; top: 1.8rem; right: var(--gutter); z-index: 4; }
 
 /* side menu (Plex-style, the default): a rail of icons that opens over the screen while focused */
 .app.menu-side { --rail: 6.4rem; }
-.menu-side .home, .menu-side .library, .menu-side .settings { padding-left: var(--rail); }
+.menu-side .home, .menu-side .library, .menu-side .settings, .menu-side .search { padding-left: var(--rail); }
 .menu-side .library-scroll, .menu-side .settings-body { padding-top: 1.2rem; }
 /* The nav box itself always stays rail-wide (spatial navigation measures it: Right from the open
    menu must find the screen beside it); the open panel is drawn by ::before, over the screen. */
@@ -179,6 +186,29 @@ h1, h2, h3 { margin: 0; }
 .library.has-jumpbar .library-scroll { padding-right: calc(var(--gutter) + 2.6rem); }
 .library-scroll .group-row { margin: 0 calc(-1 * var(--gutter)); }
 .row-placeholder { height: 22rem; }
+
+/* search: keyboard on the left, results as rows on the right */
+.search { height: 100vh; display: flex; flex-direction: column; }
+.search-body { flex: 1; display: flex; min-height: 0; }
+.search-side { flex: 0 0 30rem; padding: 2.4rem 0 0 var(--gutter); }
+.search-query {
+  display: flex; align-items: center; gap: 0.8rem; min-height: 3rem; padding: 0.4rem 0 0.8rem; margin-bottom: 1.6rem;
+  font-size: 2rem; font-weight: 650; white-space: nowrap; overflow: hidden; border-bottom: 0.15rem solid rgb(255 255 255 / 0.25);
+}
+.search-query.empty { color: var(--muted); }
+.search-query-icon { width: 1.8rem; height: 1.8rem; flex: none; color: var(--muted); }
+.caret { width: 0.15rem; height: 2rem; background: var(--accent); flex: none; animation: caret-blink 1s steps(1) infinite; }
+@keyframes caret-blink { 50% { opacity: 0; } }
+.keyboard { display: grid; grid-template-columns: repeat(6, 1fr); gap: 0.5rem; }
+.key {
+  height: 3.6rem; border: 0; border-radius: 0.6rem; background: rgb(255 255 255 / 0.07); color: var(--fg);
+  font: inherit; font-size: 1.5rem; font-weight: 600; display: grid; place-items: center; padding: 0;
+  transition: transform 120ms var(--ease), background 120ms var(--ease), color 120ms var(--ease);
+}
+.key-wide { grid-column: span 4; font-size: 1.2rem; }
+.key.focused { background: var(--fg); color: var(--bg); transform: scale(1.08); }
+.key-icon { width: 1.6rem; height: 1.6rem; }
+.search-results { flex: 1; min-width: 0; overflow-y: auto; scrollbar-width: none; padding: 0.6rem 0 30vh; scroll-padding-block: 2rem; }
 
 /* A-Z jump bar, down the right of a title-sorted library */
 .jumpbar {

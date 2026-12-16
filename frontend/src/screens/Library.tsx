@@ -6,7 +6,7 @@ import { Backdrop } from "../components/Backdrop";
 import { Button } from "../components/Button";
 import { Grid, gridCardKey } from "../components/Grid";
 import { JumpBar, letterOf } from "../components/JumpBar";
-import { MainNav, MenuContext, menuItemKey } from "../components/MainNav";
+import { MainNav, MenuContext, menuItemKey, useReselect } from "../components/MainNav";
 import { Picker, type PickerOption } from "../components/Picker";
 import { Row, cardKey } from "../components/Row";
 import { useCopy } from "../copy";
@@ -186,11 +186,24 @@ export function Library({ sectionId, title, kind, sections }: {
   // ---- focus and Back --------------------------------------------------------------------------
   useInitialFocus(view.group ? firstRow !== null : items.length > 0,
     () => (view.group ? firstRow ?? "lib-sort" : gridCardKey(gridKey, 0)));
+  const toTop = () => ref.current?.scrollTo({ top: 0, behavior: "smooth" });
   useBackToMenu((key) => {
     if (key.startsWith(`${gridKey}:`)) return gridCardKey(gridKey, 0);
     for (const [rowKey, first] of firsts.current) if (key.startsWith(`${rowKey}:`)) return first;
     return null;
-  }, menuItemKey(menu, gridKey));
+  }, menuItemKey(menu, gridKey), () => !view.group && toTop());
+
+  // OK on this library's own menu item: back to the top, smoothly; focus stays on the menu, and
+  // Down from it lands on the first poster (James), not wherever the grid was left.
+  useReselect(gridKey, () => {
+    const back = menuItemKey(menu, gridKey);
+    const first = view.group ? firstRow : gridCardKey(gridKey, 0);
+    if (first) {
+      setFocus(first); // the grid (or rows) now remembers the first title
+      setFocus(back);
+    }
+    toTop();
+  });
 
   // ---- the controls ----------------------------------------------------------------------------
   const sortTitle = sorts.find((s) => s.key === view.sort)?.title ?? "Title";
@@ -230,7 +243,8 @@ export function Library({ sectionId, title, kind, sections }: {
     <FocusContext.Provider value={focusKey}>
       <div className={`library${showJump && letters.length > 1 ? " has-jumpbar" : ""}`}>
         <Backdrop url={focused?.backdrop} dim />
-        <MainNav sections={sections} current={gridKey} />
+        <MainNav sections={sections} current={gridKey} rightOf="lib-controls"
+          below={view.group ? firstRow ?? undefined : `grid:${gridKey}`} />
         <div ref={ref} className="library-scroll">
           <header className="library-head">
             <h1>{title}</h1>

@@ -1,5 +1,5 @@
 import { FocusContext, doesFocusableExist, setFocus, useFocusable } from "@noriginmedia/norigin-spatial-navigation";
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import type { Section } from "../api/types";
 import { isMenuKey } from "../nav/focus";
 import { useNav, type Route } from "../nav/router";
@@ -19,6 +19,21 @@ interface Dest {
 /** The focus key of a destination's item in the main menu, for the style in use. */
 export const menuItemKey = (style: MenuStyle, dest: string): string => `${style === "top" ? "tab" : "side"}:${dest}`;
 
+/** OK on the menu item of the screen you're already on (a library scrolls back to the top). */
+const RESELECT = "meh:reselect";
+function reselect(dest: string): void {
+  window.dispatchEvent(new CustomEvent(RESELECT, { detail: dest }));
+}
+export function useReselect(dest: string, handler: () => void): void {
+  const ref = useRef(handler);
+  ref.current = handler;
+  useEffect(() => {
+    const on = (e: Event) => (e as CustomEvent<string>).detail === dest && ref.current();
+    window.addEventListener(RESELECT, on);
+    return () => window.removeEventListener(RESELECT, on);
+  }, [dest]);
+}
+
 function destinations(sections: Section[]): Dest[] {
   return [
     { key: "home", label: "Home", icon: "home", route: { name: "home" } },
@@ -26,6 +41,7 @@ function destinations(sections: Section[]): Dest[] {
       key: `lib-${s.id}`, label: s.title, icon: s.type === "show" ? "show" : "film",
       route: { name: "library", sectionId: s.id, title: s.title, kind: s.type },
     })),
+    { key: "search", label: "Search", icon: "search", route: { name: "search" } },
     { key: "settings", label: "Settings", icon: "gear", route: { name: "settings" } },
   ];
 }
@@ -40,7 +56,7 @@ export function Clock({ className = "clock" }: { className?: string }) {
 }
 
 /** The main menu for a browse screen (Home, a library, Settings), in the style picked in Settings. */
-export function MainNav(props: { sections: Section[]; current: string }) {
+export function MainNav(props: { sections: Section[]; current: string; rightOf?: string; below?: string }) {
   const { top } = useNav();
   // OK on a menu item opens that screen with focus still on the item (James: switching libraries
   // shouldn't mean climbing back out of a grid first).
@@ -54,19 +70,50 @@ export function MainNav(props: { sections: Section[]; current: string }) {
   return useContext(MenuContext) === "top" ? <TopNav {...props} /> : <SideNav {...props} />;
 }
 
-function Tab({ label, active, focusKey, onPress }: { label: string; active: boolean; focusKey: string; onPress: () => void }) {
-  const { ref, focused } = useFocusable<HTMLButtonElement>({ focusKey, onEnterPress: onPress });
+// The menu is the edge of the screen: nothing is above the top bar or left of the side menu, so
+// those presses stop here instead of letting geometry find something (James: Up from a tab wandered).
+const notUp = (direction: string) => direction !== "up";
+const notLeft = (direction: string) => direction !== "left";
+
+function Tab({ label, icon, active, focusKey, onPress, onArrowPress = notUp }: {
+  label: string;
+  icon?: IconName; // an icon-only tab (Search, Settings): the label opens out only while focused
+  active: boolean;
+  focusKey: string;
+  onPress: () => void;
+  onArrowPress?: (direction: string) => boolean;
+}) {
+  const { ref, focused } = useFocusable<HTMLButtonElement>({ focusKey, onEnterPress: onPress, onArrowPress });
   return (
-    <button ref={ref} type="button" tabIndex={-1} onClick={onPress}
-      className={`tab${active ? " active" : ""}${focused ? " focused" : ""}`}>
-      {label}
+    <button ref={ref} type="button" tabIndex={-1} onClick={onPress} aria-label={label}
+      className={`tab${icon ? " tab-iconic" : ""}${active ? " active" : ""}${focused ? " focused" : ""}`}>
+      {icon ? <><Icon name={icon} className="tab-icon" /><span className="tab-label"><span>{label}</span></span></> : label}
     </button>
   );
 }
 
+/** Search and Settings sit at the right of the top bar as icons, like Plex. */
+const ICON_TABS = new Set(["search", "settings"]);
+
 /** MEH. · Home · Movies · TV Shows · Settings, and the time. Up from the top row lands here. */
-function TopNav({ sections, current }: { sections: Section[]; current: string }) {
+function TopNav({ sections, current, rightOf, below }: {
+  sections: Section[];
+  current: string;
+  rightOf?: string;
+  below?: string;
+}) {
   const nav = useNav();
+  const dests = destinations(sections);
+  // Down: straight into the screen (`below`), not whatever geometry finds while it's still
+  // scrolling. Right from the last tab: the screen's own controls row (a library's Sort/Group).
+  const arrow = (last: boolean) => (d: string) => {
+    const to = d === "down" ? below : d === "right" && last ? rightOf : undefined;
+    if (to && doesFocusableExist(to)) {
+      setFocus(to);
+      return false;
+    }
+    return notUp(d);
+  };
   const { ref, focusKey } = useFocusable<HTMLElement>({ focusKey: "topnav", trackChildren: true, saveLastFocusedChild: false,
     preferredChildFocusKey: `tab:${current}` });
   return (
@@ -74,9 +121,10 @@ function TopNav({ sections, current }: { sections: Section[]; current: string })
       <nav ref={ref} className="topnav">
         <div className="logo">MEH.</div>
         <div className="tabs">
-          {destinations(sections).map((t) => (
-            <Tab key={t.key} label={t.label} active={current === t.key} focusKey={`tab:${t.key}`}
-              onPress={() => current !== t.key && nav.root(t.route, `tab:${t.key}`)} />
+          {dests.map((t, i) => (
+            <Tab key={t.key} label={t.label} icon={ICON_TABS.has(t.key) ? t.icon : undefined} active={current === t.key}
+              focusKey={`tab:${t.key}`} onArrowPress={arrow(i === dests.length - 1)}
+              onPress={() => (current === t.key ? reselect(t.key) : nav.root(t.route, `tab:${t.key}`))} />
           ))}
         </div>
         <Clock />
@@ -86,7 +134,7 @@ function TopNav({ sections, current }: { sections: Section[]; current: string })
 }
 
 function SideItem({ dest, active, focusKey, onPress }: { dest: Dest; active: boolean; focusKey: string; onPress: () => void }) {
-  const { ref, focused } = useFocusable<HTMLButtonElement>({ focusKey, onEnterPress: onPress });
+  const { ref, focused } = useFocusable<HTMLButtonElement>({ focusKey, onEnterPress: onPress, onArrowPress: notLeft });
   return (
     <button ref={ref} type="button" tabIndex={-1} onClick={onPress} aria-label={dest.label}
       className={`side-item${active ? " active" : ""}${focused ? " focused" : ""}`}>
@@ -108,7 +156,7 @@ function SideNav({ sections, current }: { sections: Section[]; current: string }
   const settings = dests.pop()!;
   const item = (d: Dest) => (
     <SideItem key={d.key} dest={d} active={current === d.key} focusKey={`side:${d.key}`}
-      onPress={() => current !== d.key && nav.root(d.route, `side:${d.key}`)} />
+      onPress={() => (current === d.key ? reselect(d.key) : nav.root(d.route, `side:${d.key}`))} />
   );
   return (
     <FocusContext.Provider value={focusKey}>
