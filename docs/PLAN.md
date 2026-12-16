@@ -177,30 +177,43 @@ Sources are matched on **external IDs**, not titles: Plex items carry `Guid` ent
   - **Themed OSD:** mpv draws nothing over the video (`osd-level=0`); MEH.'s own controls cover pause and seeking.
   - **Transcode fallback:** when mpv can't open a file, Plex's transcoder takes over from the same spot (HLS, H.264 up to 1080p, audio copied where possible), with a toast saying so.
 
-### Phase 4: the title page
+### Phase 4: the title page *(built 2026-12-16)*
 - `titles/` merge layer keyed by external IDs; one title page for movies and shows; the dynamic primary button (Plex-only states first)
 - Unified search: one box, results grouped by state (Have it, Can get it, On YouTube)
 - Built 2026-12-16: `mehd/titles.py` (keys `movie:tmdb:…` / `show:tvdb:…`, a Plex index by external id from one `includeGuids` listing per library, ~1 s for 2,000 movies, cached 10 min); Plex title pages carry their key; `GET /api/titles/{key}` gives the primary button's state; `/api/search` = Plex's results plus **Can get it** (Radarr/Sonarr finds Plex doesn't have). On YouTube joins with Phase 5.
 - **Match check** (James, 2026-12-15: Plex's matches "are usually good but when they're not they're very not"). 300 went to a bikini parody twice: Plex re-adds an upgraded file under a new id and guesses again from the name. First line: Radarr/Sonarr put `{tmdb-…}`/`{tvdb-…}` in folder names, so Plex matches on the id. Second: mehd reviews new and changed matches against the file (name, year, runtime, the agent's ids, whether the match has a poster or cast), asks the local LLM only about the doubtful ones, fixes the clear cases with Fix match and lists the rest for James. Fix match itself shipped 2026-12-15 (title page → More).
+- **Match check built 2026-12-16** (`mehd/matchcheck.py`, Settings → Match check). Each movie's Plex match is checked against the folder's own `{tmdb-…}`/`{imdb-…}` tag and against what Radarr downloaded that folder for; a clear disagreement is **wrong** with a known fix (one press: Fix to …), a name or year that doesn't fit is **doubtful**, and only those go to the local LLM (`MEH_LLM_URL`) for a second opinion. Where Radarr and Plex picked different films with the same name, James picks (it's listed, never fixed by itself). Report-only by default; "Fixes clear cases itself" is a switch for James. Runs 2 minutes after start, then every 6 hours over what was added or changed. First run on FuturePlex: 1,970 movies in 14 s, 24 to look at (e.g. Everything Must Go matched as "Welcome to Dopeland", Pearl as its making-of documentary, The Grey / The Gentlemen / Knock Knock matched to year-less duplicates).
 
-### Phase 5: YouTube
+### Phase 5: YouTube *(built 2026-12-16)*
 - **YouTube is a first-class source, not a sidebar** (James, 2026-12-15): everything you'd do on youtube.com, from the couch. Search, browse, home feed, subscriptions, watch history, playlists, channels, and the write actions too: **like, subscribe/unsubscribe, save to playlist / Watch later**. Watch progress syncs back to his account.
 - James has **YouTube Premium**, so MEH. signs in with his Google account (TV-style device code: "go to google.com/device and enter ABCD-EFGH") and gets the real thing. Premium means no ads and the higher-bitrate 1080p streams.
 - Trailers, reviews and related videos on title pages; **YouTube clips on person pages** (interviews, talk-show spots) next to their library titles; SponsorBlock as an option
 - **Trailer Park** (James, 2026-12-15): a lean-back mode that just plays trailers, one after another. Channels: **Coming soon** (latest trailers for upcoming releases), **genre** (horror, sci-fi…), **time period** (80s, 90s…), and more of the same kind. The title of each trailer is on screen with one button to act on it: Get It (Reclinarr), Play if it's in the library, Watch later. Skip moves on; it never plays the same trailer twice in a session.
 
-### Phase 6: Reclinarr *(built 2026-12-16; live once its keys are on the box)*
+- Built 2026-12-16 (`mehd/youtube/`, `screens/YouTube.tsx`): a YouTube tab (your feeds when signed in, else trending-style rows), a YouTube row on Home, title pages ("On YouTube": trailers, reviews), person pages (interviews) and search; channels and playlists; plays through mpv's ytdl hook with the vendored yt-dlp + deno (AV1 avoided: the Ryzen iGPU can't decode it). Sign-in: Google's TV device code (like, subscribe, your playlists, save to playlist) once James makes an OAuth client; his feeds (home, subscriptions, Watch later, history) and Premium streams need a cookies file instead, since Google closes those to apps. SponsorBlock: off / skip button / skip automatically. **Trailer Park** with ten channels, the trailer's title matched to Radarr/Plex for Play the movie / Get It / On its way, Watch later, Next; never repeats a trailer in a session.
+
+### Phase 6: Reclinarr *(built 2026-12-16; live on the box with Radarr; Sonarr waits for its key)*
 - Radarr/Sonarr lookup feeding title pages for things you don't have
 - Get It (with Undo), the TV monitor choices, Acquiring… progress, Wanted/release dates
 - Import webhooks → **It's here.** notification; Lidarr later
 - Built (`backend/mehd/reclinarr/`, `screens/RemoteTitle.tsx`): title states play / get / wanted (with the next home release date, or "In cinemas") / acquiring (queue progress, ETA) / almost (Plex nudged to scan); Get It with a 10 s Undo button; shows get "Choose seasons" (Everything / Latest season / Just new episodes); defaults in Settings → Reclinarr (quality and folder per service, worked out as the library's most-used profile and the MorMedia folder until changed); what you Get is tracked across restarts and polled every 30 s until Plex has it, then **It's here.**; `POST /api/reclinarr/webhook` takes Radarr/Sonarr's Connect → Webhook (On Import) to make that immediate. Checked read-only against the real Radarr (lookups, queue, profiles, folders); Get It itself only in tests and `?demo=1`.
 - To switch it on: `MEH_RADARR_URL`/`MEH_RADARR_KEY` and `MEH_SONARR_URL`/`MEH_SONARR_KEY` in `~/.config/meh/env` on the box (James), then optionally the webhooks.
 
-### Phase 7: voice
+### Phase 7: voice *(built 2026-12-16; waits for the voice remote)*
 - Push-to-talk from the voice remote's USB mic → Granite STT on daedalus (home LLM box, over the tailnet) → intent through the local LLM gateway → actions: play, get, search, transport, TV volume and power
+- Built (`mehd/voice/`, `components/VoiceBubble.tsx`): hold the talk button (learned in Settings → Voice like the switch button) or tap it and speak, or press Talk on the search keyboard. mehd records 16 kHz mono through `pw-record` (`MEH_VOICE_MIC` picks the mic), ends on release or after 0.9 s of quiet, and sends it to Granite (`MEH_STT_URL`). Everyday commands (pause, louder, skip ahead five minutes, next episode, turn off the TV, go home) are matched on the spot; anything naming a title goes to the LLM with the library titles that sound closest, so it fixes mishearings toward what's here ("the bare" → The Bear). Play uses Plex's On Deck for a show, or the season and episode said; **Get never adds by voice**: it opens the page with Get It in focus. A bubble over everything (video too) shows Listening, what it heard and what it did.
+- Measured 2026-12-16: Granite with a plain prompt transcribes a command in 0.1–0.3 s; the LLM step takes ~0.6 s; "get me doon part 3" → Dune: Part Three's page in 0.9 s end to end. **Granite's keyword list hurts:** past ~250 library titles it loops ("all at once all at once…") and invents words, a slot holds only 8,192 tokens, and even three keywords leaked into "pause". So no keyword list; names are fixed after transcription.
+- Names match loosely (accents, punctuation, "the", number words, Roman numerals) but never across sequel numbers ("Dune Part 3" is not Part Two), short names ("Alien" is not "Aliens") or word shapes ("severence" is not "Deliverance"). With no kind said, the newer of a same-named movie and show wins.
+- Still to do with the remote in hand: check its dongle is a USB Audio Class mic, set the talk button, and try it from the couch. Spoken replies (TTS) are not built.
 
-### Phase 8: hardening
+### Phase 8: hardening *(built 2026-12-16)*
 - Packaging for a fresh mini PC; crash recovery, structured logs, health endpoint, deploy-by-git, the nightly restart folded into mehd
+- **Fresh mini PC:** `git clone https://github.com/jamesreader/meh ~/meh-src && ~/meh-src/deploy/install.sh --kiosk` installs the packages (sudo), builds everything into `~/meh`, starts mehd, enables lingering and the input group, and with `--kiosk` sets up the tty1 autologin X session with the MEH. UI (`deploy/kiosk/meh-x.sh`, lilfucker's proven Xorg + matchbox recipe with the HDMI watcher). Not yet run on a fresh machine.
+- **Deploy-by-git:** `deploy/update.sh` on the box pulls main and runs `make install` (build on the box, copy into `~/meh`, restart); `--check` only lists what's new. `make deploy` from a dev machine still works; both end in `deploy/finish.sh`.
+- **Crash recovery:** mehd is `Restart=on-failure`; the display's original mode is saved when a film switches the rate and put back on the next start, so a crash mid-film doesn't leave the TV at 23.98 Hz.
+- **Health:** `/api/health` stays the quick check; `/api/health/full` checks Plex, Radarr/Sonarr, speech-to-text, the LLM and the TV in parallel, with the player, memory, disk, the deployed commit and the last 20 warnings. Settings → System shows it.
+- **Logs:** journald as before; `MEH_LOG_FORMAT=json` for one JSON object per line.
+- **Nightly refresh** (in mehd, 04:10, `MEH_NIGHTLY=off|HH:MM`): when nothing has played for 30 minutes and the TV is off, quit the standalone mpv and restart the shell, only when MEH. has the screen. Plex HTPC's own 04:00 restart stays with its timer while Plex HTPC is on the box.
 
 ## Development workflow
 
@@ -208,6 +221,7 @@ Sources are matched on **external IDs**, not titles: Plex items carry `Guid` ent
 - `make dev` runs mehd and the Vite dev server; open the UI in a browser at 1920×1080 (`?demo=1` needs no daemon).
 - `make test` runs the backend tests (pytest) and the UI typecheck.
 - `make deploy` builds the UI and the Python dependencies, rsyncs to `~/meh` on the box named in `deploy.local`, and restarts `mehd`. It never starts the UI on the TV.
+- On the box itself (deploy-by-git): `deploy/update.sh` in the `~/meh-src` clone pulls main and runs `make install`.
 - CPU budget on lostandfound: 4 cores for builds and tests, one heavy job at a time.
 
 ## Open questions for James
@@ -219,4 +233,6 @@ None right now. Decided 2026-12-15: YouTube Premium with a Google sign-in; Recli
 - Link Plex on the TV box: the UI shows a 4-character code to enter at plex.tv/link.
 - Pick the remote button for the Plex HTPC ⇄ MEH. switch (Settings → Set button).
 - Tell us when the TV is free, for the first look and Spike A.
-- Phase 6: OK to point Radarr/Sonarr webhooks at mehd, and to put their API keys in `~/.config/meh/env` on the box.
+- Phase 6: OK to point Radarr/Sonarr webhooks at mehd, and to put their API keys in `~/.config/meh/env` on the box. (Radarr's is on the box since 2026-12-16; Sonarr's is not.)
+- Phase 5: a Google OAuth client ("TVs and Limited Input devices", YouTube Data API v3) for YouTube sign-in, and a cookies file for his feeds and Premium.
+- Phase 7: the voice remote, when it arrives.
