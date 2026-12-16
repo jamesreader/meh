@@ -127,6 +127,7 @@ h1, h2, h3 { margin: 0; }
   font-size: 1.25rem; line-height: 1.5; color: #f1f3f7; margin: 0.8rem 0 0;
   display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
 }
+.hero-cast { font-size: 1.15rem; color: var(--muted); margin-top: 0.6rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pill { border: 0.1rem solid currentColor; border-radius: 0.35rem; padding: 0 0.45rem; font-size: 1.05rem; line-height: 1.5; }
 .pill-quiet { border-color: rgb(255 255 255 / 0.25); }
 

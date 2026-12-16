@@ -1,8 +1,29 @@
+import { useEffect, useState } from "react";
+import { api } from "../api/client";
 import type { MediaItem } from "../api/types";
 import { duration } from "../util";
 
+/** The lead actors, text only (James). An episode gets its show's; fetched once focus settles. */
+function useStarring(item: MediaItem | undefined): string[] {
+  const id = item ? (item.type === "episode" && item.grandparent_id ? item.grandparent_id : item.id) : null;
+  const [got, setGot] = useState<{ id: string; names: string[] } | null>(null);
+  useEffect(() => {
+    if (!id) return;
+    let live = true;
+    const t = window.setTimeout(() => {
+      api.item(id).then((d) => live && setGot({ id, names: d.cast.slice(0, 4).map((p) => p.name) }), () => undefined);
+    }, 250); // not for every card flown past
+    return () => {
+      live = false;
+      window.clearTimeout(t);
+    };
+  }, [id]);
+  return got?.id === id ? got.names : [];
+}
+
 /** The title block at the top of Home: follows whatever card has focus (its art is the Backdrop). */
 export function Hero({ item }: { item: MediaItem | undefined }) {
+  const starring = useStarring(item);
   if (!item) return <header className="hero" />;
   const left = item.duration_ms - item.view_offset_ms;
   return (
@@ -17,6 +38,7 @@ export function Hero({ item }: { item: MediaItem | undefined }) {
           )}
         </div>
         <p>{item.summary}</p>
+        {starring.length > 0 && <div className="hero-cast">{starring.join(", ")}</div>}
       </div>
     </header>
   );
