@@ -153,6 +153,7 @@ async def test_a_youtube_video_plays_on_our_player_with_sponsorblock(tmp_path):
         await s.start("vid00000001", video=normalize_video(entry(1, "A video")))
         assert fake.sent("loadfile")[0][1] == "https://www.youtube.com/watch?v=vid00000001"
         assert "av01" in fake.props["ytdl-format"] and fake.props["ytdl-format"].startswith("bv*[vcodec!^=av01]")
+        assert fake.props["ytdl-raw-options"] == ""  # no cookies here: nothing marked watched
         await until(lambda: len(s.markers) == 2)
         assert [m["type"] for m in s.markers] == ["sponsor", "credits"]
         # in the sponsor segment: skipped on its own (auto); the outro waits for Skip

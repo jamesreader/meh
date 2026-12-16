@@ -205,6 +205,7 @@ const PARK_CHANNELS = [
 ];
 let yt: YouTubeStatus = { available: true, signed_in: false, can_sign_in: true, account: null, feeds: false, linking: false, sponsorblock: "button" };
 let savedForLater: MediaItem[] = [];
+const DEMO_PLAYLISTS = [{ id: "PLdemo00001", title: "Knife sharpening", count: 12 }, { id: "PLdemo00002", title: "Lawn stuff", count: 7 }];
 let liked = new Set<string>();
 let subscribed = new Set<string>();
 let park: { channel: string; title: string; queue: typeof TRAILERS; match: ParkView["match"] } | null = null;
@@ -281,7 +282,12 @@ export const demoApi: Api = {
       { id: "yt.more", title: "Because you watch Studio Notes", items: [...VIDEOS].reverse() },
     ],
     trailer_park: PARK_CHANNELS,
+    channels: yt.signed_in ? [{ id: "UCdemo1", title: "Studio Notes", thumb: art("Studio Notes", 240, 240) },
+      { id: "UCdemo2", title: "Edge Lab", thumb: art("Edge Lab", 240, 240) }, { id: "UCdemo3", title: "Yard Science", thumb: null }] : [],
+    playlists: yt.signed_in ? DEMO_PLAYLISTS : [],
   }, 400),
+  youtubePlaylists: () => later({ items: DEMO_PLAYLISTS }, 150),
+  saveToPlaylist: () => later({ ok: true }, 150),
   youtubeSearch: (q) => later({ items: VIDEOS.filter((v) => v.title.toLowerCase().includes(q.toLowerCase().slice(0, 3))).concat(VIDEOS.slice(0, 3)) }, 700),
   youtubeAbout: (title) => later({ items: [video(30, `${title} | Official Trailer`, "Studio", 2.5), video(31, `${title} | Teaser`, "Studio", 1.2),
     video(32, `${title} Review`, "Critics Corner", 14)] }, 600),

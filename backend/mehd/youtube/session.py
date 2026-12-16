@@ -73,7 +73,8 @@ class YouTubeSession(PlaybackSession):
             await self.mpv.set("ytdl-format", YTDL_FORMAT)
             opts = f"ytdl_hook-ytdl_path={ytdlp_path()}"
             await self.mpv.set("script-opts", opts)
-            await self.mpv.set("ytdl-raw-options", f"cookies={cookies()}" if cookies() else "")
+            # signed in by cookies: his own Premium streams, and what he watches lands in his YouTube history
+            await self.mpv.set("ytdl-raw-options", f"cookies={cookies()},mark-watched=" if cookies() else "")
             await self.mpv.set("audio-spdif", "")
         res = await self.mpv.load(watch_url(video_id), None, self.title)
         if isinstance(res, dict) and isinstance(res.get("playlist_entry_id"), int):

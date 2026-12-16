@@ -160,6 +160,9 @@ class YouTube:
     async def channel(self, channel_id: str, limit: int = 30) -> list[dict[str, Any]]:
         return await self._list(f"https://www.youtube.com/channel/{channel_id}/videos", limit)
 
+    async def playlist(self, playlist_id: str, limit: int = 100) -> list[dict[str, Any]]:
+        return await self._list(f"https://www.youtube.com/playlist?list={playlist_id}", limit)
+
     @property
     def signed_in(self) -> bool:
         return cookies() is not None

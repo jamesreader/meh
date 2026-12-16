@@ -221,3 +221,4 @@ def test_youtube_without_an_account(tmp_path, plex_transport):
         c.delete("/api/youtube/later/abcdefghijk")
         assert c.get("/api/youtube/later").json()["items"] == []
         assert c.patch("/api/settings", json={"sponsorblock": "auto"}).json()["sponsorblock"] == "auto"
+        assert c.get("/api/youtube/playlist/x").status_code == 422

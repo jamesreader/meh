@@ -711,7 +711,13 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
         saved = d.later.items()
         if saved:
             rows.insert(1 if rows else 0, {"id": "yt.meh-later", "title": "Saved for later", "items": saved})
-        return {**yt_view(), "rows": rows, "trailer_park": TRAILER_CHANNELS}
+        channels: list[dict[str, Any]] = []
+        playlists: list[dict[str, Any]] = []
+        if d.google.signed_in:  # his subscriptions and playlists, from Google sign-in
+            got = await asyncio.gather(d.google.subscriptions(), d.google.playlists(), return_exceptions=True)
+            channels = [] if isinstance(got[0], BaseException) else got[0][:60]
+            playlists = [] if isinstance(got[1], BaseException) else got[1]
+        return {**yt_view(), "rows": rows, "trailer_park": TRAILER_CHANNELS, "channels": channels, "playlists": playlists}
 
     @app.get("/api/youtube/search")
     async def youtube_search(q: str = Query(..., min_length=2, max_length=200)) -> dict[str, Any]:
@@ -731,6 +737,10 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
     @app.get("/api/youtube/channel/{channel_id}")
     async def youtube_channel(channel_id: str = PathParam(pattern=r"^UC[A-Za-z0-9_-]{22}$")) -> dict[str, Any]:
         return {"items": await yt(daemon().youtube.channel(channel_id))}
+
+    @app.get("/api/youtube/playlist/{playlist_id}")
+    async def youtube_playlist(playlist_id: str = PathParam(pattern=r"^[A-Za-z0-9_-]{10,64}$")) -> dict[str, Any]:
+        return {"items": await yt(daemon().youtube.playlist(playlist_id))}
 
     @app.post("/api/youtube/play")
     async def youtube_play(req: YouTubePlay) -> dict[str, Any]:

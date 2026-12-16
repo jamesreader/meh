@@ -272,9 +272,21 @@ export interface YouTubeRow {
   title: string;
   items: MediaItem[];
 }
+export interface YouTubeChannel {
+  id: string;
+  title: string;
+  thumb: string | null;
+}
+export interface YouTubePlaylist {
+  id: string;
+  title: string;
+  count: number;
+}
 export interface YouTubeHome extends YouTubeStatus {
   rows: YouTubeRow[];
   trailer_park: TrailerChannel[];
+  channels: YouTubeChannel[]; // his subscriptions (Google sign-in)
+  playlists: YouTubePlaylist[];
 }
 export interface VideoState {
   saved: boolean;

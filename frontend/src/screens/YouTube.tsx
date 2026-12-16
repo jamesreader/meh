@@ -30,6 +30,22 @@ export function ParkTile({ channel, focusKey, onPress }: { channel: TrailerChann
   );
 }
 
+/** One of his channels or playlists: OK opens its videos. */
+function ListTile({ focusKey, title, detail, thumb, onPress }: { focusKey: string; title: string; detail?: string; thumb?: string | null; onPress: () => void }) {
+  const { ref, focused } = useFocusable<HTMLDivElement>({ focusKey, onEnterPress: onPress, onFocus: (l) => scrollToFocus(l.node, "center") });
+  return (
+    <div className="card-wrap yt-list-wrap" onClick={onPress}>
+      <div ref={ref} className={`card yt-list${focused ? " focused" : ""}`} aria-label={title}>
+        {thumb ? <img src={thumb} alt="" loading="lazy" /> : <span className="yt-list-initials">{title.slice(0, 2)}</span>}
+      </div>
+      <div className="card-caption">
+        <div className="card-caption-title">{title}</div>
+        {detail && <div className="card-caption-sub">{detail}</div>}
+      </div>
+    </div>
+  );
+}
+
 /**
  * YouTube's tab: his own feeds when MEH. has his cookies (Recommended, Subscriptions, Watch later,
  * History), MEH.'s Saved for later, and Trailer Park. OK on a video plays it.
@@ -82,6 +98,22 @@ export function YouTube({ sections, startPark }: { sections: Section[]; startPar
             <Row key={r.id} rowKey={r.id} title={r.title} items={r.items} variant="landscape"
               onPress={(it) => openItem(nav, it)} onFocusItem={setHero} />
           ))}
+          {home && home.channels.length > 0 && (
+            <Row rowKey="yt-channels" title="Your channels" items={[]}>
+              {home.channels.map((c) => (
+                <ListTile key={c.id} focusKey={`ytc:${c.id}`} title={c.title} thumb={c.thumb}
+                  onPress={() => nav.push({ name: "channel", id: c.id, title: c.title })} />
+              ))}
+            </Row>
+          )}
+          {home && home.playlists.length > 0 && (
+            <Row rowKey="yt-playlists" title="Your playlists" items={[]}>
+              {home.playlists.map((pl) => (
+                <ListTile key={pl.id} focusKey={`ytp:${pl.id}`} title={pl.title} detail={`${pl.count} video${pl.count === 1 ? "" : "s"}`}
+                  onPress={() => nav.push({ name: "channel", id: pl.id, title: pl.title })} />
+              ))}
+            </Row>
+          )}
           {home && !home.feeds && (
             <p className="row-empty yt-hint">
               {home.signed_in ? "Signed in for likes and subscriptions. " : ""}
@@ -112,7 +144,7 @@ export function Channel({ id, title }: { id: string; title: string }) {
     <FocusContext.Provider value={focusKey}>
       <div className="home youtube">
         <Backdrop url={hero?.backdrop} dim />
-        <div className="title-kicker channel-kicker">YouTube channel</div>
+        <div className="title-kicker channel-kicker">{id.startsWith("UC") ? "YouTube channel" : "YouTube playlist"}</div>
         <Hero item={hero ? { ...hero, title: hero.title } : undefined} />
         <div ref={ref} className="rows">
           {items === null && <p className="row-empty">{copy("loading")}</p>}

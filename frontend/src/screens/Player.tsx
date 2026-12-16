@@ -2,7 +2,7 @@ import { FocusContext, doesFocusableExist, getCurrentFocusKey, setFocus, useFocu
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, api, useDaemonEvents } from "../api/client";
 import { markerAt, type Marker, type ParkMatch, type Person, type Playing, type PlayerTracks, type TitleStateName,
-  type VideoState } from "../api/types";
+  type VideoState, type YouTubePlaylist } from "../api/types";
 import { Button } from "../components/Button";
 import { Icon } from "../components/Icon";
 import { PersonCard } from "../components/PersonCard";
@@ -177,6 +177,26 @@ function VideoButtons({ p, toast, onChannel }: { p: Playing; toast: (m: string) 
       toast("YouTube didn't take that.");
     }
   };
+  const [lists, setLists] = useState<YouTubePlaylist[] | null>(null);
+  const openLists = async () => {
+    try {
+      const r = await api.youtubePlaylists();
+      if (r.items.length) setLists(r.items);
+      else toast("You don't have any playlists on YouTube yet.");
+    } catch {
+      toast("YouTube didn't answer.");
+    }
+  };
+  const saveTo = async (l: YouTubePlaylist) => {
+    setLists(null);
+    setFocus("yt:save");
+    try {
+      await api.saveToPlaylist(l.id, v);
+      toast(`Saved to ${l.title}.`);
+    } catch {
+      toast("YouTube didn't take that.");
+    }
+  };
   const sub = async () => {
     if (!v.channel_id) return;
     const on = !st?.subscribed;
@@ -195,7 +215,16 @@ function VideoButtons({ p, toast, onChannel }: { p: Playing; toast: (m: string) 
       {st?.signed_in && v.channel_id && (
         <Button focusKey="yt:sub" icon={st.subscribed ? "check" : "youtube"} onPress={() => void sub()}>{st.subscribed ? "Subscribed" : "Subscribe"}</Button>
       )}
+      {st?.signed_in && <Button focusKey="yt:save" icon="menu" onPress={() => void openLists()}>Save to playlist</Button>}
       {v.channel_id && <Button focusKey="yt:channel" icon="more" onPress={onChannel}>More from {v.channel}</Button>}
+      {lists && (
+        <Picker title="Save to playlist" options={lists.map((l, i) => ({ id: i, label: l.title, detail: `${l.count} videos`, selected: false }))}
+          onPick={(o) => void saveTo(lists[o.id ?? 0])}
+          onClose={() => {
+            setLists(null);
+            setFocus("yt:save");
+          }} />
+      )}
     </>
   );
 }

@@ -28,6 +28,7 @@ import type {
   TvMonitor,
   VideoState,
   YouTubeHome,
+  YouTubePlaylist,
   YouTubeStatus,
 } from "./types";
 
@@ -154,7 +155,11 @@ export const liveApi = {
   youtubeAbout: (title: string, year: number | null | undefined, kind: "movie" | "show") =>
     cached<{ items: MediaItem[] }>(`/api/youtube/about?title=${enc(title)}&kind=${kind}${year ? `&year=${year}` : ""}`),
   youtubePerson: (name: string) => cached<{ items: MediaItem[] }>(`/api/youtube/person?name=${enc(name)}`),
-  youtubeChannel: (id: string) => cached<{ items: MediaItem[] }>(`/api/youtube/channel/${enc(id)}`),
+  youtubeChannel: (id: string) => cached<{ items: MediaItem[] }>(
+    id.startsWith("UC") ? `/api/youtube/channel/${enc(id)}` : `/api/youtube/playlist/${enc(id)}`),
+  youtubePlaylists: () => call<{ items: YouTubePlaylist[] }>("/api/youtube/playlists"),
+  saveToPlaylist: (playlistId: string, video: MediaItem) =>
+    call<{ ok: boolean }>(`/api/youtube/playlists/${enc(playlistId)}`, json("POST", { id: video.id })),
   playVideo: (video: MediaItem) => call<{ ok: boolean; playing: Playing }>("/api/youtube/play", json("POST", { id: video.id, video })),
   videoState: (id: string) => call<VideoState>(`/api/youtube/video/${enc(id)}`),
   saveForLater: async (video: MediaItem, on: boolean) => {
