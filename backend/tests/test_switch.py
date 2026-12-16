@@ -176,3 +176,15 @@ def test_key_devices_filters_by_name_and_keys(tmp_path):
     )
     assert key_devices(None, proc) == ["/dev/input/event3", "/dev/input/event4", "/dev/input/event2"]
     assert key_devices("2.4G Composite", proc) == ["/dev/input/event3", "/dev/input/event4"]
+
+
+def test_in_the_shell_the_video_is_meh_with_the_controls_put_away(tmp_path):
+    ws = FakeWindows(MEH)
+    with make(tmp_path, ws) as c:
+        d = c.app.state.d
+        d.mpv.embedded = True
+        d.session = StubSession()
+        got = []
+        d.events.broadcast = lambda e: got.append(e) or asyncio.sleep(0)
+        assert c.post("/api/player/front").json() == {"ok": True}
+        assert got == [{"type": "ui", "show": "video"}] and ws.activated == [MEH.id]

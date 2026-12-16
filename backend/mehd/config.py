@@ -23,6 +23,8 @@ class Settings:
     mpv_bin: str = "mpv"
     mpv_args: tuple[str, ...] = ()
     mpv_socket: Path = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp")) / "meh-mpv.sock"
+    # The native shell's embedded mpv (shell/); used instead of our own mpv whenever it answers.
+    shell_socket: Path | None = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp")) / "meh-shell-mpv.sock"
     # Only read key devices whose name starts with this (e.g. the remote's dongle); None = any keys.
     remote_name: str | None = None
 
@@ -40,5 +42,6 @@ class Settings:
             tv_host=os.environ.get("MEH_TV_HOST") or None,
             mpv_bin=_env("MEH_MPV", "mpv"),
             mpv_args=tuple(os.environ.get("MEH_MPV_ARGS", "").split()),
+            shell_socket=Path(_env("MEH_SHELL_SOCKET", str(cls.shell_socket))),
             remote_name=os.environ.get("MEH_REMOTE_NAME") or None,
         )

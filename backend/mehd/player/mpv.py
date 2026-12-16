@@ -47,9 +47,15 @@ class MpvError(RuntimeError):
 
 
 class Mpv:
+    """mpv over IPC. If the native shell is running (its socket answers at `shell_socket`), that is
+    the player: the shell embeds mpv under the UI in one window (`embedded`). Otherwise mehd starts
+    its own mpv, which opens its own window."""
+
     def __init__(self, socket_path: Path, mpv_bin: str = "mpv", extra_args: tuple[str, ...] = (),
-                 spawn: bool = True):
+                 spawn: bool = True, shell_socket: Path | None = None):
         self.socket_path = Path(socket_path)
+        self.shell_socket = Path(shell_socket) if shell_socket else None
+        self.embedded = False
         self.mpv_bin = mpv_bin
         self.extra_args = extra_args
         self.spawn = spawn
@@ -72,6 +78,14 @@ class Mpv:
         async with self._lock:
             if self.connected:
                 return
+            if self.shell_socket:
+                with contextlib.suppress(OSError):
+                    self._reader, self._writer = await asyncio.open_unix_connection(str(self.shell_socket))
+            self.embedded = self.connected
+            if self.embedded:
+                log.info("mpv: using the shell's embedded player")
+                self._read_task = asyncio.create_task(self._read_loop(), name="mpv-ipc-reader")
+                return
             if self.spawn and (self._proc is None or self._proc.returncode is not None):
                 with contextlib.suppress(FileNotFoundError):
                     self.socket_path.unlink()
@@ -92,7 +106,7 @@ class Mpv:
             self._read_task = asyncio.create_task(self._read_loop(), name="mpv-ipc-reader")
 
     async def close(self, quit_player: bool = True) -> None:
-        if quit_player and self.connected:
+        if quit_player and self.connected and not self.embedded:  # the shell's mpv lives with the shell
             with contextlib.suppress(Exception):
                 await asyncio.wait_for(self.command("quit"), 2)
         if self._writer:

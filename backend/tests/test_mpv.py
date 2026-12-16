@@ -41,3 +41,18 @@ async def test_commands_events_and_errors(tmp_path):
         server.close()
     assert seen[1] == ["loadfile", "http://x/file.mkv", "replace", -1, "start=61.500,force-media-title=A  B"]
     assert any(e.get("name") == "time-pos" and e.get("data") == 12.5 for e in events)
+
+
+async def test_the_shells_embedded_mpv_is_used_when_it_answers(tmp_path):
+    shell = tmp_path / "shell.sock"
+    seen: list = []
+    server = await fake_mpv_server(shell, seen)
+    # mehd's own mpv can't start here: only the shell's socket can answer
+    mpv = Mpv(tmp_path / "own.sock", mpv_bin=str(tmp_path / "no-such-mpv"), shell_socket=shell)
+    try:
+        await mpv.seek(42.5, "absolute")
+        assert mpv.embedded
+    finally:
+        await mpv.close()  # the shell's mpv lives with the shell: no "quit"
+        server.close()
+    assert seen == [["seek", 42.5, "absolute"]]

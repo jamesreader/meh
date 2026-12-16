@@ -10,7 +10,7 @@ import httpx
 from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from . import __version__
 from .config import Settings
@@ -41,6 +41,10 @@ class PlayRequest(BaseModel):
     source: str = "plex"
     id: str
     resume: bool = True
+
+
+class SeekRequest(BaseModel):
+    position_ms: int = Field(ge=0)
 
 
 class TrackRequest(BaseModel):
@@ -86,7 +90,7 @@ class Daemon:
         self.pending_pin: Pin | None = None
         self.link_task: asyncio.Task | None = None
         self.events = Hub()
-        self.mpv = Mpv(settings.mpv_socket, settings.mpv_bin, settings.mpv_args)
+        self.mpv = Mpv(settings.mpv_socket, settings.mpv_bin, settings.mpv_args, shell_socket=settings.shell_socket)
         self.session: PlaybackSession | None = None
         self.tv = RokuTV(self.http, settings.tv_host) if settings.tv_host else None
         self.prefs = Prefs(settings.state_dir)
@@ -112,6 +116,10 @@ class Daemon:
     # ---- the Plex HTPC <-> MEH. test switch -----------------------------------------------------
 
     async def show(self, app: str) -> bool:
+        if app == "mpv" and self.mpv.embedded:
+            # One window in the shell: "the video" is MEH. with its player controls put away.
+            await self.events.broadcast({"type": "ui", "show": "video"})
+            app = "meh"
         try:
             return await asyncio.to_thread(self.switcher.show, app)
         except Exception as e:
@@ -418,6 +426,13 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
             raise HTTPException(409, f"mpv refused the track: {e}")
         return await s.tracks()
 
+    @app.post("/api/player/seek")
+    async def player_seek(req: SeekRequest) -> dict[str, Any]:
+        """The scrub bar: jump to a spot."""
+        active_session()
+        await daemon().mpv.seek(req.position_ms / 1000, "absolute")
+        return {"ok": True}
+
     @app.post("/api/player/{action}")
     async def player_action(action: str) -> dict[str, Any]:
         d = daemon()
@@ -426,9 +441,10 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
             await d.mpv.toggle_pause()
         elif action == "stop":
             await d.stop_playback()
-        elif action in ("back30", "fwd30"):
+        elif action in ("back30", "fwd30", "back10", "fwd10"):
             active_session()
-            await d.mpv.seek(-30 if action == "back30" else 30)
+            step = int(action[-2:])
+            await d.mpv.seek(-step if action.startswith("back") else step)
         elif action == "front":  # back to the video from MEH.'s player screen
             active_session()
             return {"ok": await d.show("mpv")}
