@@ -243,6 +243,12 @@ def fake_plex(calls: list[httpx.Request] | None = None) -> Callable[[httpx.Reque
                     {"hubIdentifier": "movie.empty", "title": "Nothing"}]}})
             if path == "/library/metadata/899/children":
                 return httpx.Response(200, json={"MediaContainer": {"Metadata": SEASONS}})
+            if path == "/library/metadata/898":  # Homestead seen through: Plex gives no next episode
+                done = {k: v for k, v in SHOW.items() if k != "OnDeck"}
+                return httpx.Response(200, json={"MediaContainer": {"Metadata": [{**done, "ratingKey": "898", "viewedLeafCount": 16}]}})
+            if path == "/library/metadata/898/allLeaves":
+                assert req.url.params["X-Plex-Container-Size"] == "1"
+                return httpx.Response(200, json={"MediaContainer": {"Metadata": EPISODES[:1]}})
             if path == "/library/metadata/899/allLeaves":  # the show's episodes in order; 901 is S1E4
                 return httpx.Response(200, json={"MediaContainer": {"Metadata": EPISODES[:3] + [NEXT_EP] + EPISODES[4:]}})
             if path == "/library/metadata/900/children":

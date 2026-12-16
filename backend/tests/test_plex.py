@@ -82,9 +82,10 @@ async def test_sections_and_detail(plex_transport):
         assert [x["title"] for x in await s.sections()] == ["Movies", "TV Shows"]  # music left out
         d = await s.detail("127876")
         show = await s.detail("899")
+        seen = await s.detail("898")
         await s.select_streams(555, subtitle=0)
         await s.set_watched("127876", False)
-    q = calls[-4].url.params
+    q = calls[-6].url.params
     assert q["includeExtras"] == "1" and q["includeOnDeck"] == "1"
     assert d["media"] == {"resolution": "4K", "video_codec": "HEVC", "audio_codec": "EAC3", "audio_channels": 6,
                           "hdr": "HDR", "container": "mkv", "bitrate_kbps": 24000, "size_bytes": 24165900000}
@@ -98,6 +99,9 @@ async def test_sections_and_detail(plex_transport):
         ("Behind the Scenes", "Building the Track"), ("Interview", "Cast Interviews")]
     assert d["extras"][0]["still"].startswith("/api/plex/image?w=480")
     assert show["on_deck"]["subtitle"].startswith("S1 · E4") and show["on_deck"]["grandparent_id"] == "899"
+    # 3 of 16 seen is not watched (Plex's viewCount says it is); all 16 is, and Play starts it over
+    assert show["watched"] is False and seen["watched"] is True
+    assert seen["on_deck"]["id"] == "951"
     put = calls[-2]
     assert put.method == "PUT" and put.url.path == "/library/parts/555"
     assert put.url.params["subtitleStreamID"] == "0" and put.url.params["allParts"] == "1"

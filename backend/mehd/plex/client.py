@@ -280,7 +280,17 @@ class PlexServer:
     async def detail(self, rating_key: str) -> dict[str, Any] | None:
         """Everything the title page shows: metadata, media facts, tracks, and a show's next episode."""
         meta = await self.metadata(rating_key, includeOnDeck=1, includeExtras=1)
-        return normalize_detail(meta) if meta else None
+        if not meta:
+            return None
+        d = normalize_detail(meta)
+        if d["type"] == "show" and not d["on_deck"]:
+            # Plex has no next episode for a show you've seen all of: Play starts it over, as Plex's does
+            with contextlib.suppress(httpx.HTTPError):
+                mc = await self._get(f"/library/metadata/{quote(rating_key)}/allLeaves",
+                                     **{"X-Plex-Container-Start": 0, "X-Plex-Container-Size": 1})
+                first = mc.get("Metadata") or []
+                d["on_deck"] = normalize_item(first[0]) if first else None
+        return d
 
     async def artwork(self, rating_key: str, kind: str) -> list[dict[str, Any]]:
         """The posters (kind "poster") or backgrounds ("art") Plex's agents offer for a title."""
@@ -563,8 +573,11 @@ def normalize_item(m: dict[str, Any]) -> dict[str, Any]:
         "duration_ms": duration,
         "view_offset_ms": offset,
         "progress": round(offset / duration, 4) if duration and offset else 0,
-        "watched": int(m.get("viewCount", 0) or 0) > 0,
+        # a show's or season's viewCount counts any episode watched; it's watched once all of them are
+        "watched": (int(m.get("viewedLeafCount") or 0) >= int(m["leafCount"]) > 0) if m.get("leafCount") is not None
+        else int(m.get("viewCount", 0) or 0) > 0,
         "leaf_count": m.get("leafCount"),
+        "aired": m.get("originallyAvailableAt"),
         "viewed_leaf_count": m.get("viewedLeafCount"),
         "child_count": m.get("childCount"),
         "index": m.get("index"),
