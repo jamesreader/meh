@@ -80,6 +80,31 @@ def test_library_detail_and_watched(tmp_path, plex_transport):
     assert [r.url.path for r in calls[-2:]] == ["/:/scrobble", "/:/unscrobble"]
 
 
+def test_library_sorts_letters_and_groups(tmp_path, plex_transport):
+    transport, calls = plex_transport
+    with linked_client(tmp_path, transport) as c:
+        page = c.get("/api/plex/sections/1/items", params={
+            "start": 0, "size": 60, "sort": "addedAt", "desc": True, "unwatched": True,
+            "group": "contentRating", "value": "16+"}).json()
+        assert page["total"] == 130
+        q = calls[-1].url.params
+        assert (q["sort"], q["unwatched"], q["contentRating"]) == ("addedAt:desc", "1", "16+")
+        c.get("/api/plex/sections/1/items")
+        assert calls[-1].url.params["sort"] == "titleSort" and "unwatched" not in calls[-1].url.params
+        assert c.get("/api/plex/sections/1/items", params={"sort": "title;drop"}).status_code == 422
+        assert c.get("/api/plex/sections/1/items", params={"group": "location", "value": "/"}).status_code == 422
+
+        # Plex's sorts minus Random, which reshuffles every page
+        assert [s["key"] for s in c.get("/api/plex/sections/1/sorts").json()["sorts"]] == ["titleSort", "addedAt"]
+        # letters that have titles, decoded: offsets for the jump bar
+        letters = c.get("/api/plex/sections/1/letters", params={"unwatched": True}).json()["letters"]
+        assert letters == [{"key": "#", "title": "#", "count": 3}, {"key": "M", "title": "M", "count": 127}]
+        assert calls[-1].url.path == "/library/sections/1/firstCharacter" and calls[-1].url.params["unwatched"] == "1"
+        groups = c.get("/api/plex/sections/1/groups/contentRating").json()["groups"]
+        assert groups == [{"id": "16+", "title": "16+"}, {"id": "185", "title": "Action"}]
+        assert c.get("/api/plex/sections/1/groups/location").status_code == 422
+
+
 def test_player_without_mpv(tmp_path, plex_transport):
     transport, _ = plex_transport
     with linked_client(tmp_path, transport) as c:

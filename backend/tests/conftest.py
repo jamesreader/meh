@@ -156,6 +156,18 @@ def fake_plex(calls: list[httpx.Request] | None = None) -> Callable[[httpx.Reque
                     {"ratingKey": "8", "type": "movie", "title": "Hellboy", "year": 2019}, GT,
                     {**SHOW, "year": 2016, "title": "Stranger Things"},
                     {"ratingKey": "9", "type": "album", "title": "Not a video"}]}})
+            if path.startswith("/library/sections/") and path.endswith("/sorts"):
+                return httpx.Response(200, json={"MediaContainer": {"Directory": [
+                    {"key": "titleSort", "title": "Title"}, {"key": "addedAt", "title": "Date Added"},
+                    {"key": "random", "title": "Randomly"}]}})
+            if path.startswith("/library/sections/") and path.endswith("/firstCharacter"):
+                return httpx.Response(200, json={"MediaContainer": {"Directory": [
+                    {"key": "%23", "title": "#", "size": 3}, {"key": "A", "title": "A", "size": 0},
+                    {"key": "M", "title": "M", "size": 127}]}})
+            if path.startswith("/library/sections/") and path.rsplit("/", 1)[1] in ("genre", "contentRating", "decade"):
+                return httpx.Response(200, json={"MediaContainer": {"Directory": [
+                    {"key": "16%2B", "title": "16+"}, {"key": "185", "title": "Action",
+                                                       "fastKey": "/library/sections/1/all?genre=185"}]}})
             if path.startswith("/library/sections/") and path.endswith("/all"):
                 start = int(req.url.params.get("X-Plex-Container-Start", 0))
                 size = int(req.url.params.get("X-Plex-Container-Size", 60))

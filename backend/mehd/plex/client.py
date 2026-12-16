@@ -8,7 +8,7 @@ daemon: the UI gets normalized items and image URLs that point back at our own p
 import asyncio
 from dataclasses import dataclass, field
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 import httpx
 
@@ -191,17 +191,44 @@ class PlexServer:
             if d.get("type") in ("movie", "show")
         ]
 
-    async def section_items(self, section_id: str, start: int = 0, size: int = 60,
-                            sort: str = "titleSort") -> dict[str, Any]:
-        mc = await self._get(
-            f"/library/sections/{quote(section_id)}/all",
-            sort=sort,
-            **{"X-Plex-Container-Start": start, "X-Plex-Container-Size": size},
-        )
+    async def section_items(self, section_id: str, start: int = 0, size: int = 60, sort: str = "titleSort",
+                            desc: bool = False, unwatched: bool = False,
+                            group: str | None = None, value: str | None = None) -> dict[str, Any]:
+        """A page of a library, sorted and filtered like Plex's own library view. `group`/`value`
+        narrows to one group (genre=185, decade=2020, contentRating=16+), as section_groups names them."""
+        params: dict[str, Any] = {"sort": f"{sort}:desc" if desc else sort,
+                                  "X-Plex-Container-Start": start, "X-Plex-Container-Size": size}
+        if unwatched:
+            params["unwatched"] = 1
+        if group and value is not None:
+            params[group] = value
+        mc = await self._get(f"/library/sections/{quote(section_id)}/all", **params)
         return {
             "total": int(mc.get("totalSize", mc.get("size", 0))),
             "items": [normalize_item(m) for m in mc.get("Metadata", [])],
         }
+
+    async def section_sorts(self, section_id: str) -> list[dict[str, str]]:
+        """The library's sort orders, as Plex offers them (Title, Date Added, Release Date...).
+        Random is left out: it reshuffles on every page."""
+        mc = await self._get(f"/library/sections/{quote(section_id)}/sorts")
+        return [{"key": d["key"], "title": d.get("title") or d["key"]}
+                for d in mc.get("Directory", []) if d.get("key") and d["key"] != "random"]
+
+    async def section_letters(self, section_id: str, unwatched: bool = False) -> list[dict[str, Any]]:
+        """How many titles start with each character, in title order: the A-Z jump bar's offsets."""
+        params = {"unwatched": 1} if unwatched else {}
+        mc = await self._get(f"/library/sections/{quote(section_id)}/firstCharacter", **params)
+        return [{"key": unquote(str(d["key"])), "title": d.get("title") or unquote(str(d["key"])),
+                 "count": int(d.get("size", 0))}
+                for d in mc.get("Directory", []) if d.get("key") is not None and int(d.get("size", 0)) > 0]
+
+    async def section_groups(self, section_id: str, attr: str) -> list[dict[str, str]]:
+        """The values of one attribute in a library (every genre, decade, rating...), each a group.
+        Plex hands some keys over URL-encoded ("16%2B"); decoded here so they go back as one value."""
+        mc = await self._get(f"/library/sections/{quote(section_id)}/{quote(attr)}")
+        return [{"id": unquote(str(d["key"])), "title": d.get("title") or unquote(str(d["key"]))}
+                for d in mc.get("Directory", []) if d.get("key") is not None]
 
     async def metadata(self, rating_key: str, **extra: Any) -> dict[str, Any] | None:
         mc = await self._get(f"/library/metadata/{quote(rating_key)}", includeMarkers=1, **extra)

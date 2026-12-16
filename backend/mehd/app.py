@@ -31,6 +31,11 @@ from .windows import Switcher
 
 log = logging.getLogger(__name__)
 
+# Library views: Plex sort keys look like titleSort, addedAt, episode.addedAt.
+SORT_PATTERN = r"^[A-Za-z.]{1,40}$"
+# What a library can be grouped by (each one a Plex filter with a list of values).
+Group = Literal["genre", "decade", "year", "contentRating", "resolution", "network", "studio", "collection", "country"]
+
 
 class PlayRequest(BaseModel):
     source: str = "plex"
@@ -286,8 +291,23 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
         return {"sections": await server().sections()}
 
     @app.get("/api/plex/sections/{section_id}/items")
-    async def plex_section_items(section_id: str, start: int = 0, size: int = Query(60, le=200)):
-        return await server().section_items(section_id, start, size)
+    async def plex_section_items(section_id: str, start: int = 0, size: int = Query(60, le=200),
+                                 sort: str = Query("titleSort", pattern=SORT_PATTERN), desc: bool = False,
+                                 unwatched: bool = False, group: Group | None = None, value: str | None = None):
+        return await server().section_items(section_id, start, size, sort=sort, desc=desc, unwatched=unwatched,
+                                            group=group, value=value)
+
+    @app.get("/api/plex/sections/{section_id}/sorts")
+    async def plex_section_sorts(section_id: str) -> dict[str, Any]:
+        return {"sorts": await server().section_sorts(section_id)}
+
+    @app.get("/api/plex/sections/{section_id}/letters")
+    async def plex_section_letters(section_id: str, unwatched: bool = False) -> dict[str, Any]:
+        return {"letters": await server().section_letters(section_id, unwatched)}
+
+    @app.get("/api/plex/sections/{section_id}/groups/{attr}")
+    async def plex_section_groups(section_id: str, attr: Group) -> dict[str, Any]:
+        return {"groups": await server().section_groups(section_id, attr)}
 
     @app.get("/api/plex/items/{rating_key}")
     async def plex_item(rating_key: str) -> dict[str, Any]:
