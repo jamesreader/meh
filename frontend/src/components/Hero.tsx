@@ -38,7 +38,9 @@ export function Hero({ item }: { item: MediaItem | undefined }) {
           )}
         </div>
         <p>{item.summary}</p>
-        {starring.length > 0 && <div className="hero-cast">{starring.join(", ")}</div>}
+        {/* Always there, one line tall: the names arrive a moment after the focus moves, and the
+            title and summary above must not jump when they do. */}
+        <div className="hero-cast">{starring.join(", ")}</div>
       </div>
     </header>
   );
