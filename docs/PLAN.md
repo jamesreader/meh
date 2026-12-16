@@ -174,6 +174,7 @@ Sources are matched on **external IDs**, not titles: Plex items carry `Guid` ent
 ### Phase 4: the title page
 - `titles/` merge layer keyed by external IDs; one title page for movies and shows; the dynamic primary button (Plex-only states first)
 - Unified search: one box, results grouped by state (Have it, Can get it, On YouTube)
+- **Match check** (James, 2026-12-15: Plex's matches "are usually good but when they're not they're very not"). 300 went to a bikini parody twice: Plex re-adds an upgraded file under a new id and guesses again from the name. First line: Radarr/Sonarr put `{tmdb-…}`/`{tvdb-…}` in folder names, so Plex matches on the id. Second: mehd reviews new and changed matches against the file (name, year, runtime, the agent's ids, whether the match has a poster or cast), asks the local LLM only about the doubtful ones, fixes the clear cases with Fix match and lists the rest for James. Fix match itself shipped 2026-12-15 (title page → More).
 
 ### Phase 5: YouTube
 - **YouTube is a first-class source, not a sidebar** (James, 2026-12-15): everything you'd do on youtube.com, from the couch. Search, browse, home feed, subscriptions, watch history, playlists, channels, and the write actions too: **like, subscribe/unsubscribe, save to playlist / Watch later**. Watch progress syncs back to his account.
