@@ -243,8 +243,8 @@ export function Library({ sectionId, title, kind, sections }: {
     <FocusContext.Provider value={focusKey}>
       <div className={`library${showJump && letters.length > 1 ? " has-jumpbar" : ""}`}>
         <Backdrop url={focused?.backdrop} dim />
-        <MainNav sections={sections} current={gridKey} rightOf="lib-controls"
-          below={view.group ? firstRow ?? undefined : `grid:${gridKey}`} />
+        {/* Down from any tab: Sort/Group first (James), then the titles */}
+        <MainNav sections={sections} current={gridKey} rightOf="lib-controls" below="lib-controls" />
         <div ref={ref} className="library-scroll">
           <header className="library-head">
             <h1>{title}</h1>
