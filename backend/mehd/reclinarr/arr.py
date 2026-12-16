@@ -97,6 +97,10 @@ class Sonarr(Arr):
     async def lookup(self, term: str) -> list[dict[str, Any]]:
         return await self._req("GET", "/series/lookup", params={"term": term})
 
+    async def library(self) -> list[dict[str, Any]]:
+        """Every series Sonarr has."""
+        return await self._req("GET", "/series")
+
     async def by_id(self, tvdb_id: str) -> dict[str, Any] | None:
         have = await self._req("GET", "/series", params={"tvdbId": tvdb_id})
         if have:

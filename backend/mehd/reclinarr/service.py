@@ -30,6 +30,7 @@ from .arr import Arr, ArrError, Radarr, Sonarr
 log = logging.getLogger(__name__)
 
 POLL_S = 30
+TITLES_TTL_S = 1800  # Radarr/Sonarr title lists, for search typos
 Emit = Callable[[dict[str, Any]], Awaitable[None]]
 
 
@@ -99,6 +100,7 @@ class Reclinarr:
         self._poller: asyncio.Task | None = None
         self._defaults: dict[str, dict[str, Any]] = {}
         self._nudged: set[str] = set()
+        self._titles: tuple[float, list[str]] = (0.0, [])
 
     @property
     def enabled(self) -> bool:
@@ -267,6 +269,24 @@ class Reclinarr:
         self._track(str(key), None)
 
     # ---- search ------------------------------------------------------------------------------
+
+    async def known_titles(self) -> list[str]:
+        """Every title Radarr and Sonarr have (wanted ones too), for search's typo fallback.
+        Kept for TITLES_TTL_S: the lists are big."""
+        at, titles = self._titles
+        if titles and time.monotonic() - at < TITLES_TTL_S:
+            return titles
+
+        async def one(arr: Arr) -> list[str]:
+            try:
+                return [str(x["title"]) for x in await arr.library() if x.get("title")]
+            except Exception as e:
+                log.info("%s library unavailable: %s", type(arr).__name__, e)
+                return []
+
+        titles = [t for lst in await asyncio.gather(*(one(a) for a in self.arrs.values())) for t in lst]
+        self._titles = (time.monotonic(), titles)
+        return titles
 
     async def search(self, term: str, limit: int = 12) -> list[dict[str, Any]]:
         """Movies and shows Radarr/Sonarr can find that Plex doesn't have, best matches first."""

@@ -143,6 +143,7 @@ export interface SearchResults {
   hubs: Hub[]; // Movies, Shows, Episodes
   people: Person[];
   get?: GetResult[]; // what Radarr/Sonarr could get (not in Plex)
+  corrected?: string | null; // nothing for what was typed: these are for this title instead (a typo)
 }
 
 /** A movie or show Plex doesn't have, as Radarr or Sonarr found it. */

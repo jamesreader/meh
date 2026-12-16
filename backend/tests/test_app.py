@@ -246,6 +246,27 @@ def test_voice_endpoints(tmp_path, plex_transport):
         assert c.post("/api/voice/say", json={"text": ""}).status_code == 422
 
 
+def test_search_finds_the_title_a_typo_meant(tmp_path, plex_transport):
+    """Nothing in Plex for "moive 042": the closest library title is searched instead."""
+    import httpx
+
+    transport, calls = plex_transport
+    inner = transport.handler
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        if req.url.path == "/hubs/search" and req.url.params.get("query") != "Movie 042":
+            return httpx.Response(200, json={"MediaContainer": {"Hub": []}})
+        return inner(req)
+
+    with linked_client(tmp_path, httpx.MockTransport(handler)) as c:
+        r = c.get("/api/search", params={"q": "moive 042"}).json()
+        assert r["corrected"] == "Movie 042"
+        assert r["hubs"][0]["items"][0]["title"] == "Gran Turismo"  # what the fake Plex answers for it
+        # too short, or nothing close: no correction
+        assert c.get("/api/search", params={"q": "mov"}).json()["corrected"] is None
+        assert c.get("/api/search", params={"q": "zzzzqqqq"}).json()["corrected"] is None
+
+
 def test_idle_for_deploys(tmp_path, plex_transport):
     """deploy/wait-idle.sh and the UI's reload wait for /api/idle: nothing playing, and no press
     for 5 minutes, or the screensaver up, or no UI open."""

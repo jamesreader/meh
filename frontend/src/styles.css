@@ -637,3 +637,5 @@ html.meh-video #root, html.meh-video .app { background: transparent !important; 
 .ld-ok { margin-top: 1.6rem; }
 .ld-ok .btn { display: inline-flex; padding: 0 2.2rem; }
 .ld-hint { margin-top: 1.2rem; font-size: 1.1rem; color: rgb(238 241 247 / 0.55); }
+.search-corrected { margin: 0 0 0.6rem; font-size: 1.35rem; color: var(--muted); }
+.search-corrected b { color: var(--fg); font-weight: 650; }

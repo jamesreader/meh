@@ -33,7 +33,7 @@ from .reclinarr.service import identify as identify_title
 from .health import full_health
 from .matchcheck import MatchCheck, llm_asker
 from .nightly import Nightly
-from . import screensaver
+from . import fuzzy, screensaver
 from .remote import SwitchButton, TalkButton, is_reserved, key_label
 from .voice.actions import VoiceActions
 from .voice.service import Voice
@@ -299,6 +299,19 @@ class Daemon:
         idle = not playing and bool(why)
         return {"idle": idle, "why": why or f"a press {int(input_s)} s ago", "input_s": input_s, "playing": playing,
                 "screensaver": self.saver_up, "tv": tv, "ui": ui}
+
+    async def closest_title(self, typed: str) -> str | None:
+        """Search's typo fallback: the Plex library's titles and Radarr's and Sonarr's."""
+        titles: list[str] = []
+        try:
+            if self.index is not None:
+                await self.index.ensure()
+                titles += [t["title"] for t in self.index.titles]
+            if self.reclinarr is not None and self.reclinarr.enabled:
+                titles += await self.reclinarr.known_titles()
+        except Exception as e:
+            log.info("no titles for the typo fallback: %s", e)
+        return fuzzy.closest(typed, titles)
 
     def activity(self, input_age_ms: int, screensaver: bool) -> None:
         self.input_at = min(time.monotonic(), time.monotonic() - input_age_ms / 1000)
@@ -719,10 +732,27 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
 
     @app.get("/api/search")
     async def search_all(q: str = Query(..., min_length=1)) -> dict[str, Any]:
-        """One box for everything: what Plex has, and what Radarr/Sonarr could get."""
+        """One box for everything: what Plex has, and what Radarr/Sonarr could get. Nothing in
+        Plex for what was typed: the closest title MEH. knows is searched too ("spacdball" finds
+        Spaceballs), and `corrected` says which."""
         r = reclinarr()
-        plex, get = await asyncio.gather(server().search(q), r.search(q) if r.enabled else asyncio.sleep(0, []))
-        return {**plex, "get": get or []}
+
+        async def both(term: str) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+            plex, get = await asyncio.gather(server().search(term), r.search(term) if r.enabled else asyncio.sleep(0, []))
+            return plex, get or []
+
+        plex, get = await both(q)
+        corrected = None
+        if not any(h.get("id") in ("movie", "show") for h in plex.get("hubs", [])):
+            better = await daemon().closest_title(q)
+            if better:
+                plex2, get2 = await both(better)
+                corrected = better
+                if plex2.get("hubs"):
+                    plex = {"hubs": plex2["hubs"], "people": plex.get("people") or plex2.get("people", [])}
+                keys = {g["key"] for g in get2}
+                get = get2 + [g for g in get if g["key"] not in keys]
+        return {**plex, "get": get, "corrected": corrected}
 
     @app.get("/api/titles/{key}")
     async def title_state(key: str) -> dict[str, Any]:

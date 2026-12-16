@@ -94,6 +94,7 @@ export function Search({ sections }: { sections: Section[] }) {
             {!query && <p className="row-empty">Movies, shows, episodes and people on Plex, and anything Radarr or Sonarr can get.</p>}
             {query && busy && !results && <p className="row-empty">Looking…</p>}
             {nothing && !busy && <p className="row-empty">{copy("neverHeard")}</p>}
+            {results?.corrected && <p className="search-corrected">Showing results for <b>{results.corrected}</b></p>}
             {results && !inPlex && canGet.length > 0 && <p className="row-empty">{copy("notHereYet")}</p>}
             {results?.hubs.map((h) => (
               <Row key={h.id} rowKey={`search-${h.id}`} title={h.title} items={h.items}

@@ -527,14 +527,34 @@ export const demoApi: Api = {
     const all = demoLibrary(id, view, group);
     return later({ total: all.length, items: all.slice(start, start + size) });
   },
-  search: (q) => {
-    const has = (s: string) => s.toLowerCase().includes(q.toLowerCase());
-    const hubs = [
-      { id: "movie", title: "Movies", items: MOVIES.filter((m) => has(m.title)).slice(0, 12) },
-      { id: "show", title: "Shows", items: SHOWS.filter((m) => has(m.title)).slice(0, 12) },
-    ].filter((h) => h.items.length);
-    const get = Object.values(REMOTE).filter((t) => has(t.meta!.title)).map(getResult);
-    return later({ hubs, people: CAST.filter((p) => has(p.name)).map(({ role: _r, ...p }) => p), get });
+  search: (typed) => {
+    const find = (q: string) => {
+      const has = (s: string) => s.toLowerCase().includes(q.toLowerCase());
+      const hubs = [
+        { id: "movie", title: "Movies", items: MOVIES.filter((m) => has(m.title)).slice(0, 12) },
+        { id: "show", title: "Shows", items: SHOWS.filter((m) => has(m.title)).slice(0, 12) },
+      ].filter((h) => h.items.length);
+      const get = Object.values(REMOTE).filter((t) => has(t.meta!.title)).map(getResult);
+      return { hubs, people: CAST.filter((p) => has(p.name)).map(({ role: _r, ...p }) => p), get };
+    };
+    let found = find(typed);
+    let corrected: string | null = null;
+    if (!found.hubs.length && typed.replace(/\s/g, "").length >= 4) {
+      // mehd's typo fallback, roughly: the known title sharing the most letter pairs
+      const pairs = (s: string) => new Set([...s.toLowerCase().replace(/[^a-z0-9]/g, "")].map((c, i, a) => c + (a[i + 1] ?? "")));
+      const q = pairs(typed);
+      const score = (t: string) => {
+        const p = pairs(t.slice(0, typed.length + 1));
+        return (2 * [...q].filter((x) => p.has(x)).length) / (q.size + p.size);
+      };
+      const best = [...MOVIES, ...SHOWS].map((m) => m.title).concat(Object.values(REMOTE).map((t) => t.meta!.title))
+        .map((t) => [score(t), t] as const).sort((a, b) => b[0] - a[0])[0];
+      if (best && best[0] >= 0.6) {
+        corrected = best[1];
+        found = find(corrected);
+      }
+    }
+    return later({ ...found, corrected });
   },
   sectionSorts: () => later({ sorts: [
     { key: "titleSort", title: "Title" }, { key: "addedAt", title: "Date Added" },
