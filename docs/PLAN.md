@@ -169,7 +169,9 @@ Sources are matched on **external IDs**, not titles: Plex items carry `Guid` ent
 - Done = 4K HEVC zero-copy with zero drops in the shell, the UI drawn over a playing movie, and no flash between browse and play, on lilfucker — **met 2026-12-15**
 
 ### Phase 3: playback polish
-- Skip intro/credits (Plex markers), auto-next episode, refresh-rate matching, themed OSD, seek thumbnails from Plex BIF, PipeWire-native audio, transcode fallback
+- Done 2026-12-15: **Skip intro / Skip credits** from Plex's markers (OK skips while the pill is up, as in Plex), **auto-play the next episode** (at the end, or Next episode over the final credits; Back still stops), seek thumbnails from Plex's index files (the scrub bar).
+- Markers come from Plex Pass detection, which FuturePlex runs as a scheduled task (2–5 AM), so a show added today has none until tomorrow. Plex's "as a scheduled task and when media is added" setting would close that gap (James's call).
+- Still to do: refresh-rate matching, themed OSD, PipeWire-native audio, transcode fallback
 
 ### Phase 4: the title page
 - `titles/` merge layer keyed by external IDs; one title page for movies and shows; the dynamic primary button (Plex-only states first)
