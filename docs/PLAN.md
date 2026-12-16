@@ -165,7 +165,7 @@ Sources are matched on **external IDs**, not titles: Plex items carry `Guid` ent
 - Status 2026-12-15: **live on lilfucker**, controls drawn over the playing movie. Lessons:
   - The page's own background (html/body) must stay unpainted from the first frame in the shell. Once Chromium has seen an opaque page background it keeps treating the page as opaque and stops clearing it, and the "transparent" player shows stale UI instead of the movie. The dark backdrop sits on `#root` instead.
   - mpv must not block Qt's render thread waiting for display time (`MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME=0`).
-  - Still **GLX with `hwdec=vaapi-copy`** (GPU decode, frames copied back through RAM): under `xcb_egl`, Qt WebEngine's GPU side and Qt Quick fail to share EGL (eglMakeCurrent: EGL_BAD_ACCESS). EGL works with WebEngine on software compositing (`--disable-gpu`). Zero-copy is the open item.
+  - **Zero-copy since 2026-12-15:** EGL (`xcb_egl`) with Chromium's ANGLE also on EGL (`--use-angle=gl-egl`), both set by `main.cpp`. With ANGLE left on GLX, WebEngine's GPU thread holds a GLX context while WebEngine shares buffers through EGL on the same thread; libglvnd refuses that (EGL_BAD_ACCESS) and WebEngine aborts ("Failed to query DRM FD for EGL"). F1 4K HEVC: `hwdec-current=vaapi`, 0 drops, the shell at 12% of one core, against 60% with GLX and `vaapi-copy`.
 - Done = 4K HEVC zero-copy with zero drops in the shell, the UI drawn over a playing movie, and no flash between browse and play, on lilfucker
 
 ### Phase 3: playback polish

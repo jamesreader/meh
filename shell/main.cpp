@@ -16,11 +16,19 @@
 
 int main(int argc, char *argv[])
 {
-    // GLX, Qt's default on X11. EGL (xcb_egl) would let mpv map VA-API frames into GL with no
-    // copy, but on lilfucker (Qt 6.10, Mesa, Renoir) Qt WebEngine's GPU side and Qt Quick then
-    // fight over EGL and the window never gets a context (eglMakeCurrent: EGL_BAD_ACCESS). Until
-    // that's solved mpv decodes with VA-API and copies frames back (vaapi-copy). Set
-    // QT_XCB_GL_INTEGRATION=xcb_egl to try it again.
+    // EGL, so mpv maps VA-API frames straight into GL (zero-copy hwdec=vaapi). On lilfucker that's
+    // 12% of a core for 4K HEVC against 60% with frames copied back through RAM under GLX.
+    if (qEnvironmentVariableIsEmpty("QT_XCB_GL_INTEGRATION"))
+        qputenv("QT_XCB_GL_INTEGRATION", "xcb_egl");
+    // ...and Chromium's ANGLE on EGL too. Left on GLX (its X11 default) its GPU thread holds a GLX
+    // context while Qt WebEngine shares buffers through EGL on that same thread, which libglvnd
+    // refuses (eglMakeCurrent: EGL_BAD_ACCESS) and WebEngine then aborts ("Failed to query DRM FD
+    // for EGL").
+    if (qgetenv("QT_XCB_GL_INTEGRATION") == "xcb_egl") {
+        QByteArray flags = qgetenv("QTWEBENGINE_CHROMIUM_FLAGS");
+        if (!flags.contains("--use-angle="))
+            qputenv("QTWEBENGINE_CHROMIUM_FLAGS", (flags + " --use-angle=gl-egl").trimmed());
+    }
     // mpv renders through OpenGL; the scene graph must be OpenGL too.
     QQuickWindow::setGraphicsApi(QSGRendererInterface::OpenGL);
     QtWebEngineQuick::initialize();

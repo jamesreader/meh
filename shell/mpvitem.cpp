@@ -103,7 +103,7 @@ MpvItem::MpvItem(QQuickItem *parent) : QQuickFramebufferObject(parent)
     const QByteArray sock = socketPath().toUtf8();
     const char *options[][2] = {
         {"vo", "libmpv"},
-        {"hwdec", "vaapi,vaapi-copy"},  // zero-copy under EGL, copy-back under GLX (main.cpp)
+        {"hwdec", "vaapi,vaapi-copy"},  // zero-copy under EGL (main.cpp); copy-back if that fails
         {"idle", "yes"},
         {"keep-open", "no"},
         {"ytdl", "yes"},
