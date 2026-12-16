@@ -16,7 +16,7 @@ import { Title } from "./screens/Title";
 
 type Boot = "splash" | "link" | "ready" | "down";
 
-const DEFAULT_SETTINGS: SettingsT = { taglines: true, menu: "side", subtitle_languages: ["en"], switch: { key: null, label: null, learning: false } };
+const DEFAULT_SETTINGS: SettingsT = { taglines: true, menu: "top", subtitle_languages: ["en"], switch: { key: null, label: null, learning: false } };
 const SPLASH_MIN_MS = 900;
 
 export function App() {

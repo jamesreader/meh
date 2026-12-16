@@ -17,12 +17,18 @@ export function scrollToFocus(node: HTMLElement, block: ScrollLogicalPosition = 
  * Put focus somewhere sensible once a screen's content is on screen: back where the user left
  * it (coming Back to this screen), else the screen's default. Runs once per screen visit.
  */
+/** The main menu's items (top bar tabs, side menu entries). */
+export const isMenuKey = (key: string | undefined): boolean => !!key && /^(tab|side):/.test(key);
+
 export function useInitialFocus(ready: boolean, fallback: string | (() => string)): void {
   const { top } = useNav();
   const done = useRef(false);
   useEffect(() => {
     if (!ready || done.current) return;
     done.current = true;
+    // Picked from the main menu: focus stays on the menu (MainNav puts it there), so the next
+    // library is one press away. Down goes into the screen.
+    if (isMenuKey(top.focus)) return;
     // after this commit's effects, so freshly rendered focusables have registered (not rAF: it
     // stalls while the window is hidden, and a kiosk window can be behind Plex HTPC)
     setTimeout(() => {

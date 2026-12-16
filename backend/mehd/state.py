@@ -42,7 +42,7 @@ class Prefs:
         "taglines": True,  # joke microcopy on; off swaps every line for its plain twin
         "switch_key": None,  # evdev key code of the Plex HTPC <-> MEH. button; unbound until James picks
         "subtitle_languages": ["en"],
-        "menu": "side",  # "side": Plex's left-hand menu; "top": a bar of tabs across the top
+        "menu": "top",  # "top": a bar of tabs across the top; "side": Plex's left-hand menu
     }
 
     def __init__(self, state_dir: Path):

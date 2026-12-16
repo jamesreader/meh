@@ -25,8 +25,8 @@ interface Nav {
   top: Entry;
   push: (route: Route) => void;
   pop: () => boolean;
-  /** Switch tab: the stack becomes just this root. */
-  root: (route: Route) => void;
+  /** Switch tab: the stack becomes just this root. `focus`: where focus starts on it (a menu item). */
+  root: (route: Route, focus?: string) => void;
   remember: (memo: Record<string, unknown>) => void;
   /** The top route's name right now, even before React re-renders. */
   topName: () => Route["name"];
@@ -61,7 +61,7 @@ export function NavProvider({ children }: { children: ReactNode }) {
   const topName = useCallback(() => live.current[live.current.length - 1].route.name, []);
   const popIf = useCallback((name: Route["name"]) => topName() === name && pop(), [topName, pop]);
 
-  const root = useCallback((route: Route) => set([{ route }]), [set]);
+  const root = useCallback((route: Route, focus?: string) => set([{ route, focus }]), [set]);
 
   const remember = useCallback((memo: Record<string, unknown>) => {
     const s = live.current;

@@ -1,12 +1,13 @@
-import { FocusContext, useFocusable } from "@noriginmedia/norigin-spatial-navigation";
+import { FocusContext, doesFocusableExist, setFocus, useFocusable } from "@noriginmedia/norigin-spatial-navigation";
 import { createContext, useContext, useEffect, useState } from "react";
 import type { Section } from "../api/types";
+import { isMenuKey } from "../nav/focus";
 import { useNav, type Route } from "../nav/router";
 import { Icon, type IconName } from "./Icon";
 
 /** Which main menu the browse screens show: Plex's left-hand menu, or a bar of tabs across the top. */
 export type MenuStyle = "side" | "top";
-export const MenuContext = createContext<MenuStyle>("side");
+export const MenuContext = createContext<MenuStyle>("top");
 
 interface Dest {
   key: string;
@@ -37,6 +38,16 @@ export function Clock({ className = "clock" }: { className?: string }) {
 
 /** The main menu for a browse screen (Home, a library, Settings), in the style picked in Settings. */
 export function MainNav(props: { sections: Section[]; current: string }) {
+  const { top } = useNav();
+  // OK on a menu item opens that screen with focus still on the item (James: switching libraries
+  // shouldn't mean climbing back out of a grid first).
+  useEffect(() => {
+    const key = top.focus;
+    if (!isMenuKey(key)) return;
+    const t = setTimeout(() => doesFocusableExist(key!) && setFocus(key!), 0);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   return useContext(MenuContext) === "top" ? <TopNav {...props} /> : <SideNav {...props} />;
 }
 
@@ -62,7 +73,7 @@ function TopNav({ sections, current }: { sections: Section[]; current: string })
         <div className="tabs">
           {destinations(sections).map((t) => (
             <Tab key={t.key} label={t.label} active={current === t.key} focusKey={`tab:${t.key}`}
-              onPress={() => current !== t.key && nav.root(t.route)} />
+              onPress={() => current !== t.key && nav.root(t.route, `tab:${t.key}`)} />
           ))}
         </div>
         <Clock />
@@ -94,7 +105,7 @@ function SideNav({ sections, current }: { sections: Section[]; current: string }
   const settings = dests.pop()!;
   const item = (d: Dest) => (
     <SideItem key={d.key} dest={d} active={current === d.key} focusKey={`side:${d.key}`}
-      onPress={() => current !== d.key && nav.root(d.route)} />
+      onPress={() => current !== d.key && nav.root(d.route, `side:${d.key}`)} />
   );
   return (
     <FocusContext.Provider value={focusKey}>
