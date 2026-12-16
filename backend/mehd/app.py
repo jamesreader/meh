@@ -48,6 +48,7 @@ log = logging.getLogger(__name__)
 
 # Library views: Plex sort keys look like titleSort, addedAt, episode.addedAt.
 SORT_PATTERN = r"^[A-Za-z.]{1,40}$"
+IDLE_S = 300  # no press this long counts as idle (James, 2026-12-16: a deploy kicked him out of a search)
 # What a library can be grouped by (each one a Plex filter with a list of values).
 ArtKind = Literal["poster", "art"]
 
@@ -102,6 +103,12 @@ class ReclinarrPatch(BaseModel):
     show_profile: int | None = None
     show_root: str | None = None
     tv_monitor: Literal["all", "latest", "future"] | None = None
+
+
+class Activity(BaseModel):
+    """From the UI: how long since the last press, and whether the screensaver is up."""
+    input_age_ms: int = Field(ge=0)
+    screensaver: bool = False
 
 
 class YouTubePlay(BaseModel):
@@ -184,6 +191,11 @@ class Daemon:
         self.matchcheck: MatchCheck | None = None
         self.run_background = True  # tests turn the timed jobs off
         self.last_played = 0.0  # loop time of the last playback event (the nightly refresh waits for quiet)
+        # Real idle, for deploys and the UI's reload after one (deploy/wait-idle.sh, /api/idle): the UI
+        # reports how long since the last press and whether the screensaver is up. Until it does,
+        # assume someone just pressed something.
+        self.input_at = time.monotonic()
+        self.saver_up = False
         self.nightly = Nightly(self)
         self.youtube = YouTube()
         self.google = GoogleAccount(self.http, settings.google_client_id, settings.google_client_secret,
@@ -260,6 +272,37 @@ class Daemon:
         if code is not None:
             self.prefs.update(switch_key=code)
         await self.events.broadcast({"type": "switch-learn", "key": code, "label": key_label(code), "error": error})
+
+    # ---- real idle ----------------------------------------------------------------------------
+
+    async def idle(self) -> dict[str, Any]:
+        """Whether a restart (a deploy) or the UI reloading itself would interrupt anyone: nothing
+        playing, and no press for IDLE_S, or the screensaver up, or the TV off, or no UI open."""
+        playing = self.session is not None and not self.session.ended
+        input_s = round(time.monotonic() - self.input_at, 1)
+        ui = len(self.events.sockets)
+        tv: str | None = None
+        why = ""
+        if playing:
+            why = "playing"
+        elif ui == 0:
+            why = "no UI open"
+        elif self.saver_up:
+            why = "screensaver up"
+        elif input_s >= IDLE_S:
+            why = f"no press for {int(input_s // 60)} min"
+        elif self.tv:
+            with contextlib.suppress(Exception):
+                tv = "on" if await asyncio.wait_for(self.tv.power_mode(), 2) == "PowerOn" else "off"
+            if tv == "off":
+                why = "TV off"
+        idle = not playing and bool(why)
+        return {"idle": idle, "why": why or f"a press {int(input_s)} s ago", "input_s": input_s, "playing": playing,
+                "screensaver": self.saver_up, "tv": tv, "ui": ui}
+
+    def activity(self, input_age_ms: int, screensaver: bool) -> None:
+        self.input_at = min(time.monotonic(), time.monotonic() - input_age_ms / 1000)
+        self.saver_up = screensaver
 
     # ---- playback events ----------------------------------------------------------------------
 
@@ -514,6 +557,16 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
             "plex": {"linked": d.server is not None, "server": d.server_name},
             "playing": d.session.snapshot() if d.session else None,
         }
+
+    @app.get("/api/idle")
+    async def idle() -> dict[str, Any]:
+        """deploy/wait-idle.sh and the UI's reload after a deploy wait for this to say idle."""
+        return await daemon().idle()
+
+    @app.post("/api/activity")
+    async def activity(req: Activity) -> dict[str, Any]:
+        daemon().activity(req.input_age_ms, req.screensaver)
+        return {"ok": True}
 
     @app.get("/api/health/full")
     async def health_full() -> dict[str, Any]:

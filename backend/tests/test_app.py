@@ -244,3 +244,23 @@ def test_voice_endpoints(tmp_path, plex_transport):
         assert c.post("/api/voice/say", json={"text": "search for tom hanks"}).json()["go"] == {"name": "search", "query": "tom hanks"}
         assert c.post("/api/voice/hear", content=b"RIFF....").status_code == 409  # no speech-to-text set up
         assert c.post("/api/voice/say", json={"text": ""}).status_code == 422
+
+
+def test_idle_for_deploys(tmp_path, plex_transport):
+    """deploy/wait-idle.sh and the UI's reload wait for /api/idle: nothing playing, and no press
+    for 5 minutes, or the screensaver up, or no UI open."""
+    transport, _ = plex_transport
+    with linked_client(tmp_path, transport) as c:
+        i = c.get("/api/idle").json()
+        assert i["idle"] is True and i["why"] == "no UI open"  # nobody's looking
+        with c.websocket_connect("/api/events"):
+            i = c.get("/api/idle").json()
+            assert i["idle"] is False and i["ui"] == 1  # mehd just started: assume a press just now
+            assert c.post("/api/activity", json={"input_age_ms": 400_000, "screensaver": False}).json()["ok"]
+            i = c.get("/api/idle").json()
+            assert i["idle"] is True and i["why"] == "no press for 6 min"
+            c.post("/api/activity", json={"input_age_ms": 2_000, "screensaver": False})
+            assert c.get("/api/idle").json()["idle"] is False
+            c.post("/api/activity", json={"input_age_ms": 2_000, "screensaver": True})
+            assert c.get("/api/idle").json()["why"] == "screensaver up"
+            assert c.post("/api/activity", json={"input_age_ms": -1}).status_code == 422

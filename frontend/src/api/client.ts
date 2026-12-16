@@ -1,5 +1,6 @@
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { demoApi, isDemo } from "./demo";
+import { report } from "../nav/idle";
 import type {
   ArtKind,
   PictureChange,
@@ -272,8 +273,10 @@ const loadedBundle =
   document.querySelector<HTMLScriptElement>('script[src*="/assets/index-"]')?.getAttribute("src") ?? null;
 
 /** A deploy restarts mehd, so the socket reconnects. If mehd now serves a different UI bundle,
- *  reload the page (once nothing is playing): a deploy reaches the TV without restarting the shell.
- *  A deploy that only changed the daemon serves the same bundle and doesn't reload anything. */
+ *  reload the page once nobody is using it (mehd's /api/idle: nothing playing, and no press for 5
+ *  minutes, the screensaver up, or the TV off). The page comes back where it was (nav/router.tsx
+ *  keeps the screens, focus and search text across a reload). A deploy that only changed the
+ *  daemon serves the same bundle and doesn't reload anything. */
 async function reloadIfNewUi(): Promise<void> {
   if (!loadedBundle) return;
   const html = await fetch("/", { cache: "no-store" })
@@ -282,12 +285,14 @@ async function reloadIfNewUi(): Promise<void> {
   const served = /\/assets\/index-[^"']+\.js/.exec(html)?.[0];
   if (!served || served === loadedBundle) return;
   const whenIdle = async () => {
-    const h = await fetch("/api/health", { cache: "no-store" })
-      .then((r) => r.json() as Promise<{ playing: unknown }>)
+    await report(true); // first, so mehd knows how long since the last press
+    const i = await fetch("/api/idle", { cache: "no-store" })
+      .then((r) => r.json() as Promise<{ idle: boolean }>)
       .catch(() => null);
-    if (h && !h.playing) location.reload();
-    else setTimeout(() => void whenIdle(), 60_000);
+    if (i?.idle) location.reload();
+    else setTimeout(() => void whenIdle(), 30_000);
   };
+  await sleep(1000);
   await whenIdle();
 }
 
@@ -302,6 +307,7 @@ export function startEventSocket(): void {
     const ws = new WebSocket(`${proto}://${location.host}/api/events`);
     ws.onopen = () => {
       delay = 500;
+      void report(true); // a restarted mehd starts out assuming someone just pressed something
       if (opened) void reloadIfNewUi();
       opened = true;
     };

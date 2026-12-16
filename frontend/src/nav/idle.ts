@@ -15,7 +15,33 @@ export const lastInput = (): number => last;
 /** Counts as a press for the idle clock (voice, say). */
 export const touch = (): void => {
   last = Date.now();
+  void report();
 };
+
+// ---- telling mehd (deploys and the reload after one wait for real idle: /api/idle) ------------
+
+let saverUp = false;
+let reportedAt = 0;
+const REPORT_EVERY_MS = 15_000; // presses in between don't matter: idle means 5 minutes without one
+const DEMO = new URLSearchParams(location.search).has("demo");
+
+/** Tell mehd how long since the last press, and whether the screensaver is up. */
+export function report(now = false): Promise<void> {
+  if (DEMO || (!now && Date.now() - reportedAt < REPORT_EVERY_MS)) return Promise.resolve();
+  reportedAt = Date.now();
+  return fetch("/api/activity", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ input_age_ms: Math.max(0, Date.now() - last), screensaver: saverUp }),
+  }).then(() => undefined, () => undefined);
+}
+
+/** The screensaver came up or went away. */
+export function setSaverUp(up: boolean): void {
+  if (up === saverUp) return;
+  saverUp = up;
+  void report(true);
+}
 /** While set, the next press calls this instead of reaching the page. */
 export function onWake(w: Waker | null): void {
   waker = w;
@@ -35,6 +61,7 @@ function wake(e: Event, key: string): void {
 
 window.addEventListener("keydown", (e) => {
   last = Date.now();
+  void report();
   if (held !== null) {
     if (e.key === held && e.repeat) return swallow(e);
     held = null; // a fresh press: its release was missed
@@ -54,6 +81,7 @@ window.addEventListener("keyup", (e) => {
 for (const type of ["mousedown", "mouseup", "click", "auxclick", "wheel"]) {
   window.addEventListener(type, (e) => {
     last = Date.now();
+    void report();
     if (Date.now() < clickUntil) return swallow(e);
     if (!waker || (type !== "mousedown" && type !== "wheel")) return;
     clickUntil = Date.now() + 600;

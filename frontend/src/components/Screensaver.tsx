@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { api, useDaemonEvents } from "../api/client";
 import type { Slide } from "../api/types";
 import { useTaglines } from "../copy";
-import { lastInput, onWake, touch } from "../nav/idle";
+import { lastInput, onWake, setSaverUp, touch } from "../nav/idle";
 import { useNav } from "../nav/router";
 import { Clock } from "./MainNav";
 
@@ -69,6 +69,7 @@ export function Screensaver({ enabled, minutes, ready }: { enabled: boolean; min
 
   // Up: the next press wakes it. OK opens the title on screen.
   useEffect(() => {
+    setSaverUp(on); // mehd: a deploy may go ahead now
     if (!on) return;
     onWake((key) => {
       setOn(false);

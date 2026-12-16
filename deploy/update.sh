@@ -14,4 +14,6 @@ echo "New on main: $here -> $there"
 git log --oneline --no-decorate HEAD..origin/main | sed 's/^/  /'
 [ "${1:-}" = "--check" ] && exit 0
 git merge -q --ff-only origin/main
-make install
+# builds, then waits for nobody to be using MEH. before it restarts anything (deploy/wait-idle.sh);
+# `deploy/update.sh` with MEH_DEPLOY_NOW=1 doesn't wait
+make install NOW="${MEH_DEPLOY_NOW:-}"

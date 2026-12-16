@@ -64,6 +64,8 @@ deploy: ui vendor buildinfo
 	@here=$$($(PY) -c 'import sys; print(*sys.version_info[:2])'); \
 	 there=$$(ssh $(DEPLOY_HOST) "python3 -c 'import sys; print(*sys.version_info[:2])'"); \
 	 test "$$here" = "$$there" || { echo "Python $$here here but $$there on the box: vendor won't load."; exit 1; }
+	@# nobody using it: nothing playing, and no press for 5 min (or the screensaver up, or the TV off)
+	ssh $(DEPLOY_HOST) 'MEH_DEPLOY_NOW=$(NOW) sh -s' < deploy/wait-idle.sh
 	ssh $(DEPLOY_HOST) 'mkdir -p ~/meh/frontend ~/.config/systemd/user ~/.config/meh'
 	rsync -az --delete --exclude .venv --exclude __pycache__ --exclude .pytest_cache --exclude '*.egg-info' \
 	  --exclude tests backend/ $(DEPLOY_HOST):meh/backend/
@@ -74,13 +76,14 @@ deploy: ui vendor buildinfo
 	rsync -az build/BUILD $(DEPLOY_HOST):meh/BUILD
 	@# builds the native shell (when its packages are there), installs the units, restarts mehd
 	ssh $(DEPLOY_HOST) 'sh ~/meh/deploy/finish.sh'
-	@echo "mehd is running on $(DEPLOY_HOST). A UI already on the TV reloads itself once nothing plays (not up? systemctl --user start meh-ui)"
+	@echo "mehd is running on $(DEPLOY_HOST). A UI already on the TV reloads itself, where it was, once nobody is using it (not up? systemctl --user start meh-ui)"
 
 # ---- deploy-by-git: install on this machine ------------------------------------------------------
 # On the box itself, from a clone (deploy/install.sh makes ~/meh-src, deploy/update.sh pulls and
 # runs this): build here, copy into ~/meh, install the units, restart mehd. Copies only: files
 # removed from the repo stay in ~/meh until deleted by hand (harmless: nothing imports them).
 install: ui vendor buildinfo
+	MEH_DEPLOY_NOW=$(NOW) sh deploy/wait-idle.sh
 	mkdir -p ~/meh/frontend
 	rsync -a --exclude .venv --exclude __pycache__ --exclude .pytest_cache --exclude '*.egg-info' \
 	  --exclude tests backend/ ~/meh/backend/
