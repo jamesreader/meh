@@ -77,6 +77,26 @@ async def test_play_resume_subtitles_tracks_and_scrobble(tmp_path, plex_transpor
     assert events[-1]["state"] == "ended"
 
 
+async def test_play_starts_playing_even_if_the_last_video_was_left_paused(tmp_path, plex_transport):
+    transport, _ = plex_transport
+
+    async def emit(e):
+        pass
+
+    async with FakeMpv(tmp_path / "mpv.sock", [dict(t) for t in GT_TRACKS]) as fake, \
+            httpx.AsyncClient(transport=transport) as http:
+        fake.props["pause"] = True  # paused before Back, or paused by the Plex flip
+        mpv = Mpv(tmp_path / "mpv.sock", spawn=False)
+        s = PlaybackSession(mpv, PlexServer(http, LOCAL, SERVER_TOKEN, IDENT), emit, emit)
+        await s.start("127876")
+        assert fake.props["pause"] is False
+        # unpaused before the load, so the resume point's first frame is already playing
+        assert fake.commands.index(["set_property", "pause", False]) < fake.commands.index(fake.sent("loadfile")[0])
+        assert fake.sent("loadfile")[0][4].startswith("start=2561.890")
+        assert not s.paused
+        await mpv.close(quit_player=False)
+
+
 async def test_extras_play_from_the_start_and_leave_watch_state_alone(tmp_path, plex_transport):
     transport, calls = plex_transport
 

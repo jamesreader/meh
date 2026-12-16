@@ -84,6 +84,10 @@ class PlaybackSession:
         # Subtitles on by default, before our own pick lands too (James reads them even when he can hear fine).
         await self.mpv.set("sid", "auto")
         await self.mpv.set("sub-visibility", True)
+        # One press plays (James). mpv's pause outlives the file: pausing the last video, or the
+        # Plex flip pausing it, would otherwise load this one paused at the resume point.
+        await self.mpv.set("pause", False)
+        self.paused = False
         res = await self.mpv.load(self.server.part_url(part["key"]), offset_ms / 1000 or None, self.title)
         if isinstance(res, dict) and isinstance(res.get("playlist_entry_id"), int):
             self._entry_id = res["playlist_entry_id"]
