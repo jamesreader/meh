@@ -35,13 +35,16 @@ async def test_a_slider_is_set_exactly_from_wherever_it_was():
     p = picture()
     await p.set(backlight=30)
     # down to 0 for sure (extra presses do nothing there), then up to 30
-    assert p.tv.keys == TO_ADVANCED + ["Left"] * 100 + ["Right"] * 30
+    assert p.tv.keys == TO_ADVANCED + ["Left"] * 110 + ["Right"] * 30
     assert p.values == {"backlight": 30}
     p.tv.keys.clear()
-    # both in one trip; past the middle it comes down from 100
-    await p.set(backlight=70, brightness=50)
-    assert p.tv.keys == TO_ADVANCED + ["Right"] * 100 + ["Left"] * 30 + ["Down"] + ["Left"] * 100 + ["Right"] * 50
-    assert p.values == {"backlight": 70, "brightness": 50}
+    # both in one trip: backlight from where MEH. left it, brightness (unknown) from an end
+    await p.set(backlight=70, brightness=80)
+    assert p.tv.keys == TO_ADVANCED + ["Right"] * 40 + ["Down"] + ["Right"] * 110 + ["Left"] * 20
+    assert p.values == {"backlight": 70, "brightness": 80}
+    p.tv.keys.clear()
+    await p.set(backlight=0)  # an end: all the way, whatever MEH. thought it was
+    assert p.tv.keys == TO_ADVANCED + ["Left"] * 110
 
 
 async def test_steps_presets_and_the_screen_list():
@@ -52,7 +55,7 @@ async def test_steps_presets_and_the_screen_list():
     assert p.tv.keys == TO_ADVANCED + ["Down"] + ["Left"] * 10 and p.values["brightness"] == 40
     p.tv.keys.clear()
     await p.preset("night")  # James's own night beats the built-in one
-    assert p.tv.keys == TO_ADVANCED + ["Left"] * 100 + ["Right"] * 5
+    assert p.tv.keys == TO_ADVANCED + ["Left"] * 110 + ["Right"] * 5
     p.tv.keys.clear()
     await p.set(screen="darkest")
     assert p.tv.keys == ["Info", "Down", "Right", "Right"] + ["Down"] * 10 + ["Select"]

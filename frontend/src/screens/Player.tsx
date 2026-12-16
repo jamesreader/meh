@@ -2,7 +2,7 @@ import { FocusContext, doesFocusableExist, getCurrentFocusKey, setFocus, useFocu
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, api, useDaemonEvents } from "../api/client";
 import { markerAt, type Marker, type ParkMatch, type Person, type Playing, type PlayerTracks, type TitleStateName,
-  type VideoState, type YouTubePlaylist } from "../api/types";
+  type TvPicture, type VideoState, type YouTubePlaylist } from "../api/types";
 import { Button } from "../components/Button";
 import { Icon } from "../components/Icon";
 import { PersonCard } from "../components/PersonCard";
@@ -308,6 +308,25 @@ export function Player({ toast }: { toast: (m: string) => void }) {
 
   const scrub = useRef<Step | null>(null);
 
+  // Dim / Brighten: the TV's night and day picture presets, through the TV's own menu (a few seconds)
+  const [pic, setPic] = useState<TvPicture | null>(null);
+  const [picBusy, setPicBusy] = useState(false);
+  useEffect(() => {
+    api.tvPicture().then(setPic, () => undefined);
+  }, []);
+  const dimmed = !!pic && pic.values.backlight !== undefined && pic.values.backlight === pic.presets.night?.backlight;
+  const toggleDim = async () => {
+    if (!pic || picBusy) return;
+    setPicBusy(true);
+    try {
+      setPic(await api.changePicture({ preset: dimmed ? "day" : "night" }));
+    } catch (e) {
+      toast(e instanceof ApiError && e.status === 409 ? "The TV isn't on MEH.'s input." : "The TV didn't take it.");
+    } finally {
+      setPicBusy(false);
+    }
+  };
+
   // Shell, controls away: the remote's keys act on the video. OK and Up/Down bring the controls
   // back, Left/Right scrub, Play/Pause keys just pause. Back falls through
   // to useBack, which stops (Plex).
@@ -488,6 +507,11 @@ export function Player({ toast }: { toast: (m: string) => void }) {
               <Button focusKey="pl:fwd30" icon="fwd30" onPress={() => api.player("fwd30").then(refresh)}>Forward 30 s</Button>
             </div>
             <div className="player-side player-side-end">
+              {pic?.available && (
+                <Button focusKey="pl:dim" icon="dim" onPress={() => void toggleDim()}>
+                  {picBusy ? (dimmed ? "Brightening…" : "Dimming…") : dimmed ? "Brighten" : "Dim"}
+                </Button>
+              )}
               {canFront && !SHELL && <Button focusKey="pl:video" icon="video" onPress={backToVideo}>Back to video</Button>}
             </div>
           </div>
