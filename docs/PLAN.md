@@ -139,12 +139,12 @@ Sources are matched on **external IDs**, not titles: Plex items carry `Guid` ent
 
 ## Phases
 
-### Phase 0: foundations and spikes *(in progress)*
+### Phase 0: foundations and spikes *(done 2026-12-15)*
 - [x] Repo scaffold: daemon, UI shell, deploy units, docs, CI
 - [x] Spike A: stock mpv on lilfucker plays 4K HEVC with `hwdec=vaapi` (not `-copy`) and zero drops. **Passed 2026-12-15**, live in MEH. (F1: The Movie, 3840×1604 HEVC 23.976, vo=gpu-next): hwdec-current=vaapi, 0 dropped frames, mpv ~12% CPU, GPU ~26% busy. Plex HTPC needed ~80% CPU for the same class of file and stutters after resumes.
-- [ ] Spike B: kiosk browser candidates (Chromium, cog/WPE, Firefox kiosk) run the UI at 4K output with smooth scrolling on the Renoir iGPU
-- [ ] Spike C: switching between the UI window and the mpv window takes under ~300 ms with no desktop flash under matchbox
-- [ ] Spike D: `xrandr` refresh switching to 23.976: how long the HDMI/ARC re-sync takes on the Hisense
+- [x] Spike B: kiosk browser candidates run the UI at 4K. Chromium ran it through Phase 1; **superseded by the native shell** (Phase 2), which carries its own Chromium (Qt WebEngine)
+- [x] Spike C: UI ⇄ mpv window switching. **Superseded by the native shell**: one window, so there is nothing to switch and nothing to flash
+- [ ] Spike D: `xrandr` refresh switching to 23.976: how long the HDMI/ARC re-sync takes on the Hisense (moved to Phase 3, refresh-rate matching)
 - [x] Plex PIN link works end to end against FuturePlex (2026-12-15)
 
 ### Phase 1: Plex MVP *(done 2026-12-15; the on-TV checks wait for the TV)*
@@ -155,18 +155,18 @@ Sources are matched on **external IDs**, not titles: Plex items carry `Guid` ent
 - [x] Settings: **Taglines** on/off (off makes every joke line plain)
 - [x] **A test switch:** one remote button flips between Plex HTPC and MEH. while both run. **Unbound by default**; bound in Settings by pressing the button. Plex HTPC stays the fallback until MEH. earns the TV.
 - [x] Deploy to lilfucker as user services: `make deploy` installs and starts `mehd`; `meh-ui.service` (kiosk browser) is installed, not started
-- [ ] On the TV: mpv playback on the TV box (Spike A) and the window flip (Spike C). So far walked against the real library in a browser on the dev box.
+- [x] On the TV: dogfooded on lilfucker from 2026-12-15 (James, with the remote)
 
-### Phase 2: native shell *(moved up from Phase 7, 2026-12-15)*
+### Phase 2: native shell *(done 2026-12-15)*
 - One window: Qt 6 WebEngine (the existing React UI, transparent background) composited over libmpv via the mpv render API, with EGL (`QT_XCB_GL_INTEGRATION=xcb_egl`) so `hwdec=vaapi` is zero-copy
 - Replaces `meh-ui.service` (Chromium) and the separate mpv window; mehd keeps talking to mpv over IPC (or the shell exposes the same commands)
-- Remote input (evdev) and the voice-remote mic read by the shell/daemon directly; the Plex HTPC ⇄ MEH. flip keeps working
+- Remote keys reach the page as ordinary key events through the shell window (James tested them 2026-12-15). Reading evdev and the voice-remote mic directly moves to Phase 7 (voice), which needs the mic anyway. The shell identifies as `meh-ui` / "MEH." just as Chromium did, so the Plex HTPC ⇄ MEH. flip code is unchanged; not exercised again yet because Plex HTPC is stopped on the box
 - Language: **C++** (Qt 6 Quick + QML, `shell/`), decided 2026-12-15. It is a thin layer (one `MpvItem`, one QML file), built on the box by `make deploy`; `deploy/meh-ui.sh` runs it instead of Chromium once it's built.
 - Status 2026-12-15: **live on lilfucker**, controls drawn over the playing movie. Lessons:
   - The page's own background (html/body) must stay unpainted from the first frame in the shell. Once Chromium has seen an opaque page background it keeps treating the page as opaque and stops clearing it, and the "transparent" player shows stale UI instead of the movie. The dark backdrop sits on `#root` instead.
   - mpv must not block Qt's render thread waiting for display time (`MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME=0`).
   - **Zero-copy since 2026-12-15:** EGL (`xcb_egl`) with Chromium's ANGLE also on EGL (`--use-angle=gl-egl`), both set by `main.cpp`. With ANGLE left on GLX, WebEngine's GPU thread holds a GLX context while WebEngine shares buffers through EGL on the same thread; libglvnd refuses that (EGL_BAD_ACCESS) and WebEngine aborts ("Failed to query DRM FD for EGL"). F1 4K HEVC: `hwdec-current=vaapi`, 0 drops, the shell at 12% of one core, against 60% with GLX and `vaapi-copy`.
-- Done = 4K HEVC zero-copy with zero drops in the shell, the UI drawn over a playing movie, and no flash between browse and play, on lilfucker
+- Done = 4K HEVC zero-copy with zero drops in the shell, the UI drawn over a playing movie, and no flash between browse and play, on lilfucker — **met 2026-12-15**
 
 ### Phase 3: playback polish
 - Skip intro/credits (Plex markers), auto-next episode, refresh-rate matching, themed OSD, seek thumbnails from Plex BIF, PipeWire-native audio, transcode fallback
@@ -205,7 +205,6 @@ None right now. Decided 2026-12-15: YouTube Premium with a Google sign-in; Recli
 
 ## Needs James (when we get there)
 
-- A kiosk browser on the TV box for `meh-ui` (Spike B picks which; `sudo snap install chromium` to start).
 - Link Plex on the TV box: the UI shows a 4-character code to enter at plex.tv/link.
 - Pick the remote button for the Plex HTPC ⇄ MEH. switch (Settings → Set button).
 - Tell us when the TV is free, for the first look and Spike A.
