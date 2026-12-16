@@ -1,12 +1,12 @@
 import { FocusContext, useFocusable } from "@noriginmedia/norigin-spatial-navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { api } from "../api/client";
 import type { MediaItem, Section } from "../api/types";
 import { Grid, gridCardKey } from "../components/Grid";
 import { Backdrop } from "../components/Backdrop";
-import { MainNav } from "../components/MainNav";
+import { MainNav, MenuContext, menuItemKey } from "../components/MainNav";
 import { useCopy } from "../copy";
-import { useInitialFocus } from "../nav/focus";
+import { useBackToMenu, useInitialFocus } from "../nav/focus";
 import { routeFor, useNav } from "../nav/router";
 
 const PAGE = 96;
@@ -51,6 +51,10 @@ export function Library({ sectionId, title, sections }: { sectionId: string; tit
   }, [sectionId]);
 
   useInitialFocus(items.length > 0, gridCardKey(`lib-${sectionId}`, 0));
+  // Back: to the first poster (top of the grid), then up to this library in the menu, then Home.
+  const menu = useContext(MenuContext);
+  useBackToMenu((key) => (key.startsWith(`lib-${sectionId}:`) ? gridCardKey(`lib-${sectionId}`, 0) : null),
+    menuItemKey(menu, `lib-${sectionId}`));
 
   const onFocusIndex = (i: number) => {
     setFocused(items[i]);

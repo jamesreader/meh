@@ -16,6 +16,9 @@ interface Dest {
   route: Route;
 }
 
+/** The focus key of a destination's item in the main menu, for the style in use. */
+export const menuItemKey = (style: MenuStyle, dest: string): string => `${style === "top" ? "tab" : "side"}:${dest}`;
+
 function destinations(sections: Section[]): Dest[] {
   return [
     { key: "home", label: "Home", icon: "home", route: { name: "home" } },

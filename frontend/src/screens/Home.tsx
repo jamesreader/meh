@@ -1,13 +1,13 @@
 import { FocusContext, useFocusable } from "@noriginmedia/norigin-spatial-navigation";
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { api, useDataVersion } from "../api/client";
 import type { Hub, MediaItem, Section } from "../api/types";
 import { Hero } from "../components/Hero";
 import { Row, cardKey } from "../components/Row";
 import { Backdrop } from "../components/Backdrop";
-import { MainNav } from "../components/MainNav";
+import { MainNav, MenuContext, menuItemKey } from "../components/MainNav";
 import { useCopy } from "../copy";
-import { useInitialFocus, useKeepFocus } from "../nav/focus";
+import { useBackToMenu, useInitialFocus, useKeepFocus } from "../nav/focus";
 import { routeFor, useNav } from "../nav/router";
 
 /** Continue Watching, On Deck, Recently Added, under a hero that follows focus. */
@@ -32,6 +32,12 @@ export function Home({ sections }: { sections: Section[] }) {
   useInitialFocus(hubs !== null, homeFocus);
   useKeepFocus(hubs, homeFocus);
   const open = (item: MediaItem) => nav.push(routeFor(item));
+  // Back: to the start of the row, then up to Home in the menu.
+  const menu = useContext(MenuContext);
+  useBackToMenu((key) => {
+    const hub = hubs?.find((h) => h.items.some((it) => cardKey(h.id, it) === key));
+    return hub ? cardKey(hub.id, hub.items[0]) : null;
+  }, menuItemKey(menu, "home"));
 
   return (
     <FocusContext.Provider value={focusKey}>

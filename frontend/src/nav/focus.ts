@@ -1,5 +1,6 @@
 import { doesFocusableExist, getCurrentFocusKey, setFocus } from "@noriginmedia/norigin-spatial-navigation";
 import { useEffect, useRef } from "react";
+import { useBack } from "./keys";
 import { useNav } from "./router";
 
 let instantUntil = 0;
@@ -19,6 +20,25 @@ export function scrollToFocus(node: HTMLElement, block: ScrollLogicalPosition = 
  */
 /** The main menu's items (top bar tabs, side menu entries). */
 export const isMenuKey = (key: string | undefined): boolean => !!key && /^(tab|side):/.test(key);
+
+/**
+ * Back on a browse screen, like Plex: from deep in a row (or grid), first to the start of it;
+ * from the start, up to this screen's menu item; from the menu, on to the next handler (App:
+ * Home from a library, nothing on Home). `startOf` names the first item of whatever holds `key`.
+ */
+export function useBackToMenu(startOf: (key: string) => string | null, menuKey: string): void {
+  useBack(() => {
+    const key = getCurrentFocusKey();
+    if (!key || isMenuKey(key)) return false;
+    const start = startOf(key);
+    if (start && start !== key && doesFocusableExist(start)) {
+      setFocus(start);
+      return;
+    }
+    if (!doesFocusableExist(menuKey)) return false;
+    setFocus(menuKey);
+  });
+}
 
 export function useInitialFocus(ready: boolean, fallback: string | (() => string)): void {
   const { top } = useNav();
