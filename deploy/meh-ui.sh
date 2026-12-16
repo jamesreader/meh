@@ -10,6 +10,13 @@ STATE="${XDG_STATE_HOME:-$HOME/.local/state}/meh"
 i=0
 until curl -fsS -o /dev/null "${URL%/}/api/health" 2>/dev/null || [ $i -ge 30 ]; do i=$((i + 1)); sleep 1; done
 
+# The native shell (shell/, PLAN.md Phase 2), once `make deploy` has built it here: the video
+# and the UI in one window, the controls drawn over the movie. MEH_NO_SHELL=1 skips it.
+shell="$HOME/meh/shell/build/meh-shell"
+if [ -x "$shell" ] && [ -z "${MEH_NO_SHELL:-}" ]; then
+  MEH_UI_URL="${URL%/}/?shell=1" exec "$shell"
+fi
+
 for b in chromium chromium-browser google-chrome-stable google-chrome; do
   bin=$(command -v "$b" 2>/dev/null) || continue
   case "$(readlink -f "$bin")" in

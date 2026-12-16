@@ -63,6 +63,12 @@ deploy: ui vendor
 	rsync -az --delete frontend/dist/ $(DEPLOY_HOST):meh/frontend/dist/
 	rsync -az --delete $(VENDOR)/ $(DEPLOY_HOST):meh/vendor/
 	rsync -az --delete deploy/ $(DEPLOY_HOST):meh/deploy/
+	rsync -az --delete --exclude build shell/ $(DEPLOY_HOST):meh/shell/
+	@# the native shell builds on the box, when its packages are there (docs/PLAN.md, Phase 2)
+	ssh $(DEPLOY_HOST) 'set -e; cd ~/meh/shell; \
+	  if command -v cmake >/dev/null && pkg-config --exists mpv && [ -e /usr/lib/x86_64-linux-gnu/cmake/Qt6WebEngineQuick ]; then \
+	    cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release >/dev/null && ninja -C build >/dev/null && echo "meh-shell built"; \
+	  else echo "meh-shell: not built (needs the Qt 6 WebEngine and libmpv packages; see docs/PLAN.md)"; fi'
 	ssh $(DEPLOY_HOST) 'set -e; \
 	  install -m 644 ~/meh/deploy/mehd.service ~/meh/deploy/meh-ui.service ~/.config/systemd/user/; \
 	  systemctl --user daemon-reload; \

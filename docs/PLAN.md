@@ -161,7 +161,11 @@ Sources are matched on **external IDs**, not titles: Plex items carry `Guid` ent
 - One window: Qt 6 WebEngine (the existing React UI, transparent background) composited over libmpv via the mpv render API, with EGL (`QT_XCB_GL_INTEGRATION=xcb_egl`) so `hwdec=vaapi` is zero-copy
 - Replaces `meh-ui.service` (Chromium) and the separate mpv window; mehd keeps talking to mpv over IPC (or the shell exposes the same commands)
 - Remote input (evdev) and the voice-remote mic read by the shell/daemon directly; the Plex HTPC ⇄ MEH. flip keeps working
-- Language decided at the start of the phase: PyQt6 to stay all-Python, or C++ if the render path needs it
+- Language: **C++** (Qt 6 Quick + QML, `shell/`), decided 2026-12-15. It is a thin layer (one `MpvItem`, one QML file), built on the box by `make deploy`; `deploy/meh-ui.sh` runs it instead of Chromium once it's built.
+- Status 2026-12-15: **live on lilfucker**, controls drawn over the playing movie. Lessons:
+  - The page's own background (html/body) must stay unpainted from the first frame in the shell. Once Chromium has seen an opaque page background it keeps treating the page as opaque and stops clearing it, and the "transparent" player shows stale UI instead of the movie. The dark backdrop sits on `#root` instead.
+  - mpv must not block Qt's render thread waiting for display time (`MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME=0`).
+  - Still **GLX with `hwdec=vaapi-copy`** (GPU decode, frames copied back through RAM): under `xcb_egl`, Qt WebEngine's GPU side and Qt Quick fail to share EGL (eglMakeCurrent: EGL_BAD_ACCESS). EGL works with WebEngine on software compositing (`--disable-gpu`). Zero-copy is the open item.
 - Done = 4K HEVC zero-copy with zero drops in the shell, the UI drawn over a playing movie, and no flash between browse and play, on lilfucker
 
 ### Phase 3: playback polish
