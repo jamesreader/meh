@@ -4,6 +4,7 @@ import { ApiError, api, useDaemonEvents } from "../api/client";
 import type { Channels, Passthrough, ReclinarrSettings, Section, Settings as SettingsT, TvMonitor, SponsorBlock, YouTubeStatus, MatchReport, VoiceStatus, Health, PictureChange, TvPicture } from "../api/types";
 import { Button } from "../components/Button";
 import { MainNav } from "../components/MainNav";
+import { startScreensaver } from "../components/Screensaver";
 import { PLAIN_TAGLINE, pickTagline, useCopy, useTaglines } from "../copy";
 import { useInitialFocus } from "../nav/focus";
 import { useNav } from "../nav/router";
@@ -23,6 +24,7 @@ const CHANNELS: Record<Channels, string> = { auto: "Automatic", stereo: "Stereo"
 const SPONSOR: Record<SponsorBlock, string> = { off: "Off", button: "Skip button", auto: "Skip automatically" };
 const TV_MONITOR: Record<TvMonitor, string> = { all: "Everything", latest: "Latest season", future: "Just new episodes" };
 const next = <T,>(xs: T[], cur: T): T => xs[(xs.indexOf(cur) + 1) % xs.length];
+const SAVER_WAITS = [2, 5, 10, 15, 30];
 const short = (path: string | null) => (path ? path.replace(/\/+$/, "").split("/").slice(-3).join("/") : "—");
 const cycle = <K extends string>(opts: Record<K, string>, cur: K): K => {
   const ks = Object.keys(opts) as K[];
@@ -153,6 +155,8 @@ export function Settings({ sections, settings, onChange, server, toast }: Props)
   };
   const toggleMenu = async () => onChange(await api.patchSettings({ menu: settings.menu === "top" ? "side" : "top" }));
   const clear = async () => onChange(await api.patchSettings({ switch_key: null }));
+  const toggleSaver = async () => onChange(await api.patchSettings({ screensaver: !settings.screensaver }));
+  const nextWait = async () => onChange(await api.patchSettings({ screensaver_minutes: next(SAVER_WAITS, settings.screensaver_minutes) }));
   const toggleRate = async () => onChange(await api.patchSettings({ match_frame_rate: !settings.match_frame_rate }));
   const nextPass = async () => onChange(await api.patchSettings({ audio_passthrough: cycle(PASS, settings.audio_passthrough) }));
   const nextChannels = async () => onChange(await api.patchSettings({ audio_channels: cycle(CHANNELS, settings.audio_channels) }));
@@ -182,6 +186,20 @@ export function Settings({ sections, settings, onChange, server, toast }: Props)
             <Button focusKey="set:menu" icon={settings.menu === "top" ? "tabs" : "menu"} onPress={toggleMenu}>
               {settings.menu === "top" ? "Across the top" : "Left side"}
             </Button>
+          </section>
+
+          <section className="setting">
+            <div className="setting-text">
+              <h2>Screensaver <span className="setting-now">{settings.screensaver ? `After ${settings.screensaver_minutes} min` : "Off"}</span></h2>
+              <p>Backdrops from your library, mostly new and unwatched, after {settings.screensaver_minutes} minutes with no button pressed, or paused that long. Never while something plays. Any button wakes it; OK opens the title on screen. By voice: “start the screensaver”.</p>
+            </div>
+            <div className="setting-actions">
+              <Button focusKey="set:saver" icon={settings.screensaver ? "on" : "off"} onPress={toggleSaver} className={`toggle${settings.screensaver ? " on" : ""}`}>
+                {settings.screensaver ? "On" : "Off"}
+              </Button>
+              <Button focusKey="set:saverwait" icon="clock" onPress={nextWait}>{settings.screensaver_minutes} min</Button>
+              <Button focusKey="set:saverpreview" icon="image" onPress={startScreensaver}>Preview now</Button>
+            </div>
           </section>
 
           <section className="setting">

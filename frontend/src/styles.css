@@ -579,3 +579,34 @@ html.meh-video #root, html.meh-video .app { background: transparent !important; 
 .voice-dots span:nth-child(2) { animation-delay: 150ms; }
 .voice-dots span:nth-child(3) { animation-delay: 300ms; }
 @keyframes voice-dot { 50% { opacity: 0.25; } }
+
+/* screensaver: backdrops from the library, crossfading with a slow push in or out. Only opacity and
+   transform animate (the compositor's job), and the page under it stops drawing once it's up. */
+.ss {
+  position: fixed; inset: 0; z-index: 50; overflow: hidden; background: #000;
+  animation: fade-in 1500ms ease-out;
+}
+.ss-up .app > :not(.ss, .voice) { visibility: hidden; }
+.ss-img {
+  position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover;
+  will-change: transform, opacity; transform-origin: 50% 50%;
+  animation-name: ss-fade, ss-pan; animation-timing-function: ease-in-out, linear; animation-fill-mode: both, both;
+}
+@keyframes ss-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes ss-pan {
+  from { transform: scale(var(--s0)) translate(var(--x0), var(--y0)); }
+  to { transform: scale(var(--s1)) translate(var(--x1), var(--y1)); }
+}
+.ss-scrim {
+  position: absolute; inset: 0;
+  background: radial-gradient(ellipse 60% 45% at 0% 100%, rgb(0 0 0 / 0.6), transparent 70%),
+              radial-gradient(ellipse 35% 30% at 100% 0%, rgb(0 0 0 / 0.45), transparent 70%);
+}
+.ss-clock, .ss-info { position: absolute; transition: transform 4s var(--ease); text-shadow: 0 0.15rem 1rem rgb(0 0 0 / 0.7); }
+.ss-clock { top: 3rem; right: 5rem; }
+.ss-time { font-size: 3.4rem; font-weight: 300; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
+.ss-info { left: 5rem; bottom: 4rem; max-width: 60rem; }
+.ss-words { animation: fade-in 2500ms ease-in-out; }
+.ss-title { font-size: 2.2rem; font-weight: 650; }
+.ss-year { margin-left: 0.8rem; font-weight: 400; color: rgb(238 241 247 / 0.7); }
+.ss-tagline { margin-top: 0.4rem; font-size: 1.3rem; color: rgb(238 241 247 / 0.7); font-style: italic; }

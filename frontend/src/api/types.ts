@@ -336,7 +336,17 @@ export type VoiceGo =
   | { name: "back" }
   | { name: "youtube" }
   | { name: "title"; id: string }
-  | { name: "search"; query: string };
+  | { name: "search"; query: string }
+  | { name: "screensaver" };
+
+/** One picture in the screensaver: a title's background art. */
+export interface Slide {
+  id: string;
+  title: string;
+  year: number | null;
+  type: string;
+  backdrop: string;
+}
 
 /** One movie Match check thinks Plex has matched wrong (or can't tell). */
 export interface MatchFinding {
@@ -385,11 +395,13 @@ export interface Settings {
   audio_passthrough: Passthrough;
   audio_channels: Channels;
   sponsorblock: SponsorBlock;
+  screensaver: boolean;
+  screensaver_minutes: number;
   switch: { key: number | null; label: string | null; learning: boolean };
 }
 export type Passthrough = "off" | "dd" | "ddp";
 export type Channels = "auto" | "stereo" | "5.1" | "7.1";
-export type SettingsPatch = Partial<Pick<Settings, "taglines" | "menu" | "match_frame_rate" | "audio_passthrough" | "audio_channels" | "sponsorblock">> & {
+export type SettingsPatch = Partial<Pick<Settings, "taglines" | "menu" | "match_frame_rate" | "audio_passthrough" | "audio_channels" | "sponsorblock" | "screensaver" | "screensaver_minutes">> & {
   switch_key?: number | null;
 };
 

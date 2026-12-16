@@ -4,7 +4,7 @@ names ("doon part 3" -> "Dune: Part Three"). Without an LLM, simple patterns cov
 search / YouTube / trailers.
 
 An intent is a dict: {"action": ..., plus what that action needs}:
-  pause, resume, stop, next, skip, home, back, mute, tv_off
+  pause, resume, stop, next, skip, home, back, mute, tv_off, screensaver
   seek {seconds}         volume {steps} (+ up, - down)
   picture {setting, value} | {setting, delta} | {preset} | {save_as} | {screen}   (the TV's picture)
   play / open / get {title, year, kind, season, episode}
@@ -121,6 +121,8 @@ def quick(text: str) -> dict[str, Any] | None:
         return {"action": "mute"}
     if re.fullmatch(r"(turn (off )?the tv off|turn off the tv|tv off|turn it all off|good ?night|shut it down|power off)", t):
         return {"action": "tv_off"}
+    if re.fullmatch(r"(?:(?:start|show|run|put on|turn on|bring up|go to|switch to) )?(?:the |a )?screen ?saver(?: on| mode)?", t):
+        return {"action": "screensaver"}
     if re.fullmatch(r"(go home|home|home screen|take me home|main menu)", t):
         return {"action": "home"}
     if re.fullmatch(r"(go back|back)", t):

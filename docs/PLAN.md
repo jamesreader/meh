@@ -216,6 +216,7 @@ Sources are matched on **external IDs**, not titles: Plex items carry `Guid` ent
 - **Health:** `/api/health` stays the quick check; `/api/health/full` checks Plex, Radarr/Sonarr, speech-to-text, the LLM and the TV in parallel, with the player, memory, disk, the deployed commit and the last 20 warnings. Settings → System shows it.
 - **Logs:** journald as before; `MEH_LOG_FORMAT=json` for one JSON object per line.
 - **Nightly refresh** (in mehd, 04:10, `MEH_NIGHTLY=off|HH:MM`): when nothing has played for 30 minutes and the TV is off, quit the standalone mpv and restart the shell, only when MEH. has the screen. Plex HTPC's own 04:00 restart stays with its timer while Plex HTPC is on the box.
+- **Screensaver (2026-12-16, James):** after N minutes (Settings, default 5) with no press on any screen, or a video paused that long; never while something plays. Backdrops from the library (`/api/screensaver`: recently added and unwatched, one in four from anywhere, Plex asked every half hour) crossfade with a slow push in or out, title and year in one corner and the clock in another, both drifting a little; a tagline now and then when Taglines is on. Only transform and opacity animate, pictures are decoded before they show, and the page under it stops drawing. The first press only wakes it (Back too); OK opens the title on screen; a paused film is still paused where it was. Settings → Screensaver (On/Off, the wait, Preview now) and "start the screensaver" by voice. It never turns the TV off or dims it.
 
 ## Development workflow
 

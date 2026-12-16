@@ -3,6 +3,7 @@ import { useDaemonEvents } from "../api/client";
 import type { VoiceGo } from "../api/types";
 import { useNav } from "../nav/router";
 import { Icon } from "./Icon";
+import { startScreensaver } from "./Screensaver";
 
 type Phase = "idle" | "listening" | "thinking" | "done" | "error";
 const LINGER_MS = 3500;
@@ -25,6 +26,7 @@ export function VoiceBubble() {
     else if (g.name === "back") nav.pop();
     else if (g.name === "title") nav.push({ name: "title", id: g.id });
     else if (g.name === "search") nav.push({ name: "search", query: g.query });
+    else if (g.name === "screensaver") startScreensaver();
   };
 
   useDaemonEvents((e) => {

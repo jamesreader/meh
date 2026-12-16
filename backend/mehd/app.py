@@ -4,6 +4,7 @@ import asyncio
 import contextlib
 import re
 import logging
+import time
 from contextlib import asynccontextmanager
 from typing import Any, Literal
 
@@ -32,6 +33,7 @@ from .reclinarr.service import identify as identify_title
 from .health import full_health
 from .matchcheck import MatchCheck, llm_asker
 from .nightly import Nightly
+from . import screensaver
 from .remote import SwitchButton, TalkButton, is_reserved, key_label
 from .voice.actions import VoiceActions
 from .voice.service import Voice
@@ -131,6 +133,8 @@ class SettingsPatch(BaseModel):
     audio_passthrough: Literal["off", "dd", "ddp"] | None = None
     audio_channels: Literal["auto", "stereo", "5.1", "7.1"] | None = None
     sponsorblock: Literal["off", "button", "auto"] | None = None
+    screensaver: bool | None = None
+    screensaver_minutes: int | None = Field(None, ge=1, le=120)
 
 
 class Hub:
@@ -905,6 +909,21 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
         return {"available": d.voice.available, "understands": bool(d.settings.llm_url), "busy": d.voice.busy,
                 "talk": {"key": key, "label": key_label(key), "learning": d.talk_button.learning}}
 
+    # ---- the screensaver's backdrops (mehd/screensaver.py) ------------------------------------
+
+    pool: dict[str, Any] = {"at": 0.0, "server": None, "lean": [], "rest": []}
+    POOL_TTL_S = 30 * 60
+
+    @app.get("/api/screensaver")
+    async def screensaver_slides() -> dict[str, Any]:
+        """Backdrops in the order to show them: what's new or unwatched, with a little of anything.
+        Plex is asked again every half hour; each call shuffles afresh."""
+        s = server()
+        if pool["server"] is not s or time.monotonic() - pool["at"] > POOL_TTL_S:
+            lean, rest = await screensaver.gather(s)
+            pool.update(at=time.monotonic(), server=s, lean=lean, rest=rest)
+        return {"slides": screensaver.mix(pool["lean"], pool["rest"])}
+
     # ---- the TV's picture (through its own menu: mehd/tv/picture.py) --------------------------
 
     def picture_view() -> dict[str, Any]:
@@ -1162,6 +1181,8 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
             "audio_passthrough": prefs["audio_passthrough"],
             "audio_channels": prefs["audio_channels"],
             "sponsorblock": prefs["sponsorblock"],
+            "screensaver": prefs["screensaver"],
+            "screensaver_minutes": prefs["screensaver_minutes"],
             "switch": {"key": key, "label": key_label(key), "learning": d.switch_button.learning},
         }
 
@@ -1175,7 +1196,8 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
         values = patch.model_dump(exclude_unset=True)
         if "taglines" in values and values["taglines"] is not None:
             d.prefs.update(taglines=values["taglines"])
-        for k in ("menu", "match_frame_rate", "audio_passthrough", "audio_channels", "sponsorblock"):
+        for k in ("menu", "match_frame_rate", "audio_passthrough", "audio_channels", "sponsorblock",
+                  "screensaver", "screensaver_minutes"):
             if values.get(k) is not None:
                 d.prefs.update(**{k: values[k]})
         if "switch_key" in values:

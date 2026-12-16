@@ -54,6 +54,8 @@ class Prefs:
         "reclinarr_show_root": None,
         "reclinarr_tv_monitor": "all",
         "sponsorblock": "button",
+        "screensaver": True,  # backdrops from the library after a while with no key pressed (or paused that long)
+        "screensaver_minutes": 5,
         "tv_picture_presets": None,  # {"night": {"backlight": 0}, ...}; None = mehd.tv.picture.PRESETS
         "match_autofix": False,  # Match check fixes the clear cases itself (off: it only reports; James's call)  # "off", "button" (Skip shows up), "auto" (sponsors skip themselves)  # "all" (Everything), "latest" (Latest season), "future" (Just new episodes)
     }

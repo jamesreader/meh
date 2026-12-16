@@ -175,7 +175,8 @@ function find(id: string): MediaItem | undefined {
 
 let settings: Settings = {
   taglines: true, menu: "top", subtitle_languages: ["en"], match_frame_rate: false, audio_passthrough: "off",
-  audio_channels: "auto", sponsorblock: "button", switch: { key: null, label: null, learning: false },
+  audio_channels: "auto", sponsorblock: "button", screensaver: true, screensaver_minutes: 5,
+  switch: { key: null, label: null, learning: false },
 };
 
 // ---- YouTube, demo-style: made-up videos, a sign-in that "works" after a few seconds ----------
@@ -327,6 +328,10 @@ export const demoApi: Api = {
     problems: [{ t: Math.floor(Date.now() / 1000) - 600, level: "warning", where: "mehd.tv", what: "The TV didn't answer." }],
   }, 300),
   voice: () => later(voice, 50),
+  screensaver: () => later({
+    slides: [...MOVIES.slice(0, 12), ...SHOWS.slice(0, 4)].filter((x) => x.backdrop)
+      .map((x) => ({ id: x.id, title: x.title, year: x.year ?? null, type: x.type, backdrop: x.backdrop! })),
+  }, 50),
   tvPicture: () => later(picture, 50),
   changePicture: (c) => {
     if ("preset" in c) picture = { ...picture, values: { ...picture.values, ...picture.presets[c.preset] } };
@@ -630,6 +635,8 @@ export const demoApi: Api = {
       ...(patch.audio_passthrough !== undefined ? { audio_passthrough: patch.audio_passthrough } : {}),
       ...(patch.audio_channels !== undefined ? { audio_channels: patch.audio_channels } : {}),
       ...(patch.sponsorblock !== undefined ? { sponsorblock: patch.sponsorblock } : {}),
+      ...(patch.screensaver !== undefined ? { screensaver: patch.screensaver } : {}),
+      ...(patch.screensaver_minutes !== undefined ? { screensaver_minutes: patch.screensaver_minutes } : {}),
       ...(patch.switch_key !== undefined ? { switch: { key: patch.switch_key, label: patch.switch_key ? "Home page" : null, learning: false } } : {}),
     };
     return later(settings, 10);

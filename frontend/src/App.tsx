@@ -17,6 +17,7 @@ import { Settings } from "./screens/Settings";
 import { RemoteTitle } from "./screens/RemoteTitle";
 import { MatchReview } from "./screens/MatchReview";
 import { VoiceBubble } from "./components/VoiceBubble";
+import { Screensaver } from "./components/Screensaver";
 import { Title } from "./screens/Title";
 import { Channel, YouTube } from "./screens/YouTube";
 import { ArtworkPicker } from "./screens/ArtworkPicker";
@@ -26,7 +27,7 @@ type Boot = "splash" | "link" | "ready" | "down";
 
 const DEFAULT_SETTINGS: SettingsT = {
   taglines: true, menu: "top", subtitle_languages: ["en"], match_frame_rate: false, audio_passthrough: "off", sponsorblock: "button",
-  audio_channels: "auto", switch: { key: null, label: null, learning: false },
+  audio_channels: "auto", screensaver: true, screensaver_minutes: 5, switch: { key: null, label: null, learning: false },
 };
 const SPLASH_MIN_MS = 900;
 
@@ -213,6 +214,7 @@ function Shell() {
           {screen}
           {toast && <div className="toast">{toast}</div>}
           <VoiceBubble />
+          <Screensaver enabled={settings.screensaver} minutes={settings.screensaver_minutes} ready={boot === "ready"} />
         </div>
       </MenuContext.Provider>
     </TaglinesContext.Provider>

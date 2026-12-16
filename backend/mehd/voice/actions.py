@@ -160,6 +160,9 @@ class VoiceActions:
             return {"reply": f"{setting.title()} {'up' if delta > 0 else 'down'}.", "go": None}
         return {"reply": "I didn't catch the picture change.", "go": None}
 
+    async def do_screensaver(self, i, heard):
+        return {"reply": "Screensaver.", "go": {"name": "screensaver"}}
+
     async def do_home(self, i, heard):
         return {"reply": "Home.", "go": {"name": "home"}}
 

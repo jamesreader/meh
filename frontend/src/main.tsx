@@ -1,3 +1,4 @@
+import "./nav/idle"; // first: it sees every press before any screen does
 import { init } from "@noriginmedia/norigin-spatial-navigation";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
