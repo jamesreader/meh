@@ -1,7 +1,7 @@
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { demoApi, isDemo } from "./demo";
 import type {
-  DaemonEvent, Hub, LinkState, PersonPage, Playing, PlayerTracks, Section, SectionPage, Settings,
+  DaemonEvent, GroupAttr, GroupValue, Hub, Letter, LibraryView, LinkState, PersonPage, SortOption, Playing, PlayerTracks, Section, SectionPage, Settings,
   SwitchStatus, TitleDetail, MediaItem,
 } from "./types";
 
@@ -61,8 +61,23 @@ export const liveApi = {
   startLink: () => call<LinkState>("/api/plex/link", { method: "POST" }),
   home: () => cached<{ hubs: Hub[] }>("/api/plex/home"),
   sections: () => cached<{ sections: Section[] }>("/api/plex/sections"),
-  sectionItems: (id: string, start: number, size: number) =>
-    cached<SectionPage>(`/api/plex/sections/${enc(id)}/items?start=${start}&size=${size}`),
+  sectionItems: (id: string, start: number, size: number, view?: Omit<LibraryView, "group">, group?: { attr: GroupAttr; value: string }) => {
+    const q = new URLSearchParams({ start: `${start}`, size: `${size}` });
+    if (view) {
+      q.set("sort", view.sort);
+      if (view.desc) q.set("desc", "true");
+      if (view.unwatched) q.set("unwatched", "true");
+    }
+    if (group) {
+      q.set("group", group.attr);
+      q.set("value", group.value);
+    }
+    return cached<SectionPage>(`/api/plex/sections/${enc(id)}/items?${q}`);
+  },
+  sectionSorts: (id: string) => cached<{ sorts: SortOption[] }>(`/api/plex/sections/${enc(id)}/sorts`),
+  sectionLetters: (id: string, unwatched: boolean) =>
+    cached<{ letters: Letter[] }>(`/api/plex/sections/${enc(id)}/letters${unwatched ? "?unwatched=true" : ""}`),
+  sectionGroups: (id: string, attr: GroupAttr) => cached<{ groups: GroupValue[] }>(`/api/plex/sections/${enc(id)}/groups/${attr}`),
   item: (id: string) => cached<TitleDetail>(`/api/plex/items/${enc(id)}`),
   children: (id: string) => cached<{ items: MediaItem[] }>(`/api/plex/items/${enc(id)}/children`),
   related: (id: string) => cached<{ hubs: Hub[] }>(`/api/plex/items/${enc(id)}/related`),

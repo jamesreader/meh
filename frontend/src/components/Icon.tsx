@@ -24,6 +24,9 @@ const PATHS = {
   tabs: <><rect x="3.5" y="4.5" width="17" height="4" rx="1" /><path d="M5 13h14M5 17h10" /></>,
   on: <><rect x="2.5" y="7" width="19" height="10" rx="5" /><circle cx="16.5" cy="12" r="3" fill="currentColor" /></>,
   off: <><rect x="2.5" y="7" width="19" height="10" rx="5" /><circle cx="7.5" cy="12" r="3" /></>,
+  sort: <><path d="M7 4.5v15M3.5 16l3.5 3.5 3.5-3.5" /><path d="M13 7h7.5M13 12h5.5M13 17h3.5" /></>,
+  group: <><rect x="3.5" y="4.5" width="17" height="4.5" rx="1" /><rect x="3.5" y="11" width="7.5" height="8.5" rx="1" /><rect x="13" y="11" width="7.5" height="8.5" rx="1" /></>,
+  search: <><circle cx="10.5" cy="10.5" r="6" /><path d="M15 15l5 5" /></>,
 } as const;
 
 export type IconName = keyof typeof PATHS;

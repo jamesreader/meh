@@ -1,6 +1,7 @@
 import type { Api } from "./client";
 import { dispatchEvent } from "./client";
 import type {
+  GroupAttr, LibraryView,
   Hub, MediaItem, PersonPage, Playing, PlayerTracks, Section, Settings, TitleDetail, Track,
 } from "./types";
 
@@ -60,8 +61,30 @@ function season(showId: string, showTitle: string, n: number): MediaItem {
 
 const GT = movie("d1", "Gran Turismo", 2023, 0.32);
 const HOMESTEAD = show("s1", "Homestead", 2024);
+// Demo titles spread over the alphabet, so the A-Z jump bar has something to jump between.
+const WORDS = ["Alpha", "Bravo", "Cobalt", "Delta", "Echo", "Foxtrot", "Harbor", "Indigo", "Juniper", "Kilo", "Lima",
+  "Meridian", "Nova", "Oscar", "Papa", "Quartz", "Romeo", "Sierra", "Tango", "Umber", "Victor", "Whiskey", "Yankee", "Zulu"];
 const MOVIES = [GT, movie("d3", "Arrival", 2016, 0.1), ...Array.from({ length: 58 }, (_, i) =>
-  movie(`m${i}`, `Movie ${String(i + 1).padStart(2, "0")}`, 1990 + (i % 34), 0, i % 5 === 0))];
+  movie(`m${i}`, `${WORDS[(i * 7) % WORDS.length]} ${String(i + 1).padStart(2, "0")}`, 1990 + (i % 34), 0, i % 5 === 0))];
+const GENRES = ["Action", "Comedy", "Drama", "Sci-Fi"];
+const demoGenre = (it: MediaItem) => GENRES[[...it.id].reduce((a, c) => a + c.charCodeAt(0), 0) % GENRES.length];
+const demoGroupOf = (attr: GroupAttr, it: MediaItem): string =>
+  attr === "genre" ? demoGenre(it) : attr === "decade" ? `${Math.floor((it.year ?? 2000) / 10) * 10}` : "";
+
+function demoLibrary(id: string, view?: Omit<LibraryView, "group">, group?: { attr: GroupAttr; value: string }): MediaItem[] {
+  const all = id === "1" ? MOVIES : SHOWS;
+  let items = all.map((it, i) => ({ it, i }));
+  if (view?.unwatched) items = items.filter(({ it }) => !it.watched);
+  if (group) items = items.filter(({ it }) => demoGroupOf(group.attr, it) === group.value);
+  const sort = view?.sort ?? "titleSort";
+  const by = (a: { it: MediaItem; i: number }, b: { it: MediaItem; i: number }) =>
+    sort === "titleSort" ? a.it.title.localeCompare(b.it.title)
+      : sort === "originallyAvailableAt" ? (a.it.year ?? 0) - (b.it.year ?? 0)
+        : a.i - b.i; // addedAt and the rest: list order stands in
+  items.sort(by);
+  if (view?.desc) items.reverse();
+  return items.map(({ it }) => it);
+}
 const SHOWS = [HOMESTEAD, ...Array.from({ length: 11 }, (_, i) => show(`t${i}`, `Show ${i + 1}`, 2010 + i))];
 
 const hubs: Hub[] = [
@@ -153,9 +176,24 @@ export const demoApi: Api = {
   startLink: () => later({ state: "linked" as const, server: "Demo" }),
   home: () => later({ hubs }),
   sections: () => later({ sections }),
-  sectionItems: (id, start, size) => {
-    const all = id === "1" ? MOVIES : SHOWS;
+  sectionItems: (id, start, size, view, group) => {
+    const all = demoLibrary(id, view, group);
     return later({ total: all.length, items: all.slice(start, start + size) });
+  },
+  sectionSorts: () => later({ sorts: [
+    { key: "titleSort", title: "Title" }, { key: "addedAt", title: "Date Added" },
+    { key: "originallyAvailableAt", title: "Release Date" }] }),
+  sectionLetters: (id, unwatched) => {
+    const counts = new Map<string, number>();
+    for (const it of demoLibrary(id, { sort: "titleSort", desc: false, unwatched })) {
+      const c = /^[a-z]/i.test(it.title) ? it.title[0].toUpperCase() : "#";
+      counts.set(c, (counts.get(c) ?? 0) + 1);
+    }
+    return later({ letters: [...counts].map(([key, count]) => ({ key, title: key, count })) });
+  },
+  sectionGroups: (id, attr) => {
+    const values = [...new Set((id === "1" ? MOVIES : SHOWS).map((it) => demoGroupOf(attr, it)).filter(Boolean))].sort();
+    return later({ groups: values.map((v) => ({ id: v, title: attr === "decade" ? `${v}s` : v })) });
   },
   item: (id) => {
     const it = find(id);

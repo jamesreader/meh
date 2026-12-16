@@ -101,7 +101,7 @@ h1, h2, h3 { margin: 0; }
     linear-gradient(to bottom, rgb(10 12 17 / 0.35) 0%, rgb(10 12 17 / 0) 20%, rgb(10 12 17 / 0.55) 50%, rgb(10 12 17 / 0.88) 100%);
 }
 .backdrop-dim::after { background: rgb(10 12 17 / 0.82); }
-.home > :not(.backdrop, .sidenav, .clock-corner), .library > :not(.backdrop, .sidenav, .clock-corner) { position: relative; z-index: 1; }
+.home > :not(.backdrop, .sidenav, .clock-corner), .library > :not(.backdrop, .sidenav, .clock-corner, .jumpbar, .picker-scrim) { position: relative; z-index: 1; }
 .home > .topnav { position: absolute; z-index: 2; }
 
 /* hero */
@@ -174,7 +174,24 @@ h1, h2, h3 { margin: 0; }
 /* library grid */
 .library, .settings { height: 100vh; display: flex; flex-direction: column; }
 .library-scroll { flex: 1; overflow-y: auto; scrollbar-width: none; padding: 0 var(--gutter) 20vh; scroll-padding-block: 3rem; }
-.library-head { display: flex; align-items: baseline; gap: 1.5rem; margin: 2rem 0 1.6rem; }
+.library-head { display: flex; align-items: center; gap: 1.5rem; margin: 2rem 0 1.6rem; }
+.library-controls { margin-left: auto; display: flex; gap: 0.8rem; }
+.library.has-jumpbar .library-scroll { padding-right: calc(var(--gutter) + 2.6rem); }
+.library-scroll .group-row { margin: 0 calc(-1 * var(--gutter)); }
+.row-placeholder { height: 22rem; }
+
+/* A-Z jump bar, down the right of a title-sorted library */
+.jumpbar {
+  position: fixed; right: 1.4rem; top: 50%; transform: translateY(-50%); z-index: 3;
+  display: flex; flex-direction: column; align-items: center;
+}
+.jump {
+  width: 2.6rem; height: min(2.3rem, calc((100vh - 8rem) / 28)); border: 0; border-radius: 0.5rem; background: none;
+  color: var(--muted); font: inherit; font-size: 1.05rem; font-weight: 650; padding: 0;
+  transition: transform 120ms var(--ease), background 120ms var(--ease), color 120ms var(--ease);
+}
+.jump.active { color: var(--fg); }
+.jump.focused { background: var(--fg); color: var(--bg); transform: scale(1.2); }
 .library-head h1 { font-size: 2.8rem; }
 .library-head .muted { font-size: 1.3rem; }
 .grid { display: grid; column-gap: 1.4rem; row-gap: 2rem; }

@@ -94,6 +94,21 @@ export interface SectionPage {
   items: MediaItem[];
 }
 
+/** What a library can be grouped by (a Plex filter with a list of values). */
+export type GroupAttr = "genre" | "decade" | "year" | "contentRating" | "resolution" | "network" | "studio" | "collection" | "country";
+
+/** How one library is shown: Plex's sort, the Unwatched filter, and optional grouping into rows. */
+export interface LibraryView {
+  sort: string; // Plex sort key: titleSort, addedAt, originallyAvailableAt...
+  desc: boolean;
+  unwatched: boolean;
+  group: GroupAttr | null;
+}
+
+export interface SortOption { key: string; title: string }
+export interface Letter { key: string; title: string; count: number }
+export interface GroupValue { id: string; title: string }
+
 export type LinkState =
   | { state: "linked"; server: string | null }
   | { state: "pending"; code: string; url: string }
