@@ -1,5 +1,5 @@
 import { FocusContext, useFocusable } from "@noriginmedia/norigin-spatial-navigation";
-import { useContext, useEffect, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { api, useDataVersion } from "../api/client";
 import type { Hub, MediaItem, Section } from "../api/types";
 import { Hero } from "../components/Hero";
@@ -9,6 +9,8 @@ import { MainNav, MenuContext, menuItemKey } from "../components/MainNav";
 import { useCopy } from "../copy";
 import { useBackToMenu, useInitialFocus, useKeepFocus } from "../nav/focus";
 import { routeFor, useNav } from "../nav/router";
+
+const NEAR_END = 6; // cards from the end of a row when the next page is asked for
 
 /** Continue Watching, On Deck, Recently Added, under a hero that follows focus. */
 export function Home({ sections }: { sections: Section[] }) {
@@ -26,6 +28,24 @@ export function Home({ sections }: { sections: Section[] }) {
       setHero((h) => h ?? r.hubs[0]?.items[0]);
     }, () => setFailed(true));
   }, [version]); // reload after playback: Continue Watching moves
+
+  // More of a row once focus is this close to its end, so the row never runs out under you
+  const loading = useRef(new Set<string>());
+  const loadMore = (hub: Hub) => {
+    if (!hub.more || loading.current.has(hub.id)) return;
+    loading.current.add(hub.id);
+    api.homeRow(hub.id, hub.items.length).then((r) => {
+      setHubs((hs) => hs && hs.map((h) => {
+        if (h.id !== hub.id) return h;
+        const have = new Set(h.items.map((it) => it.id));
+        return { ...h, items: [...h.items, ...r.items.filter((it) => !have.has(it.id))], more: r.more && r.items.length > 0 };
+      }));
+    }, () => undefined).finally(() => loading.current.delete(hub.id));
+  };
+  const onFocusItem = (hub: Hub, item: MediaItem) => {
+    setHero(item);
+    if (hub.items.length - hub.items.findIndex((it) => it.id === item.id) <= NEAR_END) loadMore(hub);
+  };
 
   const first = hubs?.[0];
   const homeFocus = first?.items[0] ? cardKey(first.id, first.items[0]) : "topnav";
@@ -50,7 +70,8 @@ export function Home({ sections }: { sections: Section[] }) {
           {hubs === null && !failed && <p className="row-empty">{copy("loading")}</p>}
           {hubs?.length === 0 && <p className="row-empty">{copy("emptyHome")}</p>}
           {hubs?.map((hub) => (
-            <Row key={hub.id} rowKey={hub.id} title={hub.title} items={hub.items} onPress={open} onFocusItem={setHero}
+            <Row key={hub.id} rowKey={hub.id} title={hub.title} items={hub.items} onPress={open}
+              onFocusItem={(it) => onFocusItem(hub, it)}
               variant={hub.id === "meh.continue" || hub.id === "meh.ondeck" ? "landscape" : "poster"}
               empty={copy("emptyRow")} />
           ))}

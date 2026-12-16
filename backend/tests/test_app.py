@@ -27,6 +27,19 @@ def test_link_flow_then_home_and_images(tmp_path, plex_transport):
 
         hubs = c.get("/api/plex/home").json()["hubs"]
         assert hubs[0]["items"][0]["title"] == "Gran Turismo"
+        # Continue Watching comes whole (Plex said there's more): 30 started items; On Deck has the episode
+        assert [(h["id"], h["more"], len(h["items"])) for h in hubs] == [
+            ("meh.continue", False, 30), ("meh.ondeck", False, 1), ("home.movies.recent", True, 1)]
+
+        # more of a row as focus nears its end: Recently Added pages through Plex's own hub
+        page = c.get("/api/plex/home/home.movies.recent", params={"start": 20, "size": 20}).json()
+        assert [it["id"] for it in page["items"]][:2] == ["1020", "1021"] and page["more"] is True
+        last = c.get("/api/plex/home/home.movies.recent", params={"start": 40, "size": 20}).json()
+        assert len(last["items"]) == 5 and last["more"] is False
+        # Continue Watching is re-split from Plex's lists: started items only, onDeck missing is fine
+        cw = c.get("/api/plex/home/meh.continue", params={"start": 20, "size": 20}).json()
+        assert len(cw["items"]) == 10 and cw["more"] is False
+        assert c.get("/api/plex/home/home.playlists").status_code == 404
 
         img = c.get(hubs[0]["items"][0]["poster"])
         assert img.status_code == 200 and img.headers["content-type"] == "image/jpeg"

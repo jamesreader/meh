@@ -32,11 +32,12 @@ HUBS = {
     "MediaContainer": {
         "Hub": [
             # Plex's merged hub: in-progress items and next-up episodes together
-            {"hubIdentifier": "home.continue", "title": "Continue Watching", "Metadata": [GT, NEXT_EP]},
+            {"hubIdentifier": "home.continue", "title": "Continue Watching", "key": "/hubs/home/continueWatching",
+             "more": True, "Metadata": [GT, NEXT_EP]},
             {"hubIdentifier": "home.empty", "title": "Empty"},
             {"hubIdentifier": "home.playlists", "title": "Playlists", "Metadata": [{"ratingKey": "5", "type": "playlist", "title": "P"}]},
-            {"hubIdentifier": "home.movies.recent", "title": "Recently Added Movies",
-             "Metadata": [{"ratingKey": "7", "type": "movie", "title": "Arrival", "year": 2016}]},
+            {"hubIdentifier": "home.movies.recent", "title": "Recently Added Movies", "key": "/hubs/home/recentlyAdded?type=1",
+             "more": True, "Metadata": [{"ratingKey": "7", "type": "movie", "title": "Arrival", "year": 2016}]},
             {"hubIdentifier": "home.music.recent", "title": "Recently Added Music",
              "Metadata": [{"ratingKey": "17", "type": "album", "title": "Venom"}]},
         ]
@@ -175,6 +176,18 @@ def fake_plex(calls: list[httpx.Request] | None = None) -> Callable[[httpx.Reque
                 return httpx.Response(200, json={"MediaContainer": {"machineIdentifier": "af10"}})
             if path == "/hubs":
                 return httpx.Response(200, json=HUBS)
+            if path == "/hubs/home/recentlyAdded":  # 45 movies, paged
+                q = req.url.params
+                start, size = int(q["X-Plex-Container-Start"]), int(q["X-Plex-Container-Size"])
+                assert q["type"] == "1"  # the hub's own query survives paging
+                page = [{"ratingKey": str(1000 + i), "type": "movie", "title": f"Movie {i}"} for i in range(start, min(start + size, 45))]
+                return httpx.Response(200, json={"MediaContainer": {"totalSize": 45, "Metadata": page}})
+            if path == "/hubs/home/continueWatching":
+                # the merged hub's two items, then 29 more started ones it had no room for
+                more = [{**GT, "ratingKey": str(2000 + i), "title": f"Started {i}", "viewOffset": 1000} for i in range(29)]
+                return httpx.Response(200, json={"MediaContainer": {"Metadata": [GT, NEXT_EP, *more]}})
+            if path == "/hubs/home/onDeck":
+                return httpx.Response(404)
             if path.startswith("/library/parts/555/indexes/sd/"):
                 return httpx.Response(200, content=b"\xff\xd8bif", headers={"content-type": "image/jpeg"})
             if path.startswith("/library/parts/") and "/indexes/" in path:

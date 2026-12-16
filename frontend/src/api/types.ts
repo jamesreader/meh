@@ -111,6 +111,7 @@ export interface Hub {
   id: string;
   title: string;
   items: MediaItem[];
+  more?: boolean; // Plex has more of this row (Home pages it in as focus nears the end)
 }
 
 export interface Section {

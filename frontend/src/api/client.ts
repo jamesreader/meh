@@ -60,6 +60,8 @@ export const liveApi = {
   linkStatus: () => call<LinkState>("/api/plex/link"),
   startLink: () => call<LinkState>("/api/plex/link", { method: "POST" }),
   home: () => cached<{ hubs: Hub[] }>("/api/plex/home"),
+  homeRow: (id: string, start: number, size = 40) =>
+    call<{ items: MediaItem[]; more: boolean }>(`/api/plex/home/${enc(id)}?start=${start}&size=${size}`),
   sections: () => cached<{ sections: Section[] }>("/api/plex/sections"),
   sectionItems: (id: string, start: number, size: number, view?: Omit<LibraryView, "group">, group?: { attr: GroupAttr; value: string }) => {
     const q = new URLSearchParams({ start: `${start}`, size: `${size}` });

@@ -6,6 +6,7 @@ daemon: the UI gets normalized items and image URLs that point back at our own p
 """
 
 import asyncio
+import contextlib
 from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import parse_qsl, quote, unquote, urlencode, urlsplit, urlunsplit
@@ -162,6 +163,7 @@ class PlexServer:
         self.base_url = base_url.rstrip("/")
         self.token = token
         self.identity = identity
+        self.hub_keys: dict[str, str] = {}  # Home row id -> the Plex hub it pages through
 
     async def _get(self, path: str, **params: Any) -> dict[str, Any]:
         r = await self.http.get(
@@ -186,7 +188,41 @@ class PlexServer:
 
     async def home_hubs(self, count: int = 20) -> list[dict[str, Any]]:
         mc = await self._get("/hubs", count=count, includeLibraryPlaylists=0)
-        return organize_home([normalize_hub(h) for h in mc.get("Hub", []) if h.get("Metadata")])
+        raw = [h for h in mc.get("Hub", []) if h.get("Metadata")]
+        self.hub_keys.update({h.get("hubIdentifier") or h["key"]: h["key"] for h in raw if str(h.get("key", "")).startswith("/hubs/")})
+        rows = organize_home([normalize_hub(h) for h in raw])
+        if count >= 20 and any(r.get("more") for r in rows if r["id"] in KEPT_WHOLE):
+            whole = {r["id"]: r for r in await self._continue_rows()}
+            rows = [whole.get(r["id"], r) if r["id"] in KEPT_WHOLE else r for r in rows]
+        return rows
+
+    async def _continue_rows(self) -> list[dict[str, Any]]:
+        """Continue Watching and On Deck in full. MEH. splits Plex's two lists its own way
+        (organize_home), so they can't be paged; they're short (tens, not thousands)."""
+        async def fetch(hid: str, path: str) -> dict[str, Any] | None:
+            with contextlib.suppress(httpx.HTTPError):
+                mc = await self._get(path, **{"X-Plex-Container-Start": 0, "X-Plex-Container-Size": HOME_ROW_MAX})
+                return {"id": hid, "title": "", "items": [normalize_item(m) for m in mc.get("Metadata", [])]}
+            return None
+        hubs = await asyncio.gather(fetch("home.continue", "/hubs/home/continueWatching"), fetch("home.ondeck", "/hubs/home/onDeck"))
+        return [{**r, "more": False} for r in organize_home([h for h in hubs if h])]
+
+    async def home_row(self, row_id: str, start: int, size: int) -> dict[str, Any] | None:
+        """More of a Home row, for when focus nears its end. None: not a row we page."""
+        if row_id in KEPT_WHOLE:
+            row = next((r for r in await self._continue_rows() if r["id"] == row_id), {"items": []})
+            return {"items": row["items"][start:start + size], "more": False}
+        if row_id not in self.hub_keys:
+            await self.home_hubs(count=1)  # e.g. mehd restarted since Home loaded
+        key = self.hub_keys.get(row_id)
+        if not key:
+            return None
+        path, _, query = key.partition("?")
+        mc = await self._get(path, **dict(parse_qsl(query)), **{"X-Plex-Container-Start": start, "X-Plex-Container-Size": size})
+        items = [normalize_item(m) for m in mc.get("Metadata", [])]
+        total = int(mc.get("totalSize") or 0)
+        return {"items": [it for it in items if it["type"] in VIDEO_TYPES],
+                "more": bool(items) and (start + len(items) < total if total else len(items) == size)}
 
     async def sections(self) -> list[dict[str, Any]]:
         """Video libraries only (movies and shows): music and photos aren't MEH.'s job."""
@@ -425,6 +461,8 @@ async def poll_pin(account: PlexAccount, pin: Pin, interval: float = 2.0, attemp
 # ---- normalization: Plex metadata -> what the UI renders ------------------------------------
 
 VIDEO_TYPES = ("movie", "show", "season", "episode")
+HOME_ROW_MAX = 200  # Continue Watching / On Deck: the most of each list MEH. looks through
+KEPT_WHOLE = ("meh.continue", "meh.ondeck")  # Home rows loaded in full rather than paged
 
 IMAGE_PREFIXES = ("/library/metadata/", "/library/collections/", "/:/resources/")
 # Cast photos are absolute URLs on Plex's (and TMDB's) image hosts; the server's transcoder fetches them.
@@ -684,6 +722,7 @@ def normalize_hub(h: dict[str, Any]) -> dict[str, Any]:
         "id": h.get("hubIdentifier") or h.get("key", ""),
         "title": h.get("title", ""),
         "items": [normalize_item(m) for m in h.get("Metadata", [])],
+        "more": bool(h.get("more")),
     }
 
 
@@ -718,10 +757,12 @@ def organize_home(hubs: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 seen.add(it["id"])
                 (started if it["view_offset_ms"] > 0 else next_up).append(it)
     out = []
+    # more of either row may be in either list
+    more = any(h.get("more") for h in hubs if _is_continue(h["id"]) or _is_ondeck(h["id"]))
     if started:
-        out.append({"id": "meh.continue", "title": "Continue Watching", "items": started})
+        out.append({"id": "meh.continue", "title": "Continue Watching", "items": started, "more": more})
     if next_up:
-        out.append({"id": "meh.ondeck", "title": "On Deck", "items": next_up})
+        out.append({"id": "meh.ondeck", "title": "On Deck", "items": next_up, "more": more})
     for h in hubs:
         if _is_recent(h["id"]):
             items = [it for it in h["items"] if it["type"] in VIDEO_TYPES]

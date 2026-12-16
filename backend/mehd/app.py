@@ -348,6 +348,13 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
     async def plex_home() -> dict[str, Any]:
         return {"hubs": await server().home_hubs()}
 
+    @app.get("/api/plex/home/{row_id}")
+    async def plex_home_row(row_id: str, start: int = Query(0, ge=0), size: int = Query(40, ge=1, le=100)) -> dict[str, Any]:
+        row = await server().home_row(row_id, start, size)
+        if row is None:
+            raise HTTPException(404, "no such row")
+        return row
+
     @app.get("/api/plex/sections")
     async def plex_sections() -> dict[str, Any]:
         return {"sections": await server().sections()}

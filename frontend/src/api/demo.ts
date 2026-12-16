@@ -91,8 +91,8 @@ const SHOWS = [HOMESTEAD, ...Array.from({ length: 11 }, (_, i) => show(`t${i}`, 
 const hubs: Hub[] = [
   { id: "meh.continue", title: "Continue Watching", items: [GT, episode("s1", "Homestead", 1, 3, 0.6), MOVIES[1]] },
   { id: "meh.ondeck", title: "On Deck", items: [episode("s1", "Homestead", 1, 4), episode("t0", "Show 1", 2, 1)] },
-  { id: "home.movies.recent", title: "Recently Added Movies", items: MOVIES.slice(2, 16) },
-  { id: "home.television.recent", title: "Recently Added TV", items: SHOWS.slice(0, 10) },
+  { id: "home.movies.recent", title: "Recently Added Movies", items: MOVIES.slice(2, 16), more: true },
+  { id: "home.television.recent", title: "Recently Added TV", items: SHOWS.slice(0, 6), more: true },
 ];
 
 const sections: Section[] = [
@@ -176,6 +176,10 @@ export const demoApi: Api = {
   linkStatus: () => later({ state: "linked" as const, server: "Demo" }),
   startLink: () => later({ state: "linked" as const, server: "Demo" }),
   home: () => later({ hubs }),
+  homeRow: (id, start, size = 40) => {
+    const all = id === "home.movies.recent" ? MOVIES.slice(2) : id === "home.television.recent" ? SHOWS : [];
+    return later({ items: all.slice(start, start + size), more: start + size < all.length }, 300);
+  },
   sections: () => later({ sections }),
   sectionItems: (id, start, size, view, group) => {
     const all = demoLibrary(id, view, group);
