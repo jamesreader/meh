@@ -1,83 +1,140 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { ApiError, api, useDaemonEvents } from "./api/client";
-import { demoHubs, isDemo } from "./api/demo";
-import type { DaemonEvent, Hub, MediaItem } from "./api/types";
-import { useGlobalKeys } from "./nav/keys";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ApiError, api, invalidate, startEventSocket, useDaemonEvents } from "./api/client";
+import type { DaemonEvent, MediaItem, Section, Settings as SettingsT } from "./api/types";
+import { COPY, PLAIN_TAGLINE, TaglinesContext, pickTagline } from "./copy";
+import { useBack, useMediaKeys } from "./nav/keys";
+import { NavProvider, useNav } from "./nav/router";
 import { Home } from "./screens/Home";
+import { Library } from "./screens/Library";
 import { Link } from "./screens/Link";
+import { Person } from "./screens/Person";
+import { Player } from "./screens/Player";
+import { Season } from "./screens/Season";
+import { Settings } from "./screens/Settings";
+import { Title } from "./screens/Title";
 
-type Screen =
-  | { name: "loading" }
-  | { name: "link" }
-  | { name: "home"; hubs: Hub[] }
-  | { name: "error"; message: string };
+type Boot = "splash" | "link" | "ready" | "down";
+
+const DEFAULT_SETTINGS: SettingsT = { taglines: true, subtitle_languages: ["en"], switch: { key: null, label: null, learning: false } };
+const SPLASH_MIN_MS = 900;
 
 export function App() {
-  const [screen, setScreen] = useState<Screen>({ name: "loading" });
-  const [toast, setToast] = useState<string | null>(null);
-
-  const loadHome = useCallback(async () => {
-    if (isDemo) return setScreen({ name: "home", hubs: demoHubs });
-    try {
-      const { hubs } = await api.home();
-      setScreen({ name: "home", hubs });
-    } catch (e) {
-      if (e instanceof ApiError && e.status === 409) setScreen({ name: "link" });
-      else setScreen({ name: "error", message: "Can't reach mehd. Trying again, eventually." });
-    }
-  }, []);
-
-  useEffect(() => {
-    loadHome();
-  }, [loadHome]);
-
-  // Daemon down: keep retrying quietly.
-  useEffect(() => {
-    if (screen.name !== "error") return;
-    const t = setTimeout(loadHome, 3000);
-    return () => clearTimeout(t);
-  }, [screen, loadHome]);
-
-  const onEvent = useCallback(
-    (e: DaemonEvent) => {
-      if (e.type === "playback" && e.state === "ended") loadHome(); // refresh Continue Watching
-      if (e.type === "playback" && e.state === "started") setToast(`Playing ${e.title}`);
-    },
-    [loadHome],
-  );
-  useDaemonEvents(isDemo ? noop : onEvent);
-
-  useEffect(() => {
-    if (!toast) return;
-    const t = setTimeout(() => setToast(null), 3000);
-    return () => clearTimeout(t);
-  }, [toast]);
-
-  const onPlay = useCallback(async (item: MediaItem) => {
-    if (isDemo) return setToast(`Demo: would play ${item.title}`);
-    try {
-      await api.play(item.id);
-    } catch {
-      setToast(`Couldn't play ${item.title}`);
-    }
-  }, []);
-
-  const keys = useMemo(() => ({ onPlayPause: () => !isDemo && api.player("pause") }), []);
-  useGlobalKeys(keys);
-
   return (
-    <>
-      {screen.name === "loading" && <div className="center-screen" />}
-      {screen.name === "link" && <Link onLinked={loadHome} />}
-      {screen.name === "home" && <Home hubs={screen.hubs} onPlay={onPlay} />}
-      {screen.name === "error" && (
-        <div className="center-screen">
-          <p>{screen.message}</p>
-        </div>
-      )}
-      {toast && <div className="toast">{toast}</div>}
-    </>
+    <NavProvider>
+      <Shell />
+    </NavProvider>
   );
 }
 
-function noop() {}
+function Shell() {
+  const nav = useNav();
+  const [boot, setBoot] = useState<Boot>("splash");
+  const [settings, setSettings] = useState<SettingsT>(DEFAULT_SETTINGS);
+  const [sections, setSections] = useState<Section[]>([]);
+  const [server, setServer] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  const [tagline] = useState(() => pickTagline());
+  const topName = useRef(nav.top.route.name);
+  topName.current = nav.top.route.name;
+  const taglines = settings.taglines;
+  const plain = (k: keyof typeof COPY) => COPY[k][taglines ? 0 : 1];
+
+  const load = useCallback(async () => {
+    const started = Date.now();
+    try {
+      const s = await api.settings().catch(() => DEFAULT_SETTINGS);
+      setSettings(s);
+      const link = await api.linkStatus();
+      if (link.state !== "linked") {
+        setBoot("link");
+        return;
+      }
+      setServer(link.server);
+      const [{ sections }] = await Promise.all([api.sections(), api.home()]); // home warms the cache
+      setSections(sections);
+      await new Promise((r) => setTimeout(r, Math.max(0, SPLASH_MIN_MS - (Date.now() - started))));
+      setBoot("ready");
+    } catch (e) {
+      setBoot(e instanceof ApiError && e.status === 409 ? "link" : "down");
+    }
+  }, []);
+
+  useEffect(() => {
+    startEventSocket();
+    load();
+  }, [load]);
+
+  // Daemon down: keep retrying quietly.
+  useEffect(() => {
+    if (boot !== "down") return;
+    const t = setTimeout(load, 3000);
+    return () => clearTimeout(t);
+  }, [boot, load]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), 3500);
+    return () => clearTimeout(t);
+  }, [toast]);
+
+  const onEvent = useCallback((e: DaemonEvent) => {
+    if (e.type === "playback" && e.state === "started" && topName.current !== "player") nav.push({ name: "player" });
+    if (e.type === "playback" && e.state === "ended") {
+      invalidate(); // watch state changed: Continue Watching, progress bars
+      if (topName.current === "player") nav.pop();
+    }
+    if (e.type === "ui" && e.show === "player" && topName.current !== "player") nav.push({ name: "player" });
+    if (e.type === "settings") setSettings({ taglines: e.taglines, subtitle_languages: e.subtitle_languages, switch: e.switch });
+    if (e.type === "link" && e.state === "linked") load();
+  }, [nav, load]);
+  useDaemonEvents(onEvent);
+
+  useMediaKeys({ onPlayPause: () => api.player("pause").catch(() => undefined) });
+  // Back on a pushed screen goes back; on a tab it goes Home; on Home it does nothing.
+  useBack(() => {
+    if (nav.pop()) return;
+    if (nav.top.route.name !== "home") nav.root({ name: "home" });
+  });
+
+  const onPlay = useCallback(async (item: MediaItem, resume: boolean) => {
+    try {
+      await api.play(item.id, resume);
+      if (topName.current !== "player") nav.push({ name: "player" });
+    } catch (e) {
+      setToast(e instanceof ApiError && e.status === 503 ? plain("playerMissing") : plain("playFailed"));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nav, taglines]);
+
+  let screen: React.ReactNode = null;
+  if (boot === "splash") {
+    screen = (
+      <div className="splash">
+        <div className="logo logo-huge">MEH.</div>
+        <p>{taglines ? tagline : PLAIN_TAGLINE}</p>
+      </div>
+    );
+  } else if (boot === "link") {
+    screen = <Link onLinked={load} />;
+  } else if (boot === "down") {
+    screen = <div className="center-screen"><p>{plain("daemonDown")}</p></div>;
+  } else {
+    const r = nav.top.route;
+    const key = `${nav.stack.length}:${JSON.stringify(r)}`;
+    if (r.name === "home") screen = <Home key={key} sections={sections} />;
+    else if (r.name === "library") screen = <Library key={key} sectionId={r.sectionId} title={r.title} sections={sections} />;
+    else if (r.name === "settings") screen = <Settings key={key} sections={sections} settings={settings} onChange={setSettings} server={server} toast={setToast} />;
+    else if (r.name === "title") screen = <Title key={key} id={r.id} onPlay={onPlay} toast={setToast} />;
+    else if (r.name === "season") screen = <Season key={key} id={r.id} showTitle={r.showTitle} onPlay={onPlay} />;
+    else if (r.name === "person") screen = <Person key={key} id={r.id} name={r.personName} photo={r.photo} />;
+    else if (r.name === "player") screen = <Player key={key} toast={setToast} />;
+  }
+
+  return (
+    <TaglinesContext.Provider value={taglines}>
+      {screen}
+      {toast && <div className="toast">{toast}</div>}
+    </TaglinesContext.Provider>
+  );
+}
+
