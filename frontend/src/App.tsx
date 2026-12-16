@@ -129,7 +129,7 @@ function Shell() {
     else if (r.name === "search") screen = <Search key={key} sections={sections} />;
     else if (r.name === "settings") screen = <Settings key={key} sections={sections} settings={settings} onChange={setSettings} server={server} toast={setToast} />;
     else if (r.name === "title") screen = <Title key={key} id={r.id} onPlay={onPlay} toast={setToast} />;
-    else if (r.name === "season") screen = <Season key={key} id={r.id} showTitle={r.showTitle} onPlay={onPlay} />;
+    else if (r.name === "season") screen = <Season key={key} id={r.id} showId={r.showId} showTitle={r.showTitle} onPlay={onPlay} />;
     else if (r.name === "person") screen = <Person key={key} id={r.id} name={r.personName} photo={r.photo} />;
     else if (r.name === "artwork") screen = <ArtworkPicker key={key} id={r.id} kind={r.kind} title={r.title} toast={setToast} />;
     else if (r.name === "match") screen = <FixMatch key={key} id={r.id} title={r.title} year={r.year} toast={setToast} />;
