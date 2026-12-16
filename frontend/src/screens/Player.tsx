@@ -40,7 +40,12 @@ function SkipButton({ marker, next, hot, onSkip }: { marker: Marker; next: boole
  */
 type Step = (d: "left" | "right") => void;
 
-function Scrubber({ p, onSeek, control }: { p: Playing; onSeek: (ms: number) => void; control: { current: Step | null } }) {
+function Scrubber({ p, onSeek, onHide, control }: {
+  p: Playing;
+  onSeek: (ms: number) => void;
+  onHide: () => void;
+  control: { current: Step | null };
+}) {
   const [target, setTarget] = useState<number | null>(null);
   const live = useRef({ p, target: null as number | null, at: 0, streak: 0, timer: 0 });
   live.current.p = p;
@@ -70,9 +75,11 @@ function Scrubber({ p, onSeek, control }: { p: Playing; onSeek: (ms: number) => 
     focusKey: "pl:scrub",
     onArrowPress: (d) => {
       if (d === "up") {
-        // Trailer Park: its buttons are above the bar; otherwise nothing is
+        // Trailer Park: its buttons are above the bar; otherwise nothing is, so Up puts the
+        // controls away (James, 2026-12-16)
         const to = ["pk:act", "pk:later"].find((k) => doesFocusableExist(k));
         if (to) setFocus(to);
+        else onHide();
         return false;
       }
       if (d === "down") {
@@ -284,6 +291,11 @@ export function Player({ toast }: { toast: (m: string) => void }) {
   }, [refresh]);
   const parkRef = useRef(false);
   parkRef.current = !!p?.trailer_park;
+  const hide = useCallback(() => {
+    window.clearTimeout(idle.current);
+    if (SHELL) setShown(false);
+    else if (canFront) api.player("front").catch(() => undefined);
+  }, [canFront]);
   const reveal = useCallback(() => {
     setShown(true);
     // Trailer Park: straight to the movie's button (Get It / Play); otherwise OK again skips, or pauses
@@ -457,7 +469,7 @@ export function Player({ toast }: { toast: (m: string) => void }) {
           {isVideo && !park && <div className="player-sub">{item.subtitle}</div>}
           {park && <div className="player-sub">{parkLine(park.match, parkState)}</div>}
           {park && <ParkBar key={item.id} p={p} toast={toast} onPlayMovie={playMovie} got={parkGot} setGot={setParkGot} />}
-          <Scrubber p={p} control={scrub} onSeek={(ms) => api.seekTo(ms).then(refresh, () => undefined)} />
+          <Scrubber p={p} control={scrub} onHide={hide} onSeek={(ms) => api.seekTo(ms).then(refresh, () => undefined)} />
           <div className="player-bar">
             <div className="player-side">
               {!park && <Button focusKey="pl:subs" icon="subtitles" onPress={() => tracks && setPicker("subtitle")}>
