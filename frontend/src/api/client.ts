@@ -1,7 +1,7 @@
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { demoApi, isDemo } from "./demo";
 import type {
-  DaemonEvent, GroupAttr, GroupValue, Hub, Letter, LibraryView, LinkState, PersonPage, SortOption, Playing, PlayerTracks, Section, SectionPage, Settings,
+  DaemonEvent, GroupAttr, SearchResults, GroupValue, Hub, Letter, LibraryView, LinkState, PersonPage, SortOption, Playing, PlayerTracks, Section, SectionPage, Settings,
   SwitchStatus, TitleDetail, MediaItem,
 } from "./types";
 
@@ -74,6 +74,7 @@ export const liveApi = {
     }
     return cached<SectionPage>(`/api/plex/sections/${enc(id)}/items?${q}`);
   },
+  search: (q: string) => cached<SearchResults>(`/api/plex/search?q=${enc(q)}`),
   sectionSorts: (id: string) => cached<{ sorts: SortOption[] }>(`/api/plex/sections/${enc(id)}/sorts`),
   sectionLetters: (id: string, unwatched: boolean) =>
     cached<{ letters: Letter[] }>(`/api/plex/sections/${enc(id)}/letters${unwatched ? "?unwatched=true" : ""}`),

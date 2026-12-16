@@ -105,6 +105,19 @@ def test_library_sorts_letters_and_groups(tmp_path, plex_transport):
         assert c.get("/api/plex/sections/1/groups/location").status_code == 422
 
 
+def test_search_rows_and_people(tmp_path, plex_transport):
+    transport, calls = plex_transport
+    with linked_client(tmp_path, transport) as c:
+        r = c.get("/api/plex/search", params={"q": "harb"}).json()
+        assert calls[-1].url.params["query"] == "harb"
+        # movies first, then episodes; music left out
+        assert [h["id"] for h in r["hubs"]] == ["movie", "episode"]
+        assert r["hubs"][0]["items"][0]["title"] == "Gran Turismo"
+        # actors once each, as person cards (listed in both libraries upstream)
+        assert [(p["id"], p["name"]) for p in r["people"]] == [("31", "David Harbour")]
+        assert c.get("/api/plex/search", params={"q": ""}).status_code == 422
+
+
 def test_player_without_mpv(tmp_path, plex_transport):
     transport, _ = plex_transport
     with linked_client(tmp_path, transport) as c:

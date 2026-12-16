@@ -105,6 +105,11 @@ export interface LibraryView {
   group: GroupAttr | null;
 }
 
+export interface SearchResults {
+  hubs: Hub[]; // Movies, Shows, Episodes
+  people: Person[];
+}
+
 export interface SortOption { key: string; title: string }
 export interface Letter { key: string; title: string; count: number }
 export interface GroupValue { id: string; title: string }

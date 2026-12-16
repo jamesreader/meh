@@ -269,9 +269,23 @@ class PlexServer:
         items = [normalize_item(m) for m in mc.get("Metadata", []) if m.get("type") in VIDEO_TYPES]
         return sorted(items, key=lambda i: i.get("year") or 0, reverse=True)
 
-    async def search(self, query: str, limit: int = 12) -> list[dict[str, Any]]:
+    async def search(self, query: str, limit: int = 12) -> dict[str, Any]:
+        """Movies, shows and episodes as rows, plus the people whose names match (each a person page).
+        Music and photos are left out: not MEH.'s job."""
         mc = await self._get("/hubs/search", query=query, limit=limit)
-        return [normalize_hub(h) for h in mc.get("Hub", []) if h.get("Metadata")]
+        hubs, people, seen = [], [], set()
+        for h in mc.get("Hub", []):
+            kind = h.get("type") or h.get("hubIdentifier")
+            if kind in ("movie", "show", "episode") and h.get("Metadata"):
+                hubs.append(normalize_hub(h))
+            elif kind in ("actor", "director"):
+                for d in h.get("Directory", []):
+                    if d.get("tag") and d.get("id") is not None and d["id"] not in seen:
+                        seen.add(d["id"])
+                        people.append(normalize_person(d))
+        order = {"movie": 0, "show": 1, "episode": 2}
+        hubs.sort(key=lambda hub: order.get(hub["id"], 3))
+        return {"hubs": hubs, "people": people}
 
     async def image(self, path: str, width: int, height: int) -> httpx.Response:
         """Server-side scaled artwork; the caller streams it to the UI."""

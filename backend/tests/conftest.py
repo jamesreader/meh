@@ -156,6 +156,19 @@ def fake_plex(calls: list[httpx.Request] | None = None) -> Callable[[httpx.Reque
                     {"ratingKey": "8", "type": "movie", "title": "Hellboy", "year": 2019}, GT,
                     {**SHOW, "year": 2016, "title": "Stranger Things"},
                     {"ratingKey": "9", "type": "album", "title": "Not a video"}]}})
+            if path == "/hubs/search":
+                return httpx.Response(200, json={"MediaContainer": {"Hub": [
+                    {"type": "track", "hubIdentifier": "track", "title": "Tracks",
+                     "Metadata": [{"ratingKey": "70", "type": "track", "title": "Harbinger"}]},
+                    {"type": "episode", "hubIdentifier": "episode", "title": "Episodes",
+                     "Metadata": [{"ratingKey": "71", "type": "episode", "title": "Pearl Harbor",
+                                   "grandparentTitle": "Band of Brothers", "parentIndex": 1, "index": 3}]},
+                    {"type": "movie", "hubIdentifier": "movie", "title": "Movies", "Metadata": [GT]},
+                    {"type": "actor", "hubIdentifier": "actor", "title": "Actors", "Directory": [
+                        {"id": 31, "tag": "David Harbour", "thumb": "https://metadata-static.plex.tv/people/31.jpg"},
+                        {"id": 31, "tag": "David Harbour", "thumb": "https://metadata-static.plex.tv/people/31.jpg"}]},
+                    {"type": "genre", "hubIdentifier": "genre", "title": "Genres", "Directory": [{"id": 5, "tag": "Harbor"}]},
+                ]}})
             if path.startswith("/library/sections/") and path.endswith("/sorts"):
                 return httpx.Response(200, json={"MediaContainer": {"Directory": [
                     {"key": "titleSort", "title": "Title"}, {"key": "addedAt", "title": "Date Added"},

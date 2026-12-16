@@ -11,6 +11,7 @@ import { Link } from "./screens/Link";
 import { Person } from "./screens/Person";
 import { Player } from "./screens/Player";
 import { Season } from "./screens/Season";
+import { Search } from "./screens/Search";
 import { Settings } from "./screens/Settings";
 import { Title } from "./screens/Title";
 
@@ -122,6 +123,7 @@ function Shell() {
     const key = `${nav.stack.length}:${JSON.stringify(r)}`;
     if (r.name === "home") screen = <Home key={key} sections={sections} />;
     else if (r.name === "library") screen = <Library key={key} sectionId={r.sectionId} title={r.title} sections={sections} />;
+    else if (r.name === "search") screen = <Search key={key} sections={sections} />;
     else if (r.name === "settings") screen = <Settings key={key} sections={sections} settings={settings} onChange={setSettings} server={server} toast={setToast} />;
     else if (r.name === "title") screen = <Title key={key} id={r.id} onPlay={onPlay} toast={setToast} />;
     else if (r.name === "season") screen = <Season key={key} id={r.id} showTitle={r.showTitle} onPlay={onPlay} />;

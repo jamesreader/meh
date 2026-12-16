@@ -353,7 +353,7 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
 
     @app.get("/api/plex/search")
     async def plex_search(q: str = Query(..., min_length=1)) -> dict[str, Any]:
-        return {"hubs": await server().search(q)}
+        return await server().search(q)
 
     @app.get("/api/plex/image")
     async def plex_image(path: str, w: int = Query(300, le=3840), h: int = Query(450, le=2160)):

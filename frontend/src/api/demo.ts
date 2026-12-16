@@ -180,6 +180,14 @@ export const demoApi: Api = {
     const all = demoLibrary(id, view, group);
     return later({ total: all.length, items: all.slice(start, start + size) });
   },
+  search: (q) => {
+    const has = (s: string) => s.toLowerCase().includes(q.toLowerCase());
+    const hubs = [
+      { id: "movie", title: "Movies", items: MOVIES.filter((m) => has(m.title)).slice(0, 12) },
+      { id: "show", title: "Shows", items: SHOWS.filter((m) => has(m.title)).slice(0, 12) },
+    ].filter((h) => h.items.length);
+    return later({ hubs, people: CAST.filter((p) => has(p.name)).map(({ role: _r, ...p }) => p) });
+  },
   sectionSorts: () => later({ sorts: [
     { key: "titleSort", title: "Title" }, { key: "addedAt", title: "Date Added" },
     { key: "originallyAvailableAt", title: "Release Date" }] }),
