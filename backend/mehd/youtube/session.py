@@ -1,0 +1,122 @@
+"""Playing a YouTube video: the same player as Plex's (MEH.'s controls, Back, Skip), fed by mpv's
+ytdl hook, with nothing reported to Plex. SponsorBlock's segments become Skip markers: with
+Settings → SponsorBlock on "Skip button" they show the Skip pill; on "Skip automatically" the
+sponsor, self-promotion and "subscribe!" bits go by on their own."""
+
+import asyncio
+import contextlib
+import logging
+from typing import Any
+
+import httpx
+
+from ..playback import OBS_PAUSE, OBS_TIME, PlaybackSession
+from .client import YTDL_FORMAT, cookies, watch_url, ytdlp_path
+
+log = logging.getLogger(__name__)
+
+SPONSORBLOCK = "https://sponsor.ajay.app/api/skipSegments"
+CATEGORIES = ["sponsor", "selfpromo", "interaction", "intro", "outro"]
+AUTO_SKIP = {"sponsor", "selfpromo", "interaction"}
+MARKER_TYPE = {"intro": "intro", "outro": "credits"}  # everything else shows as "Skip sponsor"
+
+
+async def sponsor_segments(http: httpx.AsyncClient, video_id: str) -> list[dict[str, Any]]:
+    """SponsorBlock's crowd-sourced segments for a video, as markers (none is fine: 404)."""
+    r = await http.get(SPONSORBLOCK, params={"videoID": video_id, "categories": str(CATEGORIES).replace("'", '"')})
+    if r.status_code == 404:
+        return []
+    r.raise_for_status()
+    out = []
+    for s in r.json():
+        start, end = s.get("segment") or (0, 0)
+        if end - start < 1:
+            continue
+        out.append({"type": MARKER_TYPE.get(s.get("category"), "sponsor"), "category": s.get("category"),
+                    "start_ms": int(start * 1000), "end_ms": int(end * 1000), "final": False})
+    return sorted(out, key=lambda m: m["start_ms"])
+
+
+class YouTubeSession(PlaybackSession):
+    reports = False
+
+    def __init__(self, *args: Any, http: httpx.AsyncClient, sponsorblock: str = "button",
+                 queue: Any = None, **kw: Any):
+        super().__init__(*args, **kw)
+        self.http = http
+        self.sponsorblock = sponsorblock  # "off", "button", "auto"
+        self.queue = queue  # Trailer Park: what plays next, and the overlay's extra info
+        self._skipped: set[int] = set()
+        self._sb_task: asyncio.Task | None = None
+
+    def snapshot(self) -> dict[str, Any]:
+        snap = super().snapshot()
+        if self.queue is not None:
+            snap["trailer_park"] = self.queue.view()
+        return snap
+
+    async def start(self, video_id: str, resume: bool = False, video: dict[str, Any] | None = None) -> None:  # type: ignore[override]
+        self.rating_key = video_id
+        self.item = video or {"source": "youtube", "id": video_id, "type": "video", "title": "", "subtitle": ""}
+        self.title = self.item.get("title") or video_id
+        self.duration_ms = int(self.item.get("duration_ms") or 0)
+        self.next = self.queue.peek() if self.queue is not None else None
+        self.mpv.on_event(self._on_event)
+        await self.mpv.start()
+        await self.mpv.observe(OBS_TIME, "time-pos")
+        await self.mpv.observe(OBS_PAUSE, "pause")
+        await self.mpv.set("pause", False)
+        self.paused = False
+        with contextlib.suppress(Exception):
+            await self.mpv.set("osd-level", 0)
+            await self.mpv.set("sid", "no")  # YouTube's own captions stay off unless picked
+            await self.mpv.set("ytdl-format", YTDL_FORMAT)
+            opts = f"ytdl_hook-ytdl_path={ytdlp_path()}"
+            await self.mpv.set("script-opts", opts)
+            await self.mpv.set("ytdl-raw-options", f"cookies={cookies()}" if cookies() else "")
+            await self.mpv.set("audio-spdif", "")
+        res = await self.mpv.load(watch_url(video_id), None, self.title)
+        if isinstance(res, dict) and isinstance(res.get("playlist_entry_id"), int):
+            self._entry_id = res["playlist_entry_id"]
+        if self.sponsorblock != "off":
+            self._sb_task = asyncio.create_task(self._load_segments(), name=f"sponsorblock-{video_id}")
+        await self.emit({"type": "playback", "state": "started", **self.snapshot()})
+
+    async def _load_segments(self) -> None:
+        try:
+            self.markers = await sponsor_segments(self.http, self.rating_key)
+        except Exception as e:
+            log.info("no SponsorBlock segments for %s: %s", self.rating_key, e)
+            return
+        if self.markers:
+            await self.emit({"type": "playback", "state": "paused" if self.paused else "playing", **self.snapshot()})
+
+    async def _on_event(self, msg: dict[str, Any]) -> None:
+        await super()._on_event(msg)
+        if msg.get("event") == "file-loaded" and not self.duration_ms:
+            with contextlib.suppress(Exception):
+                d = await self.mpv.get("duration")
+                if isinstance(d, (int, float)):
+                    self.duration_ms = int(d * 1000)
+        if self.sponsorblock == "auto" and msg.get("id") == OBS_TIME and isinstance(msg.get("data"), (int, float)):
+            pos = int(msg["data"] * 1000)
+            for i, m in enumerate(self.markers):
+                if m.get("category") in AUTO_SKIP and i not in self._skipped and m["start_ms"] <= pos < m["end_ms"] - 500:
+                    self._skipped.add(i)
+                    task = asyncio.create_task(self.mpv.seek(m["end_ms"] / 1000, "absolute"), name="sponsorblock-skip")
+                    self._messages.add(task)
+                    task.add_done_callback(self._messages.discard)
+
+    async def setup_tracks(self) -> None:
+        # no Plex sidecars and no subtitle default for YouTube: just tell the UI what mpv has
+        with contextlib.suppress(Exception):
+            await self.emit({"type": "tracks", "id": self.rating_key, **(await self.tracks())})
+
+    @property
+    def continuing(self) -> bool:
+        return self.ended and self.finished and self.next is not None
+
+    async def end(self, stop_player: bool = True, finished: bool = False) -> None:
+        if self._sb_task and not self._sb_task.done():
+            self._sb_task.cancel()
+        await super().end(stop_player, finished)

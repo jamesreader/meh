@@ -16,6 +16,7 @@ it a poll every POLL_S seconds does the same while anything is in flight.
 import asyncio
 import contextlib
 import logging
+import re
 import time
 from collections import Counter
 from collections.abc import Awaitable, Callable
@@ -295,3 +296,42 @@ class Reclinarr:
         for i in range(max((len(x) for x in lists), default=0)):
             merged.extend(x[i] for x in lists if i < len(x))
         return merged
+
+
+def _norm(title: str) -> str:
+    t = title.lower().replace("&", "and")
+    return re.sub(r"[^a-z0-9]+", " ", t).strip()
+
+
+def best_match(found: list[dict[str, Any]], name: str, year: int | None) -> dict[str, Any] | None:
+    """The lookup result that is this name (and year, when known): exact names first, then a
+    same-year result near the top (a trailer's "DUNE 3" is Radarr's "Dune: Part Three")."""
+    want = _norm(name)
+    near = lambda f: year is None or (f.get("year") and abs(int(f["year"]) - year) <= 1)  # noqa: E731
+    for f in found[:10]:
+        if _norm(f.get("title") or "") == want and near(f):
+            return f
+    if year is not None:
+        for f in found[:3]:
+            if f.get("year") and abs(int(f["year"]) - year) <= 1 and want.split()[:1] == _norm(f.get("title") or "").split()[:1]:
+                return f
+    return None
+
+
+async def identify(reclinarr: "Reclinarr | None", server: Any, name: str, year: int | None) -> dict[str, Any] | None:
+    """What a trailer is for, and what the one button should do: Play (Plex has it), Get It,
+    Wanted… None when it can't tell."""
+    if reclinarr is not None and "movie" in reclinarr.arrs:
+        found = await reclinarr.arrs["movie"].lookup(f"{name} {year or ''}".strip())
+        f = best_match(found, name, year)
+        if f and f.get("tmdbId"):
+            st = await reclinarr.state(TitleKey("movie", "tmdb", str(f["tmdbId"])))
+            return {"key": st["key"], "state": st["state"], "id": st.get("id"), "title": f.get("title"), "year": f.get("year")}
+    if server is not None:
+        res = await server.search(name)
+        for hub in res.get("hubs") or []:
+            for it in hub.get("items") or []:
+                if it.get("type") in ("movie", "show") and _norm(it.get("title") or "") == _norm(name) \
+                        and (year is None or not it.get("year") or abs(int(it["year"]) - year) <= 1):
+                    return {"key": None, "state": "play", "id": it["id"], "title": it["title"], "year": it.get("year")}
+    return None

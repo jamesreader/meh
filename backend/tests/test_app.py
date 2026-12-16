@@ -200,3 +200,24 @@ def test_titles_and_search_without_radarr_or_sonarr(tmp_path, plex_transport):
         assert r["get"] == [] and "hubs" in r
         assert c.get("/api/reclinarr").json()["enabled"] is False
         assert c.post("/api/titles/movie:tmdb:1/get").status_code == 404
+
+
+def test_youtube_without_an_account(tmp_path, plex_transport):
+    transport, _ = plex_transport
+    with linked_client(tmp_path, transport) as c:
+        st = c.get("/api/youtube").json()
+        assert st["signed_in"] is False and st["can_sign_in"] is False and st["sponsorblock"] == "button"
+        assert c.post("/api/youtube/link").status_code == 409  # no OAuth client on this box
+        assert c.post("/api/youtube/video/abcdefghijk/rate", json={"rating": "like"}).status_code == 401
+        assert {ch["id"] for ch in c.get("/api/trailerpark").json()["channels"]} >= {"coming-soon", "horror", "80s"}
+        assert c.post("/api/trailerpark", json={"channel": "nope"}).status_code == 404
+        assert c.post("/api/trailerpark/skip").status_code == 409
+        assert c.post("/api/youtube/play", json={"id": "not a video id"}).status_code == 422
+        # Watch later works signed out: it's MEH.'s own list
+        v = {"source": "youtube", "id": "abcdefghijk", "type": "video", "title": "A video"}
+        assert c.post("/api/youtube/later", json={"id": "abcdefghijk", "video": v}).json()["saved"]
+        assert [x["id"] for x in c.get("/api/youtube/later").json()["items"]] == ["abcdefghijk"]
+        assert c.get("/api/youtube/video/abcdefghijk").json()["saved"] is True
+        c.delete("/api/youtube/later/abcdefghijk")
+        assert c.get("/api/youtube/later").json()["items"] == []
+        assert c.patch("/api/settings", json={"sponsorblock": "auto"}).json()["sponsorblock"] == "auto"

@@ -11,6 +11,9 @@ dependencies = [
   "fastapi>=0.115",
   "uvicorn[standard]>=0.32",
   "httpx>=0.28",
+  # YouTube: yt-dlp with its JS challenge solver, and deno to run it (YouTube needs one now)
+  "yt-dlp[default]",
+  "deno",
 ]
 
 [project.optional-dependencies]

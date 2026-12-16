@@ -32,6 +32,8 @@ class Settings:
     radarr_key: str | None = None
     sonarr_url: str | None = None
     sonarr_key: str | None = None
+    google_client_id: str | None = None  # YouTube sign-in: James's own OAuth client ("TVs and Limited Input")
+    google_client_secret: str | None = None
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -53,4 +55,6 @@ class Settings:
             radarr_key=os.environ.get("MEH_RADARR_KEY") or None,
             sonarr_url=os.environ.get("MEH_SONARR_URL") or None,
             sonarr_key=os.environ.get("MEH_SONARR_KEY") or None,
+            google_client_id=os.environ.get("MEH_GOOGLE_CLIENT_ID") or None,
+            google_client_secret=os.environ.get("MEH_GOOGLE_CLIENT_SECRET") or None,
         )

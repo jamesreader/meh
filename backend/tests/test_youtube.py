@@ -1,0 +1,200 @@
+import asyncio
+import json
+
+import httpx
+
+from mehd.player import Mpv
+from mehd.youtube import GoogleAccount, TrailerPark, WatchLater, YouTube, YouTubeSession, normalize_video
+from mehd.youtube.trailers import is_trailer, parse_title
+
+from .conftest import FakeMpv
+from .test_playback import until
+
+
+def entry(i, title, secs=150, **kw):
+    return {"id": f"vid{i:08d}", "title": title, "duration": secs, "channel": "Studio", "view_count": 1_234_567,
+            "thumbnails": [{"url": f"https://i.ytimg.com/vi/x{i}/hq720.jpg?sqp=1", "width": 1280, "height": 720}], **kw}
+
+
+def fake_extract(pages):
+    calls = []
+
+    async def extract(url, limit):
+        calls.append(url)
+        for prefix, entries in pages.items():
+            if url.startswith(prefix):
+                return {"entries": entries[:limit]}
+        return {"entries": []}
+
+    return extract, calls
+
+
+def test_a_video_is_a_card():
+    v = normalize_video(entry(1, "Dune: Part Three | Official Trailer", channel_id="UCabc", timestamp=None))
+    assert v["source"] == "youtube" and v["type"] == "video" and v["duration_ms"] == 150_000
+    assert v["still"] == "https://i.ytimg.com/vi/x1/hq720.jpg"  # biggest 16:9, no signed query
+    assert v["subtitle"] == "Studio · 1.2M views"
+
+
+async def test_search_skips_live_and_shorts_ids_and_caches():
+    extract, calls = fake_extract({"ytsearch": [entry(1, "A trailer"), entry(2, "Live now", live_status="is_live"),
+                                                {"id": "UCnotavideo", "title": "a channel", "ie_key": "YoutubeTab"}]})
+    yt = YouTube(extract)
+    assert [v["title"] for v in await yt.search("x", 5)] == ["A trailer"]
+    await yt.search("x", 5)
+    assert calls == ["ytsearch5:x"]  # cached
+
+
+async def test_title_page_videos_are_about_the_title():
+    extract, _ = fake_extract({"ytsearch8:": [entry(1, "Dune: Part Three | Official Trailer"), entry(2, "Some other movie trailer")],
+                               "ytsearch6:": [entry(3, "Dune Part Three review"), entry(1, "Dune: Part Three | Official Trailer")]})
+    vids = await YouTube(extract).for_title("Dune: Part Three", 2026)
+    assert [v["id"] for v in vids] == ["vid00000001", "vid00000003"]  # no drift, no repeats
+
+
+def test_trailer_titles():
+    assert parse_title("THE THING (1982) Trailer") == ("THE THING", 1982)
+    assert parse_title("28 Years Later: The Bone Temple – Official Trailer (2026)") == ("28 Years Later: The Bone Temple", 2026)
+    assert is_trailer(normalize_video(entry(1, "Sinners | Official Trailer")))
+    assert not is_trailer(normalize_video(entry(2, "Sinners Trailer REACTION")))
+    assert not is_trailer(normalize_video(entry(3, "Sinners | Official Trailer", secs=3600)))  # not a trailer's length
+
+
+async def test_trailer_park_never_repeats_and_names_what_plays():
+    results = [entry(i, f"Movie {i} | Official Trailer") for i in range(5)] + [entry(9, "Movie 1 trailer breakdown")]
+
+    async def search(q, size, newest=False):
+        return [normalize_video(e) for e in results]
+
+    async def match(name, year):
+        return {"state": "get", "key": "movie:tmdb:1", "title": name} if name == "Movie 2" else None
+
+    park = TrailerPark("horror", search, match)
+    seen = []
+    while (v := await park.advance()) is not None:
+        seen.append(v["id"])
+        if v["title"].startswith("Movie 2"):
+            assert park.view()["match"] == {"state": "get", "key": "movie:tmdb:1", "title": "Movie 2"}
+    assert sorted(seen) == [f"vid{i:08d}" for i in range(5)]  # every trailer once; the breakdown never
+
+
+async def test_watch_later_is_ours(tmp_path):
+    from mehd.state import StateStore
+    later = WatchLater(StateStore(tmp_path))
+    later.add(normalize_video(entry(1, "One")))
+    later.add(normalize_video(entry(2, "Two")))
+    later.add(normalize_video(entry(1, "One")))
+    assert [v["id"] for v in later.items()] == ["vid00000001", "vid00000002"]  # newest first, once
+    later.remove("vid00000001")
+    assert not later.has("vid00000001") and later.has("vid00000002")
+
+
+async def test_google_tv_sign_in_and_write_actions():
+    saved = {}
+    polls = {"n": 0}
+    seen = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        seen.append((req.method, req.url.path, dict(req.url.params)))
+        body = dict(httpx.QueryParams(req.content.decode())) if req.method == "POST" and req.url.host == "oauth2.googleapis.com" else {}
+        if req.url.path == "/device/code":
+            assert body["scope"] == "https://www.googleapis.com/auth/youtube"
+            return httpx.Response(200, json={"device_code": "dev", "user_code": "ABCD-EFGH", "verification_url": "https://www.google.com/device",
+                                             "expires_in": 1800, "interval": 5})
+        if req.url.path == "/token" and body.get("grant_type", "").endswith("device_code"):
+            polls["n"] += 1
+            if polls["n"] < 2:
+                return httpx.Response(428, json={"error": "authorization_pending"})
+            return httpx.Response(200, json={"access_token": "acc", "refresh_token": "ref", "expires_in": 3600})
+        assert req.headers["authorization"] == "Bearer acc"
+        if req.url.path == "/youtube/v3/channels":
+            return httpx.Response(200, json={"items": [{"snippet": {"title": "James"}}]})
+        if req.url.path == "/youtube/v3/subscriptions" and req.method == "GET":
+            return httpx.Response(200, json={"items": []})
+        return httpx.Response(204)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+        g = GoogleAccount(http, "cid", "secret", load=lambda: saved.get("t"), save=lambda t: saved.__setitem__("t", t))
+        code = await g.start_link()
+        assert code == {"code": "ABCD-EFGH", "url": "https://www.google.com/device", "expires_in": 1800}
+        states = []
+
+        async def done(s):
+            states.append(s)
+
+        async def no_sleep(_):
+            pass
+
+        await g.wait_for_link(done, sleep=no_sleep)
+        assert states == ["linked"] and saved["t"] == {"refresh_token": "ref", "channel_title": "James"}
+        assert g.signed_in and g.profile() == {"name": "James"}
+        await g.rate("vid00000001", "like")
+        await g.subscribe("UCabc", True)
+        assert ("POST", "/youtube/v3/videos/rate", {"id": "vid00000001", "rating": "like"}) in seen
+        assert ("POST", "/youtube/v3/subscriptions", {"part": "snippet"}) in seen
+        g.sign_out()
+        assert not g.signed_in
+
+
+async def test_a_youtube_video_plays_on_our_player_with_sponsorblock(tmp_path):
+    events = []
+
+    async def emit(e):
+        events.append(e)
+
+    def sponsorblock(req: httpx.Request) -> httpx.Response:
+        assert req.url.host == "sponsor.ajay.app" and req.url.params["videoID"] == "vid00000001"
+        return httpx.Response(200, json=[{"category": "sponsor", "segment": [30.0, 60.0]},
+                                         {"category": "outro", "segment": [140.0, 150.0]}])
+
+    async with FakeMpv(tmp_path / "mpv.sock") as fake, httpx.AsyncClient(transport=httpx.MockTransport(sponsorblock)) as http:
+        mpv = Mpv(tmp_path / "mpv.sock", spawn=False)
+        s = YouTubeSession(mpv, None, emit, http=http, sponsorblock="auto")
+        await s.start("vid00000001", video=normalize_video(entry(1, "A video")))
+        assert fake.sent("loadfile")[0][1] == "https://www.youtube.com/watch?v=vid00000001"
+        assert "av01" in fake.props["ytdl-format"] and fake.props["ytdl-format"].startswith("bv*[vcodec!^=av01]")
+        await until(lambda: len(s.markers) == 2)
+        assert [m["type"] for m in s.markers] == ["sponsor", "credits"]
+        # in the sponsor segment: skipped on its own (auto); the outro waits for Skip
+        await fake.send({"event": "property-change", "id": 101, "name": "time-pos", "data": 31.0})
+        await until(lambda: any(c[0] == "seek" for c in fake.commands))
+        assert [c for c in fake.commands if c[0] == "seek"][0][1] == 60.0
+        await fake.send({"event": "end-file", "reason": "eof", "playlist_entry_id": 1})
+        await until(lambda: s.ended)
+        await mpv.close(quit_player=False)
+    assert events[-1]["state"] == "ended" and not events[-1]["continuing"]  # nothing queued: back to MEH.
+
+
+async def test_the_daemon_runs_trailer_park_until_it_runs_out():
+    from mehd.app import Daemon
+
+    sent, played = [], []
+
+    class Events:
+        async def broadcast(self, e):
+            sent.append(e)
+
+    class Park:
+        queue = [{"id": "vid00000002"}]
+
+        async def advance(self):
+            return self.queue.pop(0) if self.queue else None
+
+    d = Daemon.__new__(Daemon)
+    d.events, d._next_play, d.park = Events(), None, Park()
+
+    async def play_youtube(vid, video=None):
+        played.append(vid)
+
+    async def show(app):
+        sent.append({"show": app})
+        return True
+
+    d.play_youtube, d.show = play_youtube, show
+    nxt = {"type": "playback", "state": "ended", "continuing": True, "next": {"source": "youtube", "id": "vid00000002"}}
+    await d.on_playback(nxt)
+    await d._next_play
+    assert played == ["vid00000002"]
+    await d.on_playback(nxt)
+    await d._next_play
+    assert d.park is None and sent[-1] == {"show": "meh"} and sent[-2]["continuing"] is False

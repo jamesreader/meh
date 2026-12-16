@@ -9,6 +9,7 @@ from typing import Any, Literal
 
 import httpx
 from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
+from fastapi import Path as PathParam
 from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -27,11 +28,14 @@ from .plex import (
     poll_pin,
 )
 from .reclinarr import ArrError, Radarr, Reclinarr, Sonarr
+from .reclinarr.service import identify as identify_title
 from .remote import SwitchButton, is_reserved, key_label
 from .state import Prefs, StateStore
 from .titles import PlexIndex, TitleKey
 from .tv import RokuTV
 from .windows import Switcher
+from .youtube import (TRAILER_CHANNELS, GoogleAccount, NotSignedIn, TrailerPark, WatchLater, YouTube,
+                      YouTubeSession, is_trailer)
 
 log = logging.getLogger(__name__)
 
@@ -82,6 +86,23 @@ class ReclinarrPatch(BaseModel):
     tv_monitor: Literal["all", "latest", "future"] | None = None
 
 
+class YouTubePlay(BaseModel):
+    id: str = Field(pattern=r"^[A-Za-z0-9_-]{11}$")
+    video: dict[str, Any] | None = None  # the card's item, so the player has a title before yt-dlp does
+
+
+class YouTubeRate(BaseModel):
+    rating: Literal["like", "dislike", "none"]
+
+
+class YouTubeSubscribe(BaseModel):
+    on: bool
+
+
+class ParkStart(BaseModel):
+    channel: str
+
+
 class SettingsPatch(BaseModel):
     taglines: bool | None = None
     switch_key: int | None = None
@@ -89,6 +110,7 @@ class SettingsPatch(BaseModel):
     match_frame_rate: bool | None = None
     audio_passthrough: Literal["off", "dd", "ddp"] | None = None
     audio_channels: Literal["auto", "stereo", "5.1", "7.1"] | None = None
+    sponsorblock: Literal["off", "button", "auto"] | None = None
 
 
 class Hub:
@@ -131,6 +153,12 @@ class Daemon:
         self.display = RefreshMatcher()
         self.index: PlexIndex | None = None
         self.reclinarr: Reclinarr | None = None
+        self.youtube = YouTube()
+        self.google = GoogleAccount(self.http, settings.google_client_id, settings.google_client_secret,
+                                    load=lambda: self.state.get("google"), save=lambda t: self.state.update(google=t))
+        self.google_link: asyncio.Task | None = None
+        self.park: TrailerPark | None = None  # Trailer Park, while it's on
+        self.later = WatchLater(self.state)
         self.switcher = switcher if switcher is not None else Switcher.from_env()
         self.switch_button = SwitchButton(self.flip, self._learned, settings.remote_name,
                                           **({"listener_factory": listener_factory} if listener_factory else {}))
@@ -191,6 +219,7 @@ class Daemon:
         OSError: no player."""
         if self.server is None:
             raise LookupError("Plex is not linked")
+        self.park = None
         if self.session:
             await self.session.end()
         with contextlib.suppress(MpvError, OSError):
@@ -212,6 +241,51 @@ class Daemon:
             raise
         return session
 
+    async def play_youtube(self, video_id: str, video: dict[str, Any] | None = None) -> PlaybackSession:
+        """Play a YouTube video on the same player. MpvError or OSError: no player."""
+        if self.session:
+            await self.session.end()
+        with contextlib.suppress(MpvError, OSError):
+            await self.mpv.use_shell_if_up()
+        session = YouTubeSession(self.mpv, self.server, self.on_playback, self.on_player_message,
+                                 http=self.http, sponsorblock=self.prefs.get("sponsorblock"), queue=self.park)
+        self.session = session
+        try:
+            await session.start(video_id, video=video)
+        except (MpvError, OSError):
+            await session.end(stop_player=False)
+            self.session = None
+            raise
+        except Exception:
+            self.session = None
+            raise
+        return session
+
+    async def start_park(self, channel: str) -> PlaybackSession:
+        """Trailer Park: trailers one after another until Back."""
+        park = TrailerPark(channel, self.youtube.search, self.identify)
+        first = await park.advance()
+        if first is None:
+            raise LookupError("no trailers found")
+        self.park = park
+        return await self.play_youtube(first["id"], first)
+
+    async def identify(self, name: str, year: int | None) -> dict[str, Any] | None:
+        return await identify_title(self.reclinarr if self.reclinarr and self.reclinarr.enabled else None,
+                                    self.server, name, year)
+
+    async def _park_next(self) -> None:
+        try:
+            nxt = await self.park.advance() if self.park else None
+            if nxt is None:
+                raise LookupError("Trailer Park ran out of trailers")
+            await self.play_youtube(nxt["id"], nxt)
+        except Exception as e:
+            log.warning("Trailer Park couldn't go on: %s", e)
+            self.park = None
+            await self.events.broadcast({"type": "playback", "state": "ended", "id": "", "continuing": False})
+            await self.show("meh")
+
     async def _play_next(self, rating_key: str) -> None:
         """Auto-play: the episode that just finished has a next one."""
         try:
@@ -227,7 +301,10 @@ class Daemon:
         if event.get("type") == "playback" and event.get("state") == "ended" and event.get("continuing"):
             # In a task: this runs inside the old session's end(), on mpv's event reader.
             nxt = event.get("next") or {}
-            self._next_play = asyncio.create_task(self._play_next(str(nxt.get("id"))), name="play-next")
+            if nxt.get("source") == "youtube":
+                self._next_play = asyncio.create_task(self._park_next(), name="park-next")
+            else:
+                self._next_play = asyncio.create_task(self._play_next(str(nxt.get("id"))), name="play-next")
             return
         if event.get("type") == "playback" and event.get("state") == "ended":
             # back to the TV's own refresh rate (auto-play keeps the video's: it's the same show)
@@ -242,6 +319,7 @@ class Daemon:
         """Stop the video now. Plex gets the stopped timeline (so Resume picks up here), mpv's window
         closes, and the UI goes back to the screen playback started from."""
         session, self.session = self.session, None
+        self.park = None  # Back leaves Trailer Park too
         if not session:
             return False
         await session.end()
@@ -310,6 +388,8 @@ class Daemon:
             self.pending_pin = None
 
     async def close(self) -> None:
+        if self.google_link:
+            self.google_link.cancel()
         if self.reclinarr:
             await self.reclinarr.close()
         await self.switch_button.close()
@@ -579,6 +659,198 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
             headers={"Cache-Control": "public, max-age=86400"},
         )
 
+    # ---- YouTube -----------------------------------------------------------------------------
+
+    def yt_view() -> dict[str, Any]:
+        d = daemon()
+        return {"available": True, "signed_in": d.google.signed_in, "can_sign_in": d.google.configured,
+                "account": d.google.profile(), "feeds": d.youtube.signed_in,
+                "linking": d.google.pending is not None, "sponsorblock": d.prefs.get("sponsorblock")}
+
+    async def yt(coro: Any) -> Any:
+        try:
+            return await coro
+        except PermissionError as e:
+            raise HTTPException(403, str(e))
+        except RuntimeError as e:
+            log.warning("yt-dlp: %s", e)
+            raise HTTPException(502, "YouTube didn't answer")
+
+    async def google(coro: Any) -> Any:
+        try:
+            return await coro
+        except NotSignedIn:
+            raise HTTPException(401, "YouTube isn't signed in")
+        except httpx.HTTPStatusError as e:
+            raise HTTPException(502, f"YouTube said {e.response.status_code}")
+
+    @app.get("/api/youtube")
+    async def youtube_status() -> dict[str, Any]:
+        return yt_view()
+
+    @app.get("/api/youtube/home")
+    async def youtube_home() -> dict[str, Any]:
+        """YouTube's tab: his own feeds when the cookies are there, else what anyone gets; then
+        Watch later and the Trailer Park channels."""
+        d = daemon()
+        rows: list[dict[str, Any]] = []
+        if d.youtube.signed_in:
+            names = [("home", "Recommended"), ("subscriptions", "Subscriptions"), ("later", "Watch later"), ("history", "History")]
+            got = await asyncio.gather(*(d.youtube.feed(n, 30) for n, _ in names), return_exceptions=True)
+            for (n, title), items in zip(names, got):
+                if isinstance(items, BaseException):
+                    log.warning("YouTube %s feed failed: %s", n, items)
+                elif items:
+                    rows.append({"id": f"yt.{n}", "title": title, "items": items})
+        else:
+            new = await asyncio.gather(d.youtube.search("official trailer", 30, newest=True), return_exceptions=True)
+            if not isinstance(new[0], BaseException):
+                rows.append({"id": "yt.trailers", "title": "New trailers", "items": [v for v in new[0] if is_trailer(v)]})
+        saved = d.later.items()
+        if saved:
+            rows.insert(1 if rows else 0, {"id": "yt.meh-later", "title": "Saved for later", "items": saved})
+        return {**yt_view(), "rows": rows, "trailer_park": TRAILER_CHANNELS}
+
+    @app.get("/api/youtube/search")
+    async def youtube_search(q: str = Query(..., min_length=2, max_length=200)) -> dict[str, Any]:
+        return {"items": await yt(daemon().youtube.search(q, 20))}
+
+    @app.get("/api/youtube/about")
+    async def youtube_about(title: str = Query(..., max_length=300), year: int | None = None,
+                            kind: Literal["movie", "show"] = "movie") -> dict[str, Any]:
+        """Trailers and reviews for a title page."""
+        return {"items": await yt(daemon().youtube.for_title(title, year, kind))}
+
+    @app.get("/api/youtube/person")
+    async def youtube_person(name: str = Query(..., max_length=200)) -> dict[str, Any]:
+        """Interviews and talk-show spots for a person page."""
+        return {"items": await yt(daemon().youtube.for_person(name))}
+
+    @app.get("/api/youtube/channel/{channel_id}")
+    async def youtube_channel(channel_id: str = PathParam(pattern=r"^UC[A-Za-z0-9_-]{22}$")) -> dict[str, Any]:
+        return {"items": await yt(daemon().youtube.channel(channel_id))}
+
+    @app.post("/api/youtube/play")
+    async def youtube_play(req: YouTubePlay) -> dict[str, Any]:
+        d = daemon()
+        d.park = None
+        try:
+            session = await d.play_youtube(req.id, req.video)
+        except (MpvError, OSError) as e:
+            log.warning("mpv didn't start: %s", e)
+            raise HTTPException(503, "the player isn't available")
+        return {"ok": True, "playing": session.snapshot()}
+
+    @app.get("/api/youtube/later")
+    async def youtube_later() -> dict[str, Any]:
+        return {"items": daemon().later.items()}
+
+    @app.post("/api/youtube/later")
+    async def youtube_later_add(req: YouTubePlay) -> dict[str, Any]:
+        """MEH.'s own Watch later (Google lets no app add to YouTube's)."""
+        d = daemon()
+        d.later.add(req.video or {"source": "youtube", "id": req.id, "type": "video", "title": req.id})
+        return {"ok": True, "saved": True}
+
+    @app.delete("/api/youtube/later/{video_id}")
+    async def youtube_later_remove(video_id: str) -> dict[str, Any]:
+        daemon().later.remove(video_id)
+        return {"ok": True, "saved": False}
+
+    @app.get("/api/youtube/video/{video_id}")
+    async def youtube_video_state(video_id: str) -> dict[str, Any]:
+        """The player's YouTube buttons: liked? subscribed? saved?"""
+        d = daemon()
+        out: dict[str, Any] = {"saved": d.later.has(video_id), "signed_in": d.google.signed_in}
+        s = d.session
+        channel = (s.item.get("channel_id") if s and s.rating_key == video_id else None)
+        if d.google.signed_in:
+            with contextlib.suppress(NotSignedIn, httpx.HTTPError):
+                out["rating"] = await d.google.rating(video_id)
+                if channel:
+                    out["subscribed"] = await d.google.subscription(channel) is not None
+        return out
+
+    @app.post("/api/youtube/video/{video_id}/rate")
+    async def youtube_rate(video_id: str, req: YouTubeRate) -> dict[str, Any]:
+        await google(daemon().google.rate(video_id, req.rating))
+        return {"ok": True, "rating": req.rating}
+
+    @app.post("/api/youtube/channel/{channel_id}/subscribe")
+    async def youtube_subscribe(channel_id: str, req: YouTubeSubscribe) -> dict[str, Any]:
+        await google(daemon().google.subscribe(channel_id, req.on))
+        return {"ok": True, "subscribed": req.on}
+
+    @app.get("/api/youtube/playlists")
+    async def youtube_playlists() -> dict[str, Any]:
+        return {"items": await google(daemon().google.playlists())}
+
+    @app.post("/api/youtube/playlists/{playlist_id}")
+    async def youtube_save_to(playlist_id: str, req: YouTubePlay) -> dict[str, Any]:
+        await google(daemon().google.save_to(playlist_id, req.id))
+        return {"ok": True}
+
+    @app.get("/api/youtube/subscriptions")
+    async def youtube_subscriptions() -> dict[str, Any]:
+        return {"items": await google(daemon().google.subscriptions())}
+
+    @app.post("/api/youtube/link")
+    async def youtube_link() -> dict[str, Any]:
+        """Google's TV sign-in: a code to enter at google.com/device."""
+        d = daemon()
+        try:
+            code = await d.google.start_link()
+        except RuntimeError as e:
+            raise HTTPException(409, str(e))
+        except httpx.HTTPError as e:
+            raise HTTPException(502, f"Google didn't answer: {e}")
+
+        async def done(state: str) -> None:
+            await d.events.broadcast({"type": "youtube-link", "state": state, **yt_view()})
+
+        if d.google_link:
+            d.google_link.cancel()
+        d.google_link = asyncio.create_task(d.google.wait_for_link(done), name="google-link")
+        return code
+
+    @app.delete("/api/youtube/link")
+    async def youtube_unlink() -> dict[str, Any]:
+        d = daemon()
+        if d.google_link:
+            d.google_link.cancel()
+        d.google.sign_out()
+        return yt_view()
+
+    @app.get("/api/trailerpark")
+    async def park_channels() -> dict[str, Any]:
+        return {"channels": TRAILER_CHANNELS}
+
+    @app.post("/api/trailerpark")
+    async def park_start(req: ParkStart) -> dict[str, Any]:
+        d = daemon()
+        if req.channel not in {c["id"] for c in TRAILER_CHANNELS}:
+            raise HTTPException(404, f"no Trailer Park channel {req.channel!r}")
+        try:
+            session = await d.start_park(req.channel)
+        except LookupError as e:
+            raise HTTPException(404, str(e))
+        except RuntimeError as e:
+            log.warning("Trailer Park: %s", e)
+            raise HTTPException(502, "YouTube didn't answer")
+        except (MpvError, OSError) as e:
+            log.warning("mpv didn't start: %s", e)
+            raise HTTPException(503, "the player isn't available")
+        return {"ok": True, "playing": session.snapshot()}
+
+    @app.post("/api/trailerpark/skip")
+    async def park_skip() -> dict[str, Any]:
+        """On to the next trailer (the end of this one: the next starts as it would anyway)."""
+        d = daemon()
+        if not d.park or not d.session or d.session.ended:
+            raise HTTPException(409, "Trailer Park isn't playing")
+        await d.mpv.seek(100, "absolute-percent")
+        return {"ok": True}
+
     # ---- playback ----------------------------------------------------------------------------
 
     @app.post("/api/play")
@@ -675,6 +947,7 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
             "match_frame_rate": prefs["match_frame_rate"],
             "audio_passthrough": prefs["audio_passthrough"],
             "audio_channels": prefs["audio_channels"],
+            "sponsorblock": prefs["sponsorblock"],
             "switch": {"key": key, "label": key_label(key), "learning": d.switch_button.learning},
         }
 
@@ -688,7 +961,7 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
         values = patch.model_dump(exclude_unset=True)
         if "taglines" in values and values["taglines"] is not None:
             d.prefs.update(taglines=values["taglines"])
-        for k in ("menu", "match_frame_rate", "audio_passthrough", "audio_channels"):
+        for k in ("menu", "match_frame_rate", "audio_passthrough", "audio_channels", "sponsorblock"):
             if values.get(k) is not None:
                 d.prefs.update(**{k: values[k]})
         if "switch_key" in values:

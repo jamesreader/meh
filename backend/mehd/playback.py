@@ -35,6 +35,8 @@ CHANNELS = {"auto": "auto-safe", "stereo": "stereo", "5.1": "5.1", "7.1": "7.1"}
 
 
 class PlaybackSession:
+    reports = True  # Plex hears about this playback (timeline, scrobble); a YouTube video doesn't
+
     def __init__(self, mpv: Mpv, server: PlexServer, emit: Emit, on_message: OnMessage | None = None,
                  sub_langs: tuple[str, ...] = tr.DEFAULT_SUB_LANGS, auto_next: bool = True,
                  display: RefreshMatcher | None = None, passthrough: str = "off", channels: str = "auto"):
@@ -162,7 +164,7 @@ class PlaybackSession:
             # Don't block mpv's event reader on our own commands: set tracks up in a task.
             self._setup = asyncio.create_task(self.setup_tracks(), name=f"tracks-{self.rating_key}")
         elif ev == "end-file" and self._ours(msg) and msg.get("reason") == "error" and not self.loaded \
-                and self.transcode is None and self.item.get("type") != "clip":
+                and self.transcode is None and self.reports and self.item.get("type") != "clip":
             # mpv couldn't open the file as it is: ask Plex to convert it, from the same spot
             log.warning("direct play failed (%s): falling back to Plex's transcoder", msg.get("file_error"))
             task = asyncio.create_task(self._transcode(), name=f"transcode-{self.rating_key}")
@@ -293,7 +295,7 @@ class PlaybackSession:
     # ---- reporting ---------------------------------------------------------------------------
 
     async def _report(self, state: str) -> None:
-        if not self.duration_ms:
+        if not self.duration_ms or not self.reports:
             return
         try:
             await self.server.report_timeline(self.rating_key, state, self.position_ms, self.duration_ms)
@@ -326,7 +328,7 @@ class PlaybackSession:
             with contextlib.suppress(Exception):
                 await self.server.stop_transcode(self.transcode)
         is_extra = self.item.get("type") == "clip"  # trailers and featurettes don't get watch state
-        if not is_extra and (finished or (self.duration_ms and self.position_ms >= WATCHED_AT * self.duration_ms)):
+        if self.reports and not is_extra and (finished or (self.duration_ms and self.position_ms >= WATCHED_AT * self.duration_ms)):
             with contextlib.suppress(Exception):
                 await self.server.scrobble(self.rating_key)
         self.mpv.off_event(self._on_event)
