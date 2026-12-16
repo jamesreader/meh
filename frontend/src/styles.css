@@ -356,7 +356,9 @@ html.meh-video #root, html.meh-video .app { background: transparent !important; 
 .player-panel .btn-icon { width: 1.1rem; height: 1.1rem; }
 .player-transport .btn { height: 3.2rem; min-width: 3.2rem; border-radius: 1.6rem; }
 .player-transport .btn-primary { height: 3.8rem; min-width: 3.8rem; border-radius: 1.9rem; }
-.player-transport .btn-primary .btn-icon { width: 1.4rem; height: 1.4rem; }
+.player-transport .btn-primary .btn-icon { width: 1.6rem; height: 1.6rem; }
+.btn-icon-only { padding: 0; }
+
 .player-cast { margin: 0.6rem calc(-1 * var(--gutter)) 0; }
 .player-cast .row h2 { margin-top: 0.8rem; }
 .player-sub { font-size: 1.5rem; color: var(--muted); margin-top: 0.4rem; }

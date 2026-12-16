@@ -7,7 +7,7 @@ import { PersonCard } from "../components/PersonCard";
 import { Picker, type PickerOption } from "../components/Picker";
 import { Row } from "../components/Row";
 import { useInitialFocus } from "../nav/focus";
-import { useBack } from "../nav/keys";
+import { PLAY_PAUSE_KEYS, useBack } from "../nav/keys";
 import { useNav } from "../nav/router";
 import { SHELL } from "../shell";
 import { clock } from "../util";
@@ -153,7 +153,7 @@ export function Player({ toast }: { toast: (m: string) => void }) {
         setShown(true);
         setFocus("pl:scrub");
         scrub.current?.(k === "ArrowLeft" ? "left" : "right");
-      } else if (k === " " || k === "MediaPlayPause" || k === "MediaPlay" || k === "MediaPause") {
+      } else if (k === " " || PLAY_PAUSE_KEYS.has(k)) {
         api.player("pause").then(refresh, () => undefined);
       } else return;
       e.preventDefault();
@@ -283,7 +283,7 @@ export function Player({ toast }: { toast: (m: string) => void }) {
             </div>
             <div className="player-transport">
               <Button focusKey="pl:back30" icon="back30" onPress={() => api.player("back30").then(refresh)}>Back 30 s</Button>
-              <Button focusKey="pl:pause" primary icon={p.paused ? "play" : "pause"} onPress={() => api.player("pause").then(refresh)}>
+              <Button focusKey="pl:pause" primary iconOnly icon={p.paused ? "play" : "pause"} onPress={() => api.player("pause").then(refresh)}>
                 {p.paused ? "Play" : "Pause"}
               </Button>
               <Button focusKey="pl:fwd30" icon="fwd30" onPress={() => api.player("fwd30").then(refresh)}>Forward 30 s</Button>

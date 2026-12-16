@@ -10,6 +10,8 @@ interface Props {
   /** The label, shown only while focused (James: icons unless highlighted). Plain: "Play" says Play. */
   children: ReactNode;
   primary?: boolean;
+  /** Never show the label, even focused (the player's Play/Pause: the symbol says it). */
+  iconOnly?: boolean;
   className?: string;
   onFocus?: () => void;
 }
@@ -18,7 +20,7 @@ interface Props {
  * A focusable button: just its icon until focused, then icon and label. The label stays in the
  * DOM (collapsed, not hidden), so it is still the button's accessible name.
  */
-export function Button({ focusKey, onPress, icon, children, primary, className, onFocus }: Props) {
+export function Button({ focusKey, onPress, icon, children, primary, iconOnly, className, onFocus }: Props) {
   const { ref, focused } = useFocusable<HTMLButtonElement>({
     focusKey,
     onEnterPress: onPress,
@@ -34,11 +36,11 @@ export function Button({ focusKey, onPress, icon, children, primary, className, 
       type="button"
       tabIndex={-1}
       aria-label={label}
-      className={`btn${primary ? " btn-primary" : ""}${focused ? " focused" : ""}${className ? ` ${className}` : ""}`}
+      className={`btn${primary ? " btn-primary" : ""}${iconOnly ? " btn-icon-only" : ""}${focused ? " focused" : ""}${className ? ` ${className}` : ""}`}
       onClick={onPress}
     >
       <Icon name={icon} className="btn-icon" />
-      <span className="btn-label"><span>{children}</span></span>
+      {!iconOnly && <span className="btn-label"><span>{children}</span></span>}
     </button>
   );
 }

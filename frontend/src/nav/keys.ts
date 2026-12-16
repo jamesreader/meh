@@ -49,13 +49,17 @@ export function useBack(handler: BackHandler, active = true): void {
   }, [active]);
 }
 
+export const PLAY_PAUSE_KEYS = new Set(["MediaPlayPause", "MediaPlay", "MediaPause"]);
+
 /** Global media keys the spatial-navigation layer doesn't own. */
 export function useMediaKeys(handlers: { onPlayPause?: () => void }): void {
   const ref = useRef(handlers);
   ref.current = handlers;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "MediaPlayPause" && ref.current.onPlayPause) {
+      // A remote's one Play/Pause button arrives as MediaPlay in the shell (Qt reads X11's
+      // XF86AudioPlay that way) and as MediaPlayPause in Chromium: both toggle, and so does Pause.
+      if (PLAY_PAUSE_KEYS.has(e.key) && ref.current.onPlayPause) {
         e.preventDefault();
         ref.current.onPlayPause();
       }
