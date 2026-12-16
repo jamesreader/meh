@@ -19,7 +19,7 @@ from . import __version__
 from .config import Settings
 from .display import RefreshMatcher
 from .player import Mpv, MpvError
-from .playback import PlaybackSession
+from .playback import Cancelled, PlaybackSession
 from .plex import (
     ClientIdentity,
     Pin,
@@ -281,12 +281,8 @@ class Daemon:
         self.session = session
         try:
             await session.start(rating_key, resume=resume)
-        except (MpvError, OSError):
-            await session.end(stop_player=False)
-            self.session = None
-            raise
-        except Exception:
-            self.session = None
+        except BaseException as e:
+            await self._failed(session, e)
             raise
         return session
 
@@ -301,14 +297,24 @@ class Daemon:
         self.session = session
         try:
             await session.start(video_id, video=video)
-        except (MpvError, OSError):
-            await session.end(stop_player=False)
-            self.session = None
-            raise
-        except Exception:
-            self.session = None
+        except BaseException as e:
+            await self._failed(session, e)
             raise
         return session
+
+    async def _failed(self, session: PlaybackSession, e: BaseException) -> None:
+        """A play that didn't start. Cancelled: Back or another play already ended it; the player
+        went away (MpvError, OSError) or our task was cancelled: end it here, so the UI leaves the
+        loading screen. Anything else (nothing playable) failed before mpv was touched."""
+        if self.session is session:  # not a newer play's session
+            self.session = None
+        if session.ended or isinstance(e, Cancelled):
+            return
+        if isinstance(e, (MpvError, OSError)):
+            session.error = "the player isn't available"
+        if isinstance(e, (MpvError, OSError, asyncio.CancelledError)):
+            with contextlib.suppress(Exception):
+                await session.end(stop_player=isinstance(e, asyncio.CancelledError))
 
     async def start_park(self, channel: str) -> PlaybackSession:
         """Trailer Park: trailers one after another until Back."""
@@ -371,8 +377,11 @@ class Daemon:
         closes, and the UI goes back to the screen playback started from."""
         session, self.session = self.session, None
         self.park = None  # Back leaves Trailer Park too
+        if self._next_play and not self._next_play.done():
+            self._next_play.cancel()  # Back on "Next episode": it doesn't start after all
         if not session:
             return False
+        session.auto_next = False  # Back in the last seconds of an episode: not on to the next one
         await session.end()
         return True
 
@@ -816,6 +825,8 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
         d.park = None
         try:
             session = await d.play_youtube(req.id, req.video)
+        except Cancelled:
+            raise HTTPException(409, "stopped before it started")
         except (MpvError, OSError) as e:
             log.warning("mpv didn't start: %s", e)
             raise HTTPException(503, "the player isn't available")
@@ -1065,6 +1076,8 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
             raise HTTPException(404, f"no Trailer Park channel {req.channel!r}")
         try:
             session = await d.start_park(req.channel)
+        except Cancelled:
+            raise HTTPException(409, "stopped before it started")
         except LookupError as e:
             raise HTTPException(404, str(e))
         except RuntimeError as e:
@@ -1094,6 +1107,8 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
         server()  # 409 when Plex isn't linked
         try:
             session = await d.play(req.id, resume=req.resume)
+        except Cancelled:
+            raise HTTPException(409, "stopped before it started")
         except LookupError as e:
             raise HTTPException(404, str(e))
         except (MpvError, OSError) as e:

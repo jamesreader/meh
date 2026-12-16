@@ -8,6 +8,7 @@ import asyncio
 import logging
 from typing import Any
 
+from ..playback import Cancelled
 from ..player.mpv import MpvError
 from ..reclinarr.service import best_match
 from ..titles import TitleKey
@@ -37,6 +38,8 @@ class VoiceActions:
         except (OSError, MpvError) as e:
             log.warning("voice: the player didn't start: %s", e)
             return {"reply": "The player didn't start.", "go": None}
+        except Cancelled:  # Back on the loading screen
+            return {"reply": "Stopped.", "go": None}
 
     async def hints(self, heard: str) -> list[str]:
         """Library titles that sound like the title in what was said, for the LLM."""

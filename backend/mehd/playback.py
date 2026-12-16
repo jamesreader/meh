@@ -26,12 +26,17 @@ OnMessage = Callable[[list[str]], Awaitable[None]]
 REPORT_EVERY_S = 10
 SKIP_LEAD_MS = 1000  # Skip shows a second early, and not for the last second of the marker
 WATCHED_AT = 0.90  # fraction of the runtime that counts as watched
-OBS_TIME, OBS_PAUSE = 101, 102
+OBS_TIME, OBS_PAUSE, OBS_SEEK, OBS_CACHE = 101, 102, 103, 104
+MOVING_S = 0.25  # time-pos this far past where it started: the picture is moving (no playback-restart seen)
 
 # Settings → Audio → Passthrough: the formats sent to the TV untouched (it decodes them). PipeWire's
 # HDMI sink on lilfucker advertises AC3 and E-AC3; DTS would need the TV to take it.
 SPDIF = {"off": "", "dd": "ac3", "ddp": "ac3,eac3"}
 CHANNELS = {"auto": "auto-safe", "stereo": "stereo", "5.1": "5.1", "7.1": "7.1"}
+
+
+class Cancelled(Exception):
+    """The play was stopped (Back, or another play) before it got going."""
 
 
 class PlaybackSession:
@@ -70,6 +75,14 @@ class PlaybackSession:
         self.channels = channels
         self.transcode: str | None = None  # Plex transcode session, once direct play has failed
         self._settling = False  # paused by us while the TV switches rate: not the viewer's pause
+        # The loading screen: up until the first real frame (mpv's playback-restart), and again
+        # while a seek or the network holds the picture still.
+        self.ready = False
+        self.error: str | None = None  # why mpv gave up on the file, for the UI's message
+        self._seeking = False
+        self._cache = False
+        self._stalled = False
+        self._first_pos: float | None = None
 
     def snapshot(self) -> dict[str, Any]:
         return {
@@ -86,6 +99,8 @@ class PlaybackSession:
             # ending, and the next episode starts right after: the UI keeps the player up
             "continuing": self.continuing,
             "transcoding": self.transcode is not None,
+            "loading": not self.ready and not self.ended,  # no picture yet: the UI shows its loading screen
+            "error": self.error,
         }
 
     @property
@@ -110,11 +125,12 @@ class PlaybackSession:
         self.duration_ms = int(meta.get("duration", 0) or part.get("duration", 0) or 0)
         offset_ms = int(meta.get("viewOffset", 0) or 0) if resume and meta.get("type") != "clip" else 0
         self.position_ms = offset_ms
+        self._check()
+        await self.emit({"type": "playback", "state": "loading", **self.snapshot()})
 
         self.mpv.on_event(self._on_event)
         await self.mpv.start()
-        await self.mpv.observe(OBS_TIME, "time-pos")
-        await self.mpv.observe(OBS_PAUSE, "pause")
+        await self.observe()
         # Subtitles on by default, before our own pick lands too (James reads them even when he can hear fine).
         await self.mpv.set("sid", "auto")
         await self.mpv.set("sub-visibility", True)
@@ -127,13 +143,45 @@ class PlaybackSession:
             await self.mpv.set("osd-level", 0)
             await self.mpv.set("audio-spdif", SPDIF.get(self.passthrough, ""))
             await self.mpv.set("audio-channels", CHANNELS.get(self.channels, "auto-safe"))
+        self._check()
         res = await self.mpv.load(self.server.part_url(part["key"]), offset_ms / 1000 or None, self.title)
         if isinstance(res, dict) and isinstance(res.get("playlist_entry_id"), int):
             self._entry_id = res["playlist_entry_id"]
+        self._check()
         self._reporter = asyncio.create_task(self._report_loop(), name=f"plex-timeline-{rating_key}")
         if meta.get("type") == "episode":
             self._next_task = asyncio.create_task(self._find_next(meta), name=f"next-{rating_key}")
         await self.emit({"type": "playback", "state": "started", **self.snapshot()})
+
+    def _check(self) -> None:
+        """Between the steps of start(): Back (or another play) ended this one meanwhile."""
+        if self.ended:
+            raise Cancelled(self.rating_key)
+
+    async def observe(self) -> None:
+        await self.mpv.observe(OBS_TIME, "time-pos")
+        await self.mpv.observe(OBS_PAUSE, "pause")
+        await self.mpv.observe(OBS_SEEK, "seeking")
+        await self.mpv.observe(OBS_CACHE, "paused-for-cache")
+
+    async def _moving(self) -> None:
+        """The picture moves: the first frame of the file, or the end of a seek or a stall."""
+        if self.ended or (self.ready and not self._stalled):
+            return
+        self.ready = True
+        self._stalled = False
+        await self.emit({"type": "playback", "state": "ready", **self.snapshot()})
+
+    async def _stall(self) -> None:
+        stalled = self._seeking or self._cache
+        if not self.ready or self.ended or stalled == self._stalled:
+            return  # before the first frame it's still the loading screen
+        if stalled:
+            self._stalled = True
+            await self.emit({"type": "playback", "state": "buffering", "why": "seek" if self._seeking else "cache",
+                             **self.snapshot()})
+        else:
+            await self._moving()
 
     async def _find_next(self, meta: dict[str, Any]) -> None:
         try:
@@ -150,9 +198,23 @@ class PlaybackSession:
 
     async def _on_event(self, msg: dict[str, Any]) -> None:
         ev = msg.get("event")
-        if ev == "property-change":
+        if ev == "playback-restart" and self.loaded:
+            await self._moving()
+        elif ev == "property-change":
             if msg.get("id") == OBS_TIME and isinstance(msg.get("data"), (int, float)):
                 self.position_ms = int(msg["data"] * 1000)
+                if not self.ready and self.loaded and not (self._seeking or self._cache):
+                    if self._first_pos is None:
+                        self._first_pos = msg["data"]
+                    elif msg["data"] - self._first_pos >= MOVING_S:
+                        await self._moving()
+            elif msg.get("id") in (OBS_SEEK, OBS_CACHE) and isinstance(msg.get("data"), bool):
+                if msg["id"] == OBS_SEEK:
+                    self._seeking = msg["data"]
+                else:
+                    self._cache = msg["data"]
+                self._first_pos = None  # the start's own seek: time-pos jumps without a picture
+                await self._stall()
             elif msg.get("id") == OBS_PAUSE and isinstance(msg.get("data"), bool) and not self._settling:
                 if msg["data"] != self.paused:
                     self.paused = msg["data"]
@@ -171,6 +233,8 @@ class PlaybackSession:
             self._messages.add(task)
             task.add_done_callback(self._messages.discard)
         elif ev == "end-file" and self._ours(msg):
+            if msg.get("reason") == "error":
+                self.error = str(msg.get("file_error") or "it didn't open")
             await self.end(stop_player=False, finished=msg.get("reason") == "eof")
         elif ev == "ipc-closed":
             await self.end(stop_player=False)
@@ -323,18 +387,20 @@ class PlaybackSession:
                 task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
                     await task
-        await self._report("stopped")
+        opened = self.loaded or self._entry_id is not None  # not stopped on the loading screen
+        if opened:  # stopped before mpv had the file: Plex keeps its resume point as it was
+            await self._report("stopped")
         if self.transcode:
             with contextlib.suppress(Exception):
                 await self.server.stop_transcode(self.transcode)
         is_extra = self.item.get("type") == "clip"  # trailers and featurettes don't get watch state
-        if self.reports and not is_extra and (finished or (self.duration_ms and self.position_ms >= WATCHED_AT * self.duration_ms)):
+        if self.reports and opened and not is_extra and (finished or (self.duration_ms and self.position_ms >= WATCHED_AT * self.duration_ms)):
             with contextlib.suppress(Exception):
                 await self.server.scrobble(self.rating_key)
         self.mpv.off_event(self._on_event)
         if stop_player and self.mpv.connected:
             with contextlib.suppress(Exception):
-                await self.mpv.command("unobserve_property", OBS_TIME)
-                await self.mpv.command("unobserve_property", OBS_PAUSE)
+                for obs in (OBS_TIME, OBS_PAUSE, OBS_SEEK, OBS_CACHE):
+                    await self.mpv.command("unobserve_property", obs)
                 await self.mpv.stop()
         await self.emit({"type": "playback", "state": "ended", **self.snapshot()})

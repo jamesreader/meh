@@ -10,7 +10,7 @@ from typing import Any
 
 import httpx
 
-from ..playback import OBS_PAUSE, OBS_TIME, PlaybackSession
+from ..playback import OBS_TIME, PlaybackSession
 from .client import YTDL_FALLBACK, YTDL_FORMAT, cookies, watch_url, ytdlp_path
 
 log = logging.getLogger(__name__)
@@ -63,10 +63,11 @@ class YouTubeSession(PlaybackSession):
         self.title = self.item.get("title") or video_id
         self.duration_ms = int(self.item.get("duration_ms") or 0)
         self.next = self.queue.peek() if self.queue is not None else None
+        self._check()
+        await self.emit({"type": "playback", "state": "loading", **self.snapshot()})
         self.mpv.on_event(self._on_event)
         await self.mpv.start()
-        await self.mpv.observe(OBS_TIME, "time-pos")
-        await self.mpv.observe(OBS_PAUSE, "pause")
+        await self.observe()
         await self.mpv.set("pause", False)
         self.paused = False
         with contextlib.suppress(Exception):
@@ -78,9 +79,11 @@ class YouTubeSession(PlaybackSession):
             # signed in by cookies: his own Premium streams, and what he watches lands in his YouTube history
             await self.mpv.set("ytdl-raw-options", f"cookies={cookies()},mark-watched=" if cookies() else "")
             await self.mpv.set("audio-spdif", "")
+        self._check()
         res = await self.mpv.load(watch_url(video_id), None, self.title)
         if isinstance(res, dict) and isinstance(res.get("playlist_entry_id"), int):
             self._entry_id = res["playlist_entry_id"]
+        self._check()
         if self.sponsorblock != "off":
             self._sb_task = asyncio.create_task(self._load_segments(), name=f"sponsorblock-{video_id}")
         await self.emit({"type": "playback", "state": "started", **self.snapshot()})
@@ -137,7 +140,7 @@ class YouTubeSession(PlaybackSession):
 
     @property
     def continuing(self) -> bool:
-        return self.ended and self.finished and self.next is not None
+        return self.ended and self.finished and self.auto_next and self.next is not None
 
     async def end(self, stop_player: bool = True, finished: bool = False) -> None:
         if self._sb_task and not self._sb_task.done():

@@ -305,3 +305,180 @@ async def test_direct_play_failure_falls_back_to_plex_transcoding(tmp_path, plex
         await fake.send({"event": "end-file", "reason": "error", "playlist_entry_id": 1})
         await until(lambda: s.ended)
         assert any(c.url.path == "/video/:/transcode/universal/stop" for c in calls)
+
+
+async def test_loading_screen_events_first_frame_seeks_and_stalls(tmp_path, plex_transport):
+    """The UI's loading screen: "loading" before mpv gets the file, "ready" on the first real
+    frame (not when loadfile returns), and "buffering"/"ready" around seeks and network stalls."""
+    transport, _ = plex_transport
+    events = []
+
+    async def emit(e):
+        events.append(e)
+
+    def states():
+        return [e["state"] for e in events if e.get("type") == "playback"]
+
+    async with FakeMpv(tmp_path / "mpv.sock", [dict(t) for t in GT_TRACKS]) as fake, \
+            httpx.AsyncClient(transport=transport) as http:
+        mpv = Mpv(tmp_path / "mpv.sock", spawn=False)
+        s = PlaybackSession(mpv, PlexServer(http, LOCAL, SERVER_TOKEN, IDENT), emit)
+        await s.start("127876")
+        assert states() == ["loading", "started"]
+        assert events[0]["title"] == "Gran Turismo" and events[0]["item"]["backdrop"] and events[0]["loading"]
+        assert ["observe_property", 103, "seeking"] in fake.commands
+        assert ["observe_property", 104, "paused-for-cache"] in fake.commands
+
+        await fake.send({"event": "file-loaded", "playlist_entry_id": 1})
+        # the start's own seek to the resume point: time-pos jumps, but there's no picture yet
+        await fake.send({"event": "property-change", "id": 103, "name": "seeking", "data": True})
+        await fake.send({"event": "property-change", "id": 101, "name": "time-pos", "data": 0.0})
+        await fake.send({"event": "property-change", "id": 101, "name": "time-pos", "data": 2561.9})
+        await fake.send({"event": "property-change", "id": 103, "name": "seeking", "data": False})
+        await asyncio.sleep(0.05)
+        assert "ready" not in states() and "buffering" not in states() and s.snapshot()["loading"]
+
+        await fake.send({"event": "playback-restart"})
+        await until(lambda: "ready" in states())
+        assert not s.snapshot()["loading"]
+
+        # a seek: buffering until the picture moves again; then a network stall
+        await fake.send({"event": "property-change", "id": 103, "name": "seeking", "data": True})
+        await until(lambda: states()[-1] == "buffering")
+        assert events[-1]["why"] == "seek"
+        await fake.send({"event": "playback-restart"})
+        await fake.send({"event": "property-change", "id": 103, "name": "seeking", "data": False})
+        await until(lambda: states()[-1] == "ready")
+        await fake.send({"event": "property-change", "id": 104, "name": "paused-for-cache", "data": True})
+        await until(lambda: states()[-1] == "buffering")
+        assert events[-1]["why"] == "cache"
+        await fake.send({"event": "property-change", "id": 104, "name": "paused-for-cache", "data": False})
+        await until(lambda: states()[-1] == "ready")
+        assert states().count("ready") == 3 and states().count("buffering") == 2
+
+        await s.end()
+        await mpv.close(quit_player=False)
+
+    # no playback-restart from this file: time-pos moving on its own counts as the first frame
+    events.clear()
+    async with FakeMpv(tmp_path / "mpv2.sock", []) as fake, httpx.AsyncClient(transport=transport) as http:
+        mpv = Mpv(tmp_path / "mpv2.sock", spawn=False)
+        s2 = PlaybackSession(mpv, PlexServer(http, LOCAL, SERVER_TOKEN, IDENT), emit)
+        await s2.start("127876", resume=False)
+        await fake.send({"event": "file-loaded", "playlist_entry_id": 1})
+        await fake.send({"event": "property-change", "id": 101, "name": "time-pos", "data": 0.0})
+        await fake.send({"event": "property-change", "id": 101, "name": "time-pos", "data": 0.1})
+        await asyncio.sleep(0.05)
+        assert "ready" not in states()
+        await fake.send({"event": "property-change", "id": 101, "name": "time-pos", "data": 0.4})
+        await until(lambda: "ready" in states())
+        await s2.end()
+        await mpv.close(quit_player=False)
+
+
+async def test_a_file_that_wont_open_ends_with_its_error(tmp_path, plex_transport):
+    transport, _ = plex_transport
+    events = []
+
+    async def emit(e):
+        events.append(e)
+
+    async with FakeMpv(tmp_path / "mpv.sock", []) as fake, httpx.AsyncClient(transport=transport) as http:
+        mpv = Mpv(tmp_path / "mpv.sock", spawn=False)
+        from mehd.youtube.session import YouTubeSession
+        s = YouTubeSession(mpv, PlexServer(http, LOCAL, SERVER_TOKEN, IDENT), emit, http=http, sponsorblock="off")
+        await s.start("dQw4w9WgXcQ")
+        s._retried = True  # past the HLS retry
+        await fake.send({"event": "end-file", "reason": "error", "file_error": "loading failed", "playlist_entry_id": 1})
+        await until(lambda: s.ended)
+        ended = [e for e in events if e.get("state") == "ended"][-1]
+        assert ended["error"] == "loading failed" and not ended["loading"]
+        await mpv.close(quit_player=False)
+
+
+async def test_back_on_the_loading_screen_cancels_the_play(tmp_path):
+    """Back while Plex is still answering: the session ends, mpv never gets the file, Plex's
+    resume point is left alone, and /api/play says it was stopped (not a failure)."""
+    from mehd.app import Daemon
+    from mehd.playback import Cancelled
+
+    from .conftest import fake_plex
+
+    calls: list[httpx.Request] = []
+    plain = fake_plex(calls)
+    gate = asyncio.Event()
+
+    async def slow(req: httpx.Request) -> httpx.Response:
+        if req.url.path.startswith("/library/metadata/127876") and not req.url.path.endswith("children"):
+            await gate.wait()
+        return plain(req)
+
+    events = []
+
+    class Events:
+        async def broadcast(self, e):
+            events.append(e)
+
+    async with FakeMpv(tmp_path / "mpv.sock", []) as fake, httpx.AsyncClient(transport=httpx.MockTransport(slow)) as http:
+        d = Daemon.__new__(Daemon)
+        d.events, d._next_play, d.park, d.session = Events(), None, None, None
+        d.last_played = 0.0
+        d.mpv = Mpv(tmp_path / "mpv.sock", spawn=False)
+        d.server = PlexServer(http, LOCAL, SERVER_TOKEN, IDENT)
+
+        class Prefs:
+            def get(self, k):
+                return {"subtitle_languages": ["en"], "match_frame_rate": False, "audio_passthrough": "off",
+                        "audio_channels": "auto"}[k]
+
+        class Display:
+            async def restore(self):
+                return False
+
+        class Switcher:
+            def front(self):
+                return "meh"
+
+        d.prefs, d.display, d.switcher = Prefs(), Display(), Switcher()
+
+        async def show(app):
+            return True
+
+        d.show = show
+        play = asyncio.create_task(d.play("127876"))
+        await until(lambda: d.session is not None)
+        assert await d.stop_playback()
+        gate.set()
+        try:
+            await play
+            raise AssertionError("the play should have been cancelled")
+        except Cancelled:
+            pass
+        assert d.session is None and not fake.sent("loadfile")
+        assert not [c for c in calls if c.url.path in ("/:/timeline", "/:/scrobble")]
+        await d.mpv.close(quit_player=False)
+
+
+async def test_back_in_an_episodes_last_seconds_doesnt_roll_on(tmp_path, plex_transport):
+    from mehd.app import Daemon
+
+    transport, _ = plex_transport
+
+    async with FakeMpv(tmp_path / "mpv.sock", []) as fake, httpx.AsyncClient(transport=transport) as http:
+        d = Daemon.__new__(Daemon)
+        d._next_play, d.park = None, None
+        mpv = Mpv(tmp_path / "mpv.sock", spawn=False)
+        events = []
+
+        async def emit(e):
+            events.append(e)
+
+        s = PlaybackSession(mpv, PlexServer(http, LOCAL, SERVER_TOKEN, IDENT), emit)
+        await s.start("901")
+        await until(lambda: s.next is not None)
+        d.session = s
+        s.finished = True  # as if the credits were running out
+        await d.stop_playback()
+        assert not [e for e in events if e.get("continuing")]
+        assert fake.sent("stop")
+        await mpv.close(quit_player=False)
