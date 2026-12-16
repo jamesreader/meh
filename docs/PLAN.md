@@ -19,6 +19,8 @@ MEH. is the personality of the whole environment: unenthused on the surface, wit
 
 **The rule:** the personality lives in the microcopy (loading screens, empty states, errors, notifications, the About screen), while **primary actions stay plain**. "Play" says Play. At ten feet, a joke must never cost a decision.
 
+**Taglines are a setting:** Settings → Taglines, on by default. Every piece of joke microcopy also has a plain twin, so turning Taglines off quiets the whole app, not just the splash screen.
+
 Taglines (rotate them on the splash and About screens):
 - It's fine.
 - Aggressively adequate.
@@ -92,9 +94,10 @@ Sources are matched on **external IDs**, not titles: Plex items carry `Guid` ent
 ### Reclinarr (in mehd)
 
 - Talks to **Radarr and Sonarr directly** (their v3 APIs: lookup, add with `searchForMovie`/`searchForMissingEpisodes`, queue, history). For one household that's simpler than putting Overseerr in between; a Jellyseerr/Overseerr adapter can come later if requests ever involve other people.
-- **Config:** base URLs and API keys in `~/.config/meh/env` on the box, never in the repo. Default quality profile and root folder per service, overridable per request later.
+- **Config:** base URLs and API keys in `~/.config/meh/env` on the box, never in the repo.
+- **Defaults are settings, not code:** Settings → Reclinarr picks the quality profile and root folder per service (read live from Radarr's and Sonarr's own lists) and the TV default (Everything / Latest season / Just new episodes). James's default root folder is the **MorMedia** share (`/mnt/mormedia`). Get It uses the defaults; a long-press offers the choices for that one request.
 - **Arrival:** Radarr/Sonarr *Connect → Webhook* (On Import) posts to mehd. Fallback: poll the queue and history every 30 s while anything is in flight. Plex picks up the import through its existing connection; mehd confirms by GUID, then notifies.
-- **Notifications:** an on-screen toast when MEH. is open; later the same message to James's phone (ntfy or the existing bot channels).
+- **Notifications:** an on-screen toast on the TV. (A phone ping is possible later; not planned.)
 - **Lidarr** (music) once there's a music story.
 - **Prowlarr** stays behind Radarr and Sonarr; Reclinarr doesn't search indexers itself.
 
@@ -152,7 +155,8 @@ Sources are matched on **external IDs**, not titles: Plex items carry `Guid` ent
 - Unified search: one box, results grouped by state (Have it, Can get it, On YouTube)
 
 ### Phase 4: YouTube
-- Trailers, reviews and related videos on title pages; search and play; SponsorBlock; feed and subscriptions depending on the account decision
+- James has **YouTube Premium**, so MEH. signs in with his Google account (TV-style device code: "go to google.com/device and enter ABCD-EFGH") and gets the real thing: home feed, subscriptions, watch history, search. Premium means no ads and the higher-bitrate 1080p streams.
+- Trailers, reviews and related videos on title pages; SponsorBlock as an option
 
 ### Phase 5: Reclinarr
 - Radarr/Sonarr lookup feeding title pages for things you don't have
@@ -178,9 +182,7 @@ Sources are matched on **external IDs**, not titles: Plex items carry `Guid` ent
 
 ## Open questions for James
 
-1. **YouTube account.** Do you have YouTube Premium, and do you want subscriptions and the home feed, or just search and trailers? A personalized feed needs a Google sign-in. yt-dlp playback skips ads, which is against YouTube's terms.
-2. **Reclinarr defaults.** Which quality profile and root folder should Get It use, and should TV default to *Everything* or *Just new episodes*?
-3. **Notifications off the TV.** Should "It's here." also go to your phone, and through which channel?
+None right now. Decided 2026-12-15: YouTube Premium with a Google sign-in; Reclinarr defaults are settings (MorMedia as the root folder); "It's here." is TV-only; taglines can be switched off.
 
 ## Needs James (when we get there)
 
