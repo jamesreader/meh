@@ -6,6 +6,7 @@ search / YouTube / trailers.
 An intent is a dict: {"action": ..., plus what that action needs}:
   pause, resume, stop, next, skip, home, back, mute, tv_off
   seek {seconds}         volume {steps} (+ up, - down)
+  picture {setting, value} | {setting, delta} | {preset} | {save_as} | {screen}   (the TV's picture)
   play / open / get {title, year, kind, season, episode}
   search / youtube {query}        trailers {channel}       unknown
 """
@@ -38,9 +39,60 @@ def clean(text: str) -> str:
     return re.sub(r"\s+", " ", t).strip()
 
 
+UNITS = {"zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8,
+         "nine": 9, "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14, "fifteen": 15,
+         "sixteen": 16, "seventeen": 17, "eighteen": 18, "nineteen": 19}
+TENS = {"twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90}
+
+
+def whole(words: str) -> int | None:
+    """0-100 from digits or words ("seventy five", "a hundred"); None if it isn't one."""
+    w = words.replace("-", " ").split()
+    if len(w) == 1 and w[0].isdigit():
+        return int(w[0])
+    if w in (["hundred"], ["a", "hundred"], ["one", "hundred"]):
+        return 100
+    if len(w) == 1:
+        return UNITS.get(w[0], TENS.get(w[0]))
+    if len(w) == 2 and w[0] in TENS and w[1] in UNITS and 0 < UNITS[w[1]] < 10:
+        return TENS[w[0]] + UNITS[w[1]]
+    return None
+
+
+PIC = r"(?P<s>back ?light|brightness)"
+AMOUNT = r"(?P<n>\d{1,3}|(?:a |one )?hundred|[a-z]+(?: [a-z]+)?)"
+
+
+def picture(t: str) -> dict[str, Any] | None:
+    """The TV's picture: "backlight to 50", "brightness down a bit", "dim the TV", "remember this as night"."""
+    def setting(m: re.Match) -> str:
+        return "backlight" if m.group("s").startswith("back") else "brightness"
+    if m := re.fullmatch(r"(?:set |turn |put )?(?:the )?screen brightness (?:(?:all the way )?(?:up|down) )?(?:to )?(?:the )?(?P<w>lowest|darkest|minimum|min|highest|brightest|maximum|max)", t):
+        return {"action": "picture", "screen": "darkest" if m.group("w") in ("lowest", "darkest", "minimum", "min") else "brightest"}
+    if m := re.fullmatch(rf"(?:(?:set|turn|put|change|make|bring) )?(?:the )?(?:tv'?s? )?{PIC}(?: (?:up|down|back))?(?: (?:up|down))? (?:to|at) {AMOUNT}(?: percent)?", t) \
+            or re.fullmatch(rf"(?:the )?{PIC} {AMOUNT}(?: percent)?", t):
+        n = whole(m.group("n"))
+        if n is not None and 0 <= n <= 100:
+            return {"action": "picture", "setting": setting(m), "value": n}
+    if m := re.fullmatch(rf"(?:turn |bring |put )?(?:the )?{PIC} (?P<d>up|down)(?: (?:by )?{AMOUNT}| (?P<how>a lot|a little|a bit|a tad|some|more))?", t) \
+            or re.fullmatch(rf"(?:turn|bring) (?P<d>up|down) the {PIC}(?: (?:by )?{AMOUNT}| (?P<how>a lot|a little|a bit|a tad|some|more))?", t):
+        n = whole(m.group("n")) if m.group("n") else None
+        step = n if n is not None else {"a lot": 25, "a little": 5, "a tad": 5}.get(m.group("how") or "", 10)
+        return {"action": "picture", "setting": setting(m), "delta": step if m.group("d") == "up" else -step}
+    if m := re.fullmatch(r"(?:remember|save|keep) (?:this|these|that|the picture|this picture|these settings)(?: settings)? (?:as|for) (?P<p>night|day)(?: ?time)?(?: mode)?", t):
+        return {"action": "picture", "save_as": m.group("p")}
+    if re.fullmatch(r"(?:dim|darken) (?:the )?(?:tv|screen|picture)(?: down)?|make (?:it|the (?:tv|screen|picture)) darker|(?:the )?(?:tv|screen|picture) is too bright|it's too bright|too bright|night ?mode|night ?time mode|movie night mode", t):
+        return {"action": "picture", "preset": "night"}
+    if re.fullmatch(r"(?:brighten|lighten) (?:the )?(?:tv|screen|picture)(?: (?:up|back up))?|make (?:it|the (?:tv|screen|picture)) brighter|(?:the )?(?:tv|screen|picture) is too dark|it's too dark|too dark|day ?mode|day ?time mode|normal (?:picture|brightness)", t):
+        return {"action": "picture", "preset": "day"}
+    return None
+
+
 def quick(text: str) -> dict[str, Any] | None:
     """Transport, volume, TV and navigation: matched on the spot, no LLM."""
     t = clean(text)
+    if p := picture(t):
+        return p
     if re.fullmatch(r"(pause|pause it|pause (this|that|the (movie|show|video))|hold on|wait|freeze)", t):
         return {"action": "pause"}
     if re.fullmatch(r"(play|resume|unpause|continue|keep (going|playing)|go on|carry on|play it)", t):
@@ -124,14 +176,16 @@ def _title(words: str) -> dict[str, Any]:
 SYSTEM = """You turn what someone said to their TV into one command for MEH., a media center (their Plex library, YouTube, and Radarr/Sonarr for getting things they don't have).
 The words come from speech-to-text and may be misheard: fix obvious mishearings of movie, show, person and channel names ("doon" -> "Dune"), and keep every part of the title they said (sequel numbers, "Part Three", subtitles).
 Answer with one JSON object and nothing else:
-{"action": "play"|"open"|"get"|"search"|"youtube"|"trailers"|"unknown",
+{"action": "play"|"open"|"get"|"search"|"youtube"|"trailers"|"picture"|"unknown",
  "title": "<movie or show name, properly spelled>" or null, "year": <int or null>, "kind": "movie"|"show"|null,
- "season": <int or null>, "episode": <int or null>, "query": "<search words>" or null, "channel": "<trailer channel>" or null}
+ "season": <int or null>, "episode": <int or null>, "query": "<search words>" or null, "channel": "<trailer channel>" or null,
+ "setting": "backlight"|"brightness"|null, "value": <0-100 or null>, "delta": <int or null>, "preset": "night"|"day"|null}
 - play: watch a movie or show ("play", "put on", "watch", "I want to see")
 - open: show a title's page without playing ("show me Dune", "go to Severance", "what's Dune about")
 - get: download or add something they don't have ("get me", "download", "add")
 - search: find things in general ("find", "search for", "something with Tom Hanks", "movies about sharks"): query = what to search for
 - youtube: anything on YouTube ("search YouTube for", "play MrBeast on YouTube"): query = what to search for
+- picture: the TV's picture: setting + value for "backlight to 50", setting + delta for "brightness up a bit" (10; a lot 25), preset "night" to dim the screen or "day" to brighten it
 - trailers: Trailer Park, a run of trailers; channel is one of coming-soon, horror, sci-fi, action, comedy, thriller, animation, 80s, 90s, 00s
 - unknown: anything else
 kind: "movie" or "show" from what you know about the title (Severance and The Bear are shows), null if you don't know"""

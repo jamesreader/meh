@@ -28,6 +28,13 @@ class RokuTV:
         m = re.search(r"<power-mode>([^<]+)</power-mode>", r.text)
         return m.group(1) if m else "unknown"
 
+    async def active_app(self) -> str | None:
+        """What the TV shows: an app id, or "tvinput.hdmi2" for an input."""
+        r = await self.http.get(f"{self.base}/query/active-app", timeout=4)
+        r.raise_for_status()
+        m = re.search(r'<app id="([^"]+)"', r.text)
+        return m.group(1) if m else None
+
     async def wake_to_input(self, settle: float = 4.0) -> None:
         """Power on (if needed) and switch to the PC's HDMI input."""
         if await self.power_mode() != "PowerOn":

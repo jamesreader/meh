@@ -2,6 +2,8 @@ import { useEffect, useRef, useSyncExternalStore } from "react";
 import { demoApi, isDemo } from "./demo";
 import type {
   ArtKind,
+  PictureChange,
+  TvPicture,
   Artwork,
   DaemonEvent,
   GroupAttr,
@@ -178,6 +180,8 @@ export const liveApi = {
   youtubeUnlink: () => call<YouTubeStatus>("/api/youtube/link", { method: "DELETE" }),
   health: () => call<Health>("/api/health/full"),
   voice: () => call<VoiceStatus>("/api/voice"),
+  tvPicture: () => call<TvPicture>("/api/tv/picture"),
+  changePicture: (c: PictureChange) => call<TvPicture>("/api/tv/picture", json("POST", c)),
   voiceListen: () => call<VoiceStatus>("/api/voice/listen", { method: "POST" }),
   voiceStop: () => call<VoiceStatus>("/api/voice/stop", { method: "POST" }),
   voiceSay: (text: string) => call<{ reply: string }>("/api/voice/say", json("POST", { text })),

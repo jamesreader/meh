@@ -1,7 +1,7 @@
 import { FocusContext, useFocusable } from "@noriginmedia/norigin-spatial-navigation";
 import { useEffect, useState } from "react";
-import { api, useDaemonEvents } from "../api/client";
-import type { Channels, Passthrough, ReclinarrSettings, Section, Settings as SettingsT, TvMonitor, SponsorBlock, YouTubeStatus, MatchReport, VoiceStatus, Health } from "../api/types";
+import { ApiError, api, useDaemonEvents } from "../api/client";
+import type { Channels, Passthrough, ReclinarrSettings, Section, Settings as SettingsT, TvMonitor, SponsorBlock, YouTubeStatus, MatchReport, VoiceStatus, Health, PictureChange, TvPicture } from "../api/types";
 import { Button } from "../components/Button";
 import { MainNav } from "../components/MainNav";
 import { PLAIN_TAGLINE, pickTagline, useCopy, useTaglines } from "../copy";
@@ -29,6 +29,11 @@ const cycle = <K extends string>(opts: Record<K, string>, cur: K): K => {
   return ks[(ks.indexOf(cur) + 1) % ks.length];
 };
 
+const presetLine = (p?: { backlight?: number; brightness?: number }) =>
+  !p ? "not set" : [p.backlight !== undefined && `backlight ${p.backlight}`, p.brightness !== undefined && `brightness ${p.brightness}`].filter(Boolean).join(", ");
+const picLine = (p: TvPicture) =>
+  p.values.backlight === undefined && p.values.brightness === undefined ? "" : `Backlight ${p.values.backlight ?? "?"} · Brightness ${p.values.brightness ?? "?"}`;
+
 const PART: Record<string, string> = { plex: "Plex", radarr: "Radarr", sonarr: "Sonarr", speech_to_text: "Speech to text", llm: "Local LLM", tv: "TV" };
 const uptime = (s: number) => (s >= 86400 ? `${Math.floor(s / 86400)} d` : s >= 3600 ? `${Math.floor(s / 3600)} h` : `${Math.max(1, Math.floor(s / 60))} min`);
 
@@ -47,6 +52,23 @@ export function Settings({ sections, settings, onChange, server, toast }: Props)
   useEffect(() => {
     api.health().then(setHealth, () => undefined);
   }, []);
+  const [pic, setPic] = useState<TvPicture | null>(null);
+  const [picBusy, setPicBusy] = useState(false);
+  useEffect(() => {
+    api.tvPicture().then(setPic, () => undefined);
+  }, []);
+  const changePicture = async (c: PictureChange, done: string) => {
+    if (picBusy) return;
+    setPicBusy(true);
+    try {
+      setPic(await api.changePicture(c));
+      toast(done);
+    } catch (e) {
+      toast(e instanceof ApiError && e.status === 409 ? "The TV isn't on MEH.'s input." : "The TV didn't take it.");
+    } finally {
+      setPicBusy(false);
+    }
+  };
   const [voice, setVoice] = useState<VoiceStatus | null>(null);
   const [talkError, setTalkError] = useState<string | null>(null);
   useEffect(() => {
@@ -210,6 +232,22 @@ export function Settings({ sections, settings, onChange, server, toast }: Props)
             </div>
             <Button focusKey="set:channels" icon="audio" onPress={nextChannels}>{CHANNELS[settings.audio_channels]}</Button>
           </section>
+
+          {pic?.available && (
+            <section className="setting">
+              <div className="setting-text">
+                <h2>TV picture <span className="setting-now">{picLine(pic)}</span></h2>
+                <p>
+                  Set through the TV's own menu, which shows for a few seconds while it works. Night: {presetLine(pic.presets.night)}. Day: {presetLine(pic.presets.day)}. By voice: “backlight to 40”, “brightness down a bit”, “dim the TV”, “remember this as night”.
+                </p>
+                {picBusy && <p className="setting-live">Working the TV's menu…</p>}
+              </div>
+              <div className="setting-actions">
+                <Button focusKey="set:night" icon="off" onPress={() => void changePicture({ preset: "night" }, "Dimmed.")}>Night</Button>
+                <Button focusKey="set:day" icon="on" onPress={() => void changePicture({ preset: "day" }, "Brightened.")}>Day</Button>
+              </div>
+            </section>
+          )}
 
           <section className="setting">
             <div className="setting-text">

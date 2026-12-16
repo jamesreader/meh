@@ -297,6 +297,20 @@ export interface VideoState {
 export type SponsorBlock = "off" | "button" | "auto";
 
 /** /api/health/full: each part of MEH. and what it depends on. */
+/** The TV's picture, set through its own menu (mehd/tv/picture.py). values: what MEH. last set. */
+export interface TvPicture {
+  available: boolean;
+  values: { backlight?: number; brightness?: number; screen?: "darkest" | "brightest" };
+  presets: Record<string, { backlight?: number; brightness?: number }>;
+  busy: boolean;
+}
+
+export type PictureChange =
+  | { backlight?: number; brightness?: number; screen?: "darkest" | "brightest" }
+  | { preset: string }
+  | { step: "backlight" | "brightness"; delta: number }
+  | { save_as: string };
+
 export interface Health {
   ok: boolean;
   version: string;

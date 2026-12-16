@@ -130,6 +130,36 @@ class VoiceActions:
         await self.d.tv.keypress("PowerOff")
         return {"reply": "Good night.", "go": None}
 
+    async def do_picture(self, i, heard):
+        """The TV's picture through its own menu: answer now, change it over the next few seconds."""
+        p = self.d.picture
+        if p is None:
+            return {"reply": "There's no TV set up (MEH_TV_HOST).", "go": None}
+        if name := i.get("save_as"):
+            known = {k: v for k, v in p.values.items() if k in ("backlight", "brightness")}
+            if not known:
+                return {"reply": "Set the picture by voice first, then I can remember it.", "go": None}
+            self.d.prefs.update(tv_picture_presets={**(self.d.prefs.get("tv_picture_presets") or {}), name: known})
+            return {"reply": f"Saved as {name}: " + ", ".join(f"{k} {v}" for k, v in known.items()) + ".", "go": None}
+        try:
+            await p.check_input()
+        except Exception:
+            return {"reply": "The TV isn't on MEH.'s input.", "go": None}
+        setting, value, delta, preset = i.get("setting"), i.get("value"), i.get("delta"), i.get("preset")
+        if preset in p.presets():
+            p.background(p.preset(preset))
+            return {"reply": "Dimming." if preset == "night" else "Brightening." if preset == "day" else f"{preset.title()}.", "go": None}
+        if i.get("screen") in ("darkest", "brightest"):
+            p.background(p.set(screen=i["screen"]))
+            return {"reply": f"Screen brightness to {i['screen']}.", "go": None}
+        if setting in ("backlight", "brightness") and isinstance(value, (int, float)) and 0 <= value <= 100:
+            p.background(p.set(**{setting: int(value)}))
+            return {"reply": f"{setting.title()} {int(value)}.", "go": None}
+        if setting in ("backlight", "brightness") and isinstance(delta, (int, float)) and delta:
+            p.background(p.step(setting, int(delta)))
+            return {"reply": f"{setting.title()} {'up' if delta > 0 else 'down'}.", "go": None}
+        return {"reply": "I didn't catch the picture change.", "go": None}
+
     async def do_home(self, i, heard):
         return {"reply": "Home.", "go": {"name": "home"}}
 

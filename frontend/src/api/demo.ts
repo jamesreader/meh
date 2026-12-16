@@ -3,7 +3,7 @@ import { markerAt } from "./types";
 import { dispatchEvent } from "./client";
 import type {
   ArtKind, GetResult, GroupAttr, LibraryView, MatchResults, ParkView, ReclinarrSettings, TitleState, TvMonitor,
-  MatchReport, VideoState, VoiceStatus, YouTubeStatus,
+  MatchReport, TvPicture, VideoState, VoiceStatus, YouTubeStatus,
   Hub, MediaItem, PersonPage, Playing, PlayerTracks, Section, Settings, TitleDetail, Track,
 } from "./types";
 
@@ -290,6 +290,10 @@ let matchReport: MatchReport = {
   ],
 };
 
+let picture: TvPicture = {
+  available: true, busy: false, values: { backlight: 50, brightness: 50 },
+  presets: { night: { backlight: 0 }, day: { backlight: 50, brightness: 50 } },
+};
 let voice: VoiceStatus = { available: true, understands: true, busy: false, talk: { key: null, label: null, learning: false } };
 let voiceRun = 0;
 
@@ -323,6 +327,14 @@ export const demoApi: Api = {
     problems: [{ t: Math.floor(Date.now() / 1000) - 600, level: "warning", where: "mehd.tv", what: "The TV didn't answer." }],
   }, 300),
   voice: () => later(voice, 50),
+  tvPicture: () => later(picture, 50),
+  changePicture: (c) => {
+    if ("preset" in c) picture = { ...picture, values: { ...picture.values, ...picture.presets[c.preset] } };
+    else if ("step" in c) picture = { ...picture, values: { ...picture.values, [c.step]: Math.max(0, Math.min(100, (picture.values[c.step] ?? 50) + c.delta)) } };
+    else if ("save_as" in c) picture = { ...picture, presets: { ...picture.presets, [c.save_as]: { backlight: picture.values.backlight, brightness: picture.values.brightness } } };
+    else picture = { ...picture, values: { ...picture.values, ...c } };
+    return later(picture, 1500); // the TV's menu takes a few seconds
+  },
   voiceListen: () => {
     demoListen();
     return later(voice, 10);

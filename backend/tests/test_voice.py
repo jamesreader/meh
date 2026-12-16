@@ -224,3 +224,16 @@ async def test_no_speech_to_text_server_says_so():
         v = Voice(http, None, None, emit)  # type: ignore[arg-type]
         await v.press()
         assert "MEH_STT_URL" in events[-1]["reply"] and v.utterance is None
+
+
+def test_picture_phrases():
+    assert intent.quick("Turn the backlight back up to 50.") == {"action": "picture", "setting": "backlight", "value": 50}
+    assert intent.quick("set brightness to seventy five percent") == {"action": "picture", "setting": "brightness", "value": 75}
+    assert intent.quick("turn the back light down by 20") == {"action": "picture", "setting": "backlight", "delta": -20}
+    assert intent.quick("brightness up a bit") == {"action": "picture", "setting": "brightness", "delta": 10}
+    assert intent.quick("it's too bright") == {"action": "picture", "preset": "night"}
+    assert intent.quick("brighten the screen") == {"action": "picture", "preset": "day"}
+    assert intent.quick("remember this as night") == {"action": "picture", "save_as": "night"}
+    assert intent.quick("screen brightness to the lowest") == {"action": "picture", "screen": "darkest"}
+    assert intent.quick("brightness to 150") is None  # not a picture command, and not a number it can set
+    assert intent.quick("turn it up") == {"action": "volume", "steps": 4}  # still the sound

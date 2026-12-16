@@ -37,7 +37,7 @@ from .voice.actions import VoiceActions
 from .voice.service import Voice
 from .state import Prefs, StateStore
 from .titles import PlexIndex, TitleKey
-from .tv import RokuTV
+from .tv import NotOnInput, RokuTV, TvPicture
 from .windows import Switcher
 from .youtube import (TRAILER_CHANNELS, GoogleAccount, NotSignedIn, TrailerPark, WatchLater, YouTube,
                       YouTubeSession, is_trailer)
@@ -81,6 +81,17 @@ class TrackRequest(BaseModel):
 
 class GetRequest(BaseModel):
     monitor: Literal["all", "latest", "future"] | None = None  # shows: Everything / Latest season / Just new episodes
+
+
+class PictureChange(BaseModel):
+    """One change to the TV's picture: exact numbers, a preset, a step, or saving what's set as a preset."""
+    backlight: int | None = Field(None, ge=0, le=100)
+    brightness: int | None = Field(None, ge=0, le=100)
+    screen: Literal["darkest", "brightest"] | None = None
+    preset: str | None = Field(None, pattern=r"^[a-z]{1,20}$")
+    step: Literal["backlight", "brightness"] | None = None
+    delta: int = Field(0, ge=-100, le=100)
+    save_as: str | None = Field(None, pattern=r"^[a-z]{1,20}$")
 
 
 class ReclinarrPatch(BaseModel):
@@ -159,6 +170,9 @@ class Daemon:
         self._next_play: asyncio.Task | None = None
         self.tv = RokuTV(self.http, settings.tv_host) if settings.tv_host else None
         self.prefs = Prefs(settings.state_dir)
+        self.picture = TvPicture(self.tv, load=lambda: self.state.get("tv_picture"),
+                                 save=lambda v: self.state.update(tv_picture=v),
+                                 presets=lambda: self.prefs.get("tv_picture_presets")) if self.tv else None
         self.display = RefreshMatcher(save=lambda m: self.state.update(display_original=m),
                                       load=lambda: self.state.get("display_original"))
         self.index: PlexIndex | None = None
@@ -890,6 +904,44 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
         key = d.prefs.get("talk_key")
         return {"available": d.voice.available, "understands": bool(d.settings.llm_url), "busy": d.voice.busy,
                 "talk": {"key": key, "label": key_label(key), "learning": d.talk_button.learning}}
+
+    # ---- the TV's picture (through its own menu: mehd/tv/picture.py) --------------------------
+
+    def picture_view() -> dict[str, Any]:
+        p = daemon().picture
+        if p is None:
+            return {"available": False, "values": {}, "presets": {}, "busy": False}
+        return {"available": True, "values": p.values, "presets": p.presets(), "busy": p.busy}
+
+    @app.get("/api/tv/picture")
+    async def tv_picture() -> dict[str, Any]:
+        return picture_view()
+
+    @app.post("/api/tv/picture")
+    async def tv_picture_change(c: PictureChange) -> dict[str, Any]:
+        d = daemon()
+        p = d.picture
+        if p is None:
+            raise HTTPException(409, "There's no TV set up (MEH_TV_HOST).")
+        try:
+            if c.save_as:
+                known = {k: v for k, v in p.values.items() if k in ("backlight", "brightness")}
+                if not known:
+                    raise HTTPException(409, "MEH. hasn't set the picture yet, so it doesn't know what to save.")
+                d.prefs.update(tv_picture_presets={**(d.prefs.get("tv_picture_presets") or {}), c.save_as: known})
+            elif c.preset:
+                await p.preset(c.preset)
+            elif c.step:
+                await p.step(c.step, c.delta)
+            else:
+                await p.set(backlight=c.backlight, brightness=c.brightness, screen=c.screen)
+        except NotOnInput as e:
+            raise HTTPException(409, "The TV isn't on MEH.'s input.") from e
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+        except httpx.HTTPError as e:
+            raise HTTPException(502, f"The TV didn't answer: {e}") from e
+        return picture_view()
 
     @app.get("/api/voice")
     async def voice_get() -> dict[str, Any]:
