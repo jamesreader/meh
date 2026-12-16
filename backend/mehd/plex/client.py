@@ -297,6 +297,16 @@ class PlexServer:
         r.raise_for_status()
         return r
 
+    async def preview_thumb(self, part_id: int, at_ms: int) -> httpx.Response | None:
+        """The video preview thumbnail nearest `at_ms`, from the index Plex generates per file
+        ("Generate video preview thumbnails"). None when this file has none."""
+        r = await self.http.get(f"{self.base_url}/library/parts/{int(part_id)}/indexes/sd/{int(at_ms)}",
+                                headers=self.identity.headers(self.token))
+        if r.status_code == 404:
+            return None
+        r.raise_for_status()
+        return r
+
     def part_url(self, part_key: str) -> str:
         """Direct-play URL for mpv. Contains the token: hand it only to the local player."""
         if part_key.startswith(("http://", "https://")):  # e.g. a Plex-hosted trailer: already a full URL

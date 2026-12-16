@@ -60,6 +60,7 @@ GT_DETAIL = {
         "bitrate": 24000,
         "Part": [{
             "id": 555, "key": "/library/parts/555/1700000000/file.mkv", "duration": 8055590, "size": 24165900000,
+            "indexes": "sd",
             "Stream": [
                 {"id": 1, "streamType": 1, "index": 0, "codec": "hevc", "colorTrc": "smpte2084"},
                 {"id": 2, "streamType": 2, "index": 1, "codec": "eac3", "languageCode": "eng", "selected": True,
@@ -144,6 +145,10 @@ def fake_plex(calls: list[httpx.Request] | None = None) -> Callable[[httpx.Reque
                 return httpx.Response(200, json={"MediaContainer": {"machineIdentifier": "af10"}})
             if path == "/hubs":
                 return httpx.Response(200, json=HUBS)
+            if path.startswith("/library/parts/555/indexes/sd/"):
+                return httpx.Response(200, content=b"\xff\xd8bif", headers={"content-type": "image/jpeg"})
+            if path.startswith("/library/parts/") and "/indexes/" in path:
+                return httpx.Response(404, text="no index")
             if path == "/photo/:/transcode":
                 return httpx.Response(200, content=b"\xff\xd8jpeg", headers={"content-type": "image/jpeg"})
             if path == "/library/sections":

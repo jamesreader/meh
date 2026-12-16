@@ -132,3 +132,13 @@ def test_detail_on_deck_as_object():
     d = normalize_detail(season)
     assert d["title"] == "Season 2"
     assert d["on_deck"]["id"] == NEXT_EP["ratingKey"]
+
+
+async def test_preview_thumbnails(plex_transport):
+    transport, calls = plex_transport
+    async with httpx.AsyncClient(transport=transport) as http:
+        s = PlexServer(http, LOCAL, SERVER_TOKEN, IDENT)
+        r = await s.preview_thumb(555, 600000)
+        assert r is not None and r.content == b"\xff\xd8bif"
+        assert calls[-1].url.path == "/library/parts/555/indexes/sd/600000"
+        assert await s.preview_thumb(556, 600000) is None  # a file Plex never indexed

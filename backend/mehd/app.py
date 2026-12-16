@@ -2,6 +2,7 @@
 
 import asyncio
 import contextlib
+import re
 import logging
 from contextlib import asynccontextmanager
 from typing import Any, Literal
@@ -428,6 +429,18 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
             raise HTTPException(409, f"mpv refused the track: {e}")
         return await s.tracks()
 
+    @app.get("/api/player/thumb")
+    async def player_thumb(at: int = Query(ge=0)):
+        """The scrub bar's preview picture at `at` ms in the playing file."""
+        s = active_session()
+        if not s.thumbs or not s.part_id:
+            raise HTTPException(404, "no preview thumbnails for this file")
+        r = await server().preview_thumb(s.part_id, at)
+        if r is None:
+            raise HTTPException(404, "no preview thumbnail there")
+        return Response(r.content, media_type=r.headers.get("content-type", "image/jpeg"),
+                        headers={"Cache-Control": "private, max-age=3600"})
+
     @app.post("/api/player/seek")
     async def player_seek(req: SeekRequest) -> dict[str, Any]:
         """The scrub bar: jump to a spot."""
@@ -443,10 +456,10 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
             await d.mpv.toggle_pause()
         elif action == "stop":
             await d.stop_playback()
-        elif action in ("back30", "fwd30", "back10", "fwd10"):
+        elif m := re.fullmatch(r"(back|fwd)(\d{1,3})", action):  # back5, fwd30, ...
             active_session()
-            step = int(action[-2:])
-            await d.mpv.seek(-step if action.startswith("back") else step)
+            step = int(m[2])
+            await d.mpv.seek(-step if m[1] == "back" else step)
         elif action == "front":  # back to the video from MEH.'s player screen
             active_session()
             return {"ok": await d.show("mpv")}

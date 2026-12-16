@@ -34,6 +34,7 @@ async def test_play_resume_subtitles_tracks_and_scrobble(tmp_path, plex_transpor
         mpv = Mpv(tmp_path / "mpv.sock", spawn=False)
         s = PlaybackSession(mpv, PlexServer(http, LOCAL, SERVER_TOKEN, IDENT), emit, on_message)
         await s.start("127876")
+        assert s.snapshot()["thumbs"]  # Plex indexed this file: the scrub bar shows previews
 
         load = fake.sent("loadfile")[0]
         assert load[1] == f"{LOCAL}/library/parts/555/1700000000/file.mkv?X-Plex-Token={SERVER_TOKEN}"

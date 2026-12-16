@@ -48,6 +48,7 @@ class PlaybackSession:
         self._reporter: asyncio.Task | None = None
         self._setup: asyncio.Task | None = None
         self._messages: set[asyncio.Task] = set()
+        self.thumbs = False
 
     def snapshot(self) -> dict[str, Any]:
         return {
@@ -58,6 +59,7 @@ class PlaybackSession:
             "duration_ms": self.duration_ms,
             "paused": self.paused,
             "ended": self.ended,
+            "thumbs": self.thumbs,  # Plex has preview thumbnails for this file
         }
 
     async def start(self, rating_key: str, resume: bool = True) -> None:
@@ -68,6 +70,7 @@ class PlaybackSession:
         self.rating_key = rating_key
         self.item = normalize_item(meta)
         self.part_id = part.get("id")
+        self.thumbs = part.get("indexes") == "sd"
         self.streams = streams
         if meta.get("type") == "episode":
             self.title = f"{meta.get('grandparentTitle', '')} · S{meta.get('parentIndex')}E{meta.get('index')} · {meta.get('title', '')}"
