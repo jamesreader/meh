@@ -180,6 +180,7 @@ Sources are matched on **external IDs**, not titles: Plex items carry `Guid` ent
 - **YouTube is a first-class source, not a sidebar** (James, 2026-12-15): everything you'd do on youtube.com, from the couch. Search, browse, home feed, subscriptions, watch history, playlists, channels, and the write actions too: **like, subscribe/unsubscribe, save to playlist / Watch later**. Watch progress syncs back to his account.
 - James has **YouTube Premium**, so MEH. signs in with his Google account (TV-style device code: "go to google.com/device and enter ABCD-EFGH") and gets the real thing. Premium means no ads and the higher-bitrate 1080p streams.
 - Trailers, reviews and related videos on title pages; **YouTube clips on person pages** (interviews, talk-show spots) next to their library titles; SponsorBlock as an option
+- **Trailer Park** (James, 2026-12-15): a lean-back mode that just plays trailers, one after another. Channels: **Coming soon** (latest trailers for upcoming releases), **genre** (horror, sci-fi…), **time period** (80s, 90s…), and more of the same kind. The title of each trailer is on screen with one button to act on it: Get It (Reclinarr), Play if it's in the library, Watch later. Skip moves on; it never plays the same trailer twice in a session.
 
 ### Phase 6: Reclinarr
 - Radarr/Sonarr lookup feeding title pages for things you don't have
