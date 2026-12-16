@@ -38,7 +38,9 @@ export function Player({ toast }: { toast: (m: string) => void }) {
   useEffect(() => {
     refresh();
     loadTracks();
-    api.switchStatus().then((s) => setCanFront(s.available && s.running.includes("mpv")), () => undefined);
+    // Not "is mpv's window up yet": right after Play it often isn't, and then the controls never
+    // went back to the video (James, 300). Asking for the video when there is none is harmless.
+    api.switchStatus().then((s) => setCanFront(s.available), () => undefined);
     const t = setInterval(refresh, 1000);
     return () => clearInterval(t);
   }, [refresh, loadTracks]);

@@ -338,8 +338,12 @@ h1, h2, h3 { margin: 0; }
 .player-side { display: flex; gap: 0.8rem; justify-self: start; }
 .player-side-end { justify-self: end; }
 .player-transport { display: flex; gap: 1.2rem; align-items: center; }
-.player-transport .btn { height: 4.4rem; min-width: 4.4rem; }
-.player-transport .btn.primary { height: 5.2rem; min-width: 5.2rem; }
+/* about 28% under the app's buttons (James: shrink them 25-30%) */
+.player-panel .btn { height: 2.6rem; min-width: 2.6rem; padding: 0 0.8rem; font-size: 1rem; border-radius: 1.3rem; }
+.player-panel .btn-icon { width: 1.1rem; height: 1.1rem; }
+.player-transport .btn { height: 3.2rem; min-width: 3.2rem; border-radius: 1.6rem; }
+.player-transport .btn-primary { height: 3.8rem; min-width: 3.8rem; border-radius: 1.9rem; }
+.player-transport .btn-primary .btn-icon { width: 1.4rem; height: 1.4rem; }
 .player-cast { margin: 0.6rem calc(-1 * var(--gutter)) 0; }
 .player-cast .row h2 { margin-top: 0.8rem; }
 .player-sub { font-size: 1.5rem; color: var(--muted); margin-top: 0.4rem; }
