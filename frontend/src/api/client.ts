@@ -233,15 +233,44 @@ export function useDaemonEvents(onEvent: Listener): void {
   }, []);
 }
 
+/** The UI bundle this page loaded; null on the Vite dev server. */
+const loadedBundle =
+  document.querySelector<HTMLScriptElement>('script[src*="/assets/index-"]')?.getAttribute("src") ?? null;
+
+/** A deploy restarts mehd, so the socket reconnects. If mehd now serves a different UI bundle,
+ *  reload the page (once nothing is playing): a deploy reaches the TV without restarting the shell.
+ *  A deploy that only changed the daemon serves the same bundle and doesn't reload anything. */
+async function reloadIfNewUi(): Promise<void> {
+  if (!loadedBundle) return;
+  const html = await fetch("/", { cache: "no-store" })
+    .then((r) => r.text())
+    .catch(() => "");
+  const served = /\/assets\/index-[^"']+\.js/.exec(html)?.[0];
+  if (!served || served === loadedBundle) return;
+  const whenIdle = async () => {
+    const h = await fetch("/api/health", { cache: "no-store" })
+      .then((r) => r.json() as Promise<{ playing: unknown }>)
+      .catch(() => null);
+    if (h && !h.playing) location.reload();
+    else setTimeout(() => void whenIdle(), 60_000);
+  };
+  await whenIdle();
+}
+
 let socketStarted = false;
 export function startEventSocket(): void {
   if (socketStarted || isDemo) return;
   socketStarted = true;
   let delay = 500;
+  let opened = false;
   const connect = () => {
     const proto = location.protocol === "https:" ? "wss" : "ws";
     const ws = new WebSocket(`${proto}://${location.host}/api/events`);
-    ws.onopen = () => (delay = 500);
+    ws.onopen = () => {
+      delay = 500;
+      if (opened) void reloadIfNewUi();
+      opened = true;
+    };
     ws.onmessage = (m) => dispatchEvent(JSON.parse(m.data) as DaemonEvent);
     ws.onclose = () => setTimeout(connect, (delay = Math.min(delay * 2, 10_000)));
   };
