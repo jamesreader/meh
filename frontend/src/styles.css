@@ -324,6 +324,14 @@ h1, h2, h3 { margin: 0; }
 /* player */
 .player-panel { position: absolute; left: var(--gutter); right: var(--gutter); bottom: 5rem; z-index: 1; }
 .player-panel h1 { font-size: 3.6rem; font-weight: 780; letter-spacing: -0.02em; }
+.player-bar { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 1.5rem; margin-top: 1.4rem; }
+.player-side { display: flex; gap: 0.8rem; justify-self: start; }
+.player-side-end { justify-self: end; }
+.player-transport { display: flex; gap: 1.2rem; align-items: center; }
+.player-transport .btn { height: 4.4rem; min-width: 4.4rem; }
+.player-transport .btn.primary { height: 5.2rem; min-width: 5.2rem; }
+.player-cast { margin: 0.6rem calc(-1 * var(--gutter)) 0; }
+.player-cast .row h2 { margin-top: 0.8rem; }
 .player-sub { font-size: 1.5rem; color: var(--muted); margin-top: 0.4rem; }
 .progress { margin-top: 2rem; }
 .progress-bar { height: 0.45rem; border-radius: 0.3rem; background: rgb(255 255 255 / 0.18); overflow: hidden; }

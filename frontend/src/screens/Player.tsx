@@ -1,18 +1,24 @@
-import { FocusContext, setFocus, useFocusable } from "@noriginmedia/norigin-spatial-navigation";
-import { useCallback, useEffect, useState } from "react";
+import { FocusContext, getCurrentFocusKey, setFocus, useFocusable } from "@noriginmedia/norigin-spatial-navigation";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, api, useDaemonEvents } from "../api/client";
-import type { Playing, PlayerTracks } from "../api/types";
+import type { Person, Playing, PlayerTracks } from "../api/types";
 import { Button } from "../components/Button";
+import { PersonCard } from "../components/PersonCard";
 import { Picker, type PickerOption } from "../components/Picker";
+import { Row } from "../components/Row";
 import { useInitialFocus } from "../nav/focus";
 import { useBack } from "../nav/keys";
 import { useNav } from "../nav/router";
 import { clock } from "../util";
 
+const IDLE_MS = 5000;
+
 /**
- * Now playing: transport, audio and subtitle pickers, stop. On the TV the video plays in mpv's own
- * window on top; Down or Menu in mpv brings this screen up. Back stops playback, here as in mpv,
- * and goes straight back to the screen it started from (Plex's behavior).
+ * Now playing, laid out like Plex's player: transport in the middle, audio and subtitles on the
+ * left, Stop on the right, the cast one press Down. OK or an arrow in the video brings it up with
+ * Play/Pause in focus; it goes back to the video after a few idle seconds, and stays while paused.
+ * Back stops playback, here as in mpv, and returns to the screen it started from (Plex's behavior).
+ * (Until the native shell draws it over the video, it shows instead of the video.)
  */
 export function Player({ toast }: { toast: (m: string) => void }) {
   const nav = useNav();
@@ -37,12 +43,52 @@ export function Player({ toast }: { toast: (m: string) => void }) {
     return () => clearInterval(t);
   }, [refresh, loadTracks]);
 
+  // Back to the video after a few idle seconds, unless paused or a picker is open.
+  const idle = useRef<number | undefined>(undefined);
+  const paused = p?.paused ?? false;
+  const arm = useCallback(() => {
+    window.clearTimeout(idle.current);
+    if (!canFront || paused || picker) return;
+    idle.current = window.setTimeout(() => api.player("front").catch(() => undefined), IDLE_MS);
+  }, [canFront, paused, picker]);
+  useEffect(() => {
+    arm();
+    const onKey = () => arm();
+    window.addEventListener("keydown", onKey, true);
+    return () => {
+      window.clearTimeout(idle.current);
+      window.removeEventListener("keydown", onKey, true);
+    };
+  }, [arm]);
+
   useDaemonEvents((e) => {
     if (e.type === "tracks") setTracks({ audio: e.audio, subtitle: e.subtitle });
     if (e.type === "playback" && e.state !== "ended") setP(e);
+    if (e.type === "ui" && e.show === "player") {
+      setFocus("pl:pause"); // up again from the video: OK now pauses
+      arm();
+    }
   });
 
   useInitialFocus(p !== null, "pl:pause");
+
+  // Who's in it, a press below the controls (James: see the cast while watching). An episode
+  // without its own credits falls back to the show's.
+  const [cast, setCast] = useState<Person[]>([]);
+  const itemId = p?.item.id;
+  const showId = p?.item.grandparent_id;
+  useEffect(() => {
+    if (!itemId) return;
+    let live = true;
+    api.item(itemId).then(async (d) => {
+      let people = d.cast;
+      if (!people.length && showId) people = (await api.item(showId)).cast;
+      if (live) setCast(people);
+    }).catch(() => undefined);
+    return () => { live = false; };
+  }, [itemId, showId]);
+  const openPerson = (person: Person) =>
+    person.id && nav.push({ name: "person", id: person.id, personName: person.name, photo: person.photo });
 
   const backToVideo = () => api.player("front").catch(() => undefined);
   const stop = () => {
@@ -51,6 +97,10 @@ export function Player({ toast }: { toast: (m: string) => void }) {
   };
   useBack(() => {
     if (picker) return false; // the picker closes first
+    if (getCurrentFocusKey()?.startsWith("pl-cast:")) {
+      setFocus("pl:pause"); // out of the cast row first; Back again stops
+      return;
+    }
     stop();
   });
 
@@ -89,23 +139,36 @@ export function Player({ toast }: { toast: (m: string) => void }) {
               <span>-{clock(p.duration_ms - p.position_ms)}</span>
             </div>
           </div>
-          <div className="actions">
-            {canFront && <Button focusKey="pl:video" icon="video" onPress={backToVideo}>Back to video</Button>}
-            <Button focusKey="pl:back30" icon="back30" onPress={() => api.player("back30").then(refresh)}>Back 30 s</Button>
-            <Button focusKey="pl:pause" primary icon={p.paused ? "play" : "pause"} onPress={() => api.player("pause").then(refresh)}>
-              {p.paused ? "Play" : "Pause"}
-            </Button>
-            <Button focusKey="pl:fwd30" icon="fwd30" onPress={() => api.player("fwd30").then(refresh)}>Forward 30 s</Button>
-            <Button focusKey="pl:stop" icon="stop" onPress={stop}>Stop</Button>
+          <div className="player-bar">
+            <div className="player-side">
+              <Button focusKey="pl:subs" icon="subtitles" onPress={() => tracks && setPicker("subtitle")}>
+                Subtitles: {sub?.label ?? "Off"}
+              </Button>
+              <Button focusKey="pl:audio" icon="audio" onPress={() => tracks?.audio.length && setPicker("audio")}>
+                Audio: {audio?.label ?? "—"}
+              </Button>
+            </div>
+            <div className="player-transport">
+              <Button focusKey="pl:back30" icon="back30" onPress={() => api.player("back30").then(refresh)}>Back 30 s</Button>
+              <Button focusKey="pl:pause" primary icon={p.paused ? "play" : "pause"} onPress={() => api.player("pause").then(refresh)}>
+                {p.paused ? "Play" : "Pause"}
+              </Button>
+              <Button focusKey="pl:fwd30" icon="fwd30" onPress={() => api.player("fwd30").then(refresh)}>Forward 30 s</Button>
+            </div>
+            <div className="player-side player-side-end">
+              {canFront && <Button focusKey="pl:video" icon="video" onPress={backToVideo}>Back to video</Button>}
+              <Button focusKey="pl:stop" icon="stop" onPress={stop}>Stop</Button>
+            </div>
           </div>
-          <div className="actions">
-            <Button focusKey="pl:audio" icon="audio" onPress={() => tracks?.audio.length && setPicker("audio")}>
-              Audio: {audio?.label ?? "—"}
-            </Button>
-            <Button focusKey="pl:subs" icon="subtitles" onPress={() => tracks && setPicker("subtitle")}>
-              Subtitles: {sub?.label ?? "Off"}
-            </Button>
-          </div>
+          {cast.length > 0 && (
+            <div className="player-cast">
+              <Row rowKey="pl-cast" title="Cast" items={[]}>
+                {cast.map((person, i) => (
+                  <PersonCard key={`${person.id}-${i}`} person={person} focusKey={`pl-cast:${i}`} onPress={openPerson} />
+                ))}
+              </Row>
+            </div>
+          )}
         </div>
         {picker === "audio" && tracks && (
           <Picker title="Audio" onClose={() => closePicker("audio")} onPick={(o) => pick("audio", o)}
