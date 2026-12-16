@@ -1,0 +1,15 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+.pytest_cache/
+
+# UI
+node_modules/
+frontend/dist/
+
+# local state and secrets (Plex tokens live in ~/.local/state/marquee, never in the repo)
+.env
+*.local
+state.json
