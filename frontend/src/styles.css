@@ -210,6 +210,12 @@ h1, h2, h3 { margin: 0; }
 .key-wide { grid-column: span 4; font-size: 1.2rem; }
 .key.focused { background: var(--fg); color: var(--bg); transform: scale(1.08); }
 .key-icon { width: 1.6rem; height: 1.6rem; }
+.match-for { margin: 0 0 1rem; font-size: 1.35rem; color: var(--muted); }
+.match-for strong { color: var(--fg); font-weight: 650; }
+.match-results.stale .match-row { opacity: 0.45; }
+.key-primary { grid-column: 1 / -1; gap: 0.6rem; background: rgb(255 255 255 / 0.2); font-weight: 650; }
+.key-primary .key-icon { width: 1.3rem; height: 1.3rem; }
+.key-primary.focused { background: var(--accent); color: var(--accent-ink); transform: scale(1.03); }
 .search-results { flex: 1; min-width: 0; overflow-y: auto; scrollbar-width: none; padding: 0.6rem 0 30vh; scroll-padding-block: 2rem; }
 
 /* A-Z jump bar, down the right of a title-sorted library */

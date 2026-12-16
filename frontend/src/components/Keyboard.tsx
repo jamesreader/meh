@@ -31,28 +31,35 @@ export function useTyping(text: string, onChange: (next: string) => void): void 
 
 const LETTERS = "abcdefghijklmnopqrstuvwxyz1234567890".split("");
 
-function Key({ label, icon, focusKey, wide, onPress }: {
+function Key({ label, icon, focusKey, wide, primary, onPress }: {
   label: string;
   icon?: IconName;
   focusKey: string;
   wide?: boolean;
+  primary?: boolean;
   onPress: () => void;
 }) {
   const { ref, focused } = useFocusable<HTMLButtonElement>({ focusKey, onEnterPress: onPress });
   return (
     <button ref={ref} type="button" tabIndex={-1} onClick={onPress} aria-label={label}
-      className={`key${wide ? " key-wide" : ""}${focused ? " focused" : ""}`}>
-      {icon ? <Icon name={icon} className="key-icon" /> : label}
+      className={`key${wide ? " key-wide" : ""}${primary ? " key-primary" : ""}${focused ? " focused" : ""}`}>
+      {icon ? <Icon name={icon} className="key-icon" /> : null}
+      {!icon || primary ? label : null}
     </button>
   );
 }
 
-/** Letters and digits in a grid, then Space, Delete and Clear: typing with arrows and OK. */
-export function Keyboard({ onKey, onSpace, onDelete, onClear }: {
+/**
+ * Letters and digits in a grid, then Space, Delete and Clear: typing with arrows and OK. With
+ * `onSubmit`, a Search key along the bottom (for searches that run on demand, not as you type).
+ */
+export function Keyboard({ onKey, onSpace, onDelete, onClear, onSubmit, submitLabel = "Search" }: {
   onKey: (c: string) => void;
   onSpace: () => void;
   onDelete: () => void;
   onClear: () => void;
+  onSubmit?: () => void;
+  submitLabel?: string;
 }) {
   const { ref, focusKey } = useFocusable<HTMLDivElement>({ focusKey: "keyboard", trackChildren: true,
     saveLastFocusedChild: true, preferredChildFocusKey: "kb:a" });
@@ -63,6 +70,7 @@ export function Keyboard({ onKey, onSpace, onDelete, onClear }: {
         <Key label="Space" focusKey="kb:space" wide onPress={onSpace} />
         <Key label="Delete" icon="backspace" focusKey="kb:delete" onPress={onDelete} />
         <Key label="Clear" icon="close" focusKey="kb:clear" onPress={onClear} />
+        {onSubmit && <Key label={submitLabel} icon="search" focusKey="kb:submit" wide primary onPress={onSubmit} />}
       </div>
     </FocusContext.Provider>
   );
