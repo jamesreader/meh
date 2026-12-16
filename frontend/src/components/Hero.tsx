@@ -1,15 +1,12 @@
 import type { MediaItem } from "../api/types";
 import { duration } from "../util";
 
-/** The big top area on Home: follows whatever card has focus. */
+/** The title block at the top of Home: follows whatever card has focus (its art is the Backdrop). */
 export function Hero({ item }: { item: MediaItem | undefined }) {
   if (!item) return <header className="hero" />;
   const left = item.duration_ms - item.view_offset_ms;
   return (
     <header className="hero">
-      {item.backdrop && (
-        <div key={item.id} className="hero-backdrop" style={{ backgroundImage: `url("${item.backdrop}")` }} />
-      )}
       <div className="hero-text">
         <h1>{item.title}</h1>
         <div className="hero-meta">

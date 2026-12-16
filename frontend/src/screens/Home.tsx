@@ -4,6 +4,7 @@ import { api, useDataVersion } from "../api/client";
 import type { Hub, MediaItem, Section } from "../api/types";
 import { Hero } from "../components/Hero";
 import { Row, cardKey } from "../components/Row";
+import { Backdrop } from "../components/Backdrop";
 import { TopNav } from "../components/TopNav";
 import { useCopy } from "../copy";
 import { useInitialFocus, useKeepFocus } from "../nav/focus";
@@ -35,6 +36,7 @@ export function Home({ sections }: { sections: Section[] }) {
   return (
     <FocusContext.Provider value={focusKey}>
       <div className="home">
+        <Backdrop url={hero?.backdrop} />
         <TopNav sections={sections} current="home" />
         <Hero item={hero} />
         <div ref={ref} className="rows">

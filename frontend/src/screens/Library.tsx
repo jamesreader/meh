@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api/client";
 import type { MediaItem, Section } from "../api/types";
 import { Grid, gridCardKey } from "../components/Grid";
+import { Backdrop } from "../components/Backdrop";
 import { TopNav } from "../components/TopNav";
 import { useCopy } from "../copy";
 import { useInitialFocus } from "../nav/focus";
@@ -18,6 +19,7 @@ export function Library({ sectionId, title, sections }: { sectionId: string; tit
   const [items, setItems] = useState<MediaItem[]>([]);
   const [total, setTotal] = useState<number | null>(null);
   const [failed, setFailed] = useState(false);
+  const [focused, setFocused] = useState<MediaItem | undefined>();
   const loading = useRef(false);
   const want = (nav.top.memo?.loaded as number | undefined) ?? PAGE;
   const { ref, focusKey } = useFocusable<HTMLDivElement>({ focusKey: `library:${sectionId}`, trackChildren: true });
@@ -51,6 +53,7 @@ export function Library({ sectionId, title, sections }: { sectionId: string; tit
   useInitialFocus(items.length > 0, gridCardKey(`lib-${sectionId}`, 0));
 
   const onFocusIndex = (i: number) => {
+    setFocused(items[i]);
     if (total !== null && items.length < total && i >= items.length - COLUMNS * 2) {
       nav.remember({ loaded: items.length + PAGE });
       load(items.length + PAGE);
@@ -60,6 +63,7 @@ export function Library({ sectionId, title, sections }: { sectionId: string; tit
   return (
     <FocusContext.Provider value={focusKey}>
       <div className="library">
+        <Backdrop url={focused?.backdrop} dim />
         <TopNav sections={sections} current={`lib-${sectionId}`} />
         <div ref={ref} className="library-scroll">
           <header className="library-head">

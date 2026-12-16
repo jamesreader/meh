@@ -55,9 +55,25 @@ h1, h2, h3 { margin: 0; }
 .home { height: 100vh; display: flex; flex-direction: column; position: relative; }
 .home .topnav { position: absolute; left: 0; right: 0; top: 0; }
 
+/* full-screen art behind browse screens (Plex-style); the screen's content sits above it */
+.backdrop { position: fixed; inset: 0; z-index: 0; overflow: hidden; background: var(--bg); }
+.backdrop-art {
+  position: absolute; inset: 0; background-size: cover; background-position: center top;
+  animation: fade-in 500ms var(--ease);
+}
+.backdrop::after { /* dark on the left for the title text, toward the bottom for the rows */
+  content: ""; position: absolute; inset: 0;
+  background:
+    linear-gradient(to right, rgb(10 12 17 / 0.85) 0%, rgb(10 12 17 / 0.45) 45%, rgb(10 12 17 / 0.1) 75%),
+    linear-gradient(to bottom, rgb(10 12 17 / 0.35) 0%, rgb(10 12 17 / 0) 20%, rgb(10 12 17 / 0.55) 50%, rgb(10 12 17 / 0.88) 100%);
+}
+.backdrop-dim::after { background: rgb(10 12 17 / 0.82); }
+.home > :not(.backdrop), .library > :not(.backdrop) { position: relative; z-index: 1; }
+.home > .topnav { position: absolute; z-index: 2; }
+
 /* hero */
 .hero { position: relative; flex: 0 0 46vh; overflow: hidden; }
-.hero-backdrop, .title-backdrop {
+.title-backdrop {
   position: absolute; inset: 0;
   background-size: cover; background-position: center top;
   mask-image: linear-gradient(to bottom, #000 40%, transparent), linear-gradient(to right, #000 30%, transparent 90%);
