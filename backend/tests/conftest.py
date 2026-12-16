@@ -127,7 +127,7 @@ def fake_plex(calls: list[httpx.Request] | None = None) -> Callable[[httpx.Reque
             return httpx.Response(200, json=[
                 {"name": "SomePlayer", "provides": "player", "connections": []},
                 {
-                    "name": "FuturePlex", "provides": "server", "clientIdentifier": "af10",
+                    "name": "Test Server", "provides": "server", "clientIdentifier": "af10",
                     "accessToken": SERVER_TOKEN, "owned": True,
                     "connections": [
                         {"uri": "https://relay.plex.direct:8443", "local": False, "relay": True},

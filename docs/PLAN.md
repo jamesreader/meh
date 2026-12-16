@@ -140,15 +140,17 @@ Sources are matched on **external IDs**, not titles: Plex items carry `Guid` ent
 - [ ] Spike B: kiosk browser candidates (Chromium, cog/WPE, Firefox kiosk) run the UI at 4K output with smooth scrolling on the Renoir iGPU
 - [ ] Spike C: switching between the UI window and the mpv window takes under ~300 ms with no desktop flash under matchbox
 - [ ] Spike D: `xrandr` refresh switching to 23.976: how long the HDMI/ARC re-sync takes on the Hisense
-- [ ] Plex PIN link works end to end against FuturePlex
+- [x] Plex PIN link works end to end against FuturePlex (2026-12-15)
 
-### Phase 1: Plex MVP
-- Home rows: Continue Watching, On Deck, Recently Added
-- Library grids; shows → seasons → episodes
-- A Plex-only title page with **extras** (trailers, behind the scenes, interviews, deleted scenes, featurettes), **cast → person page** (photo, bio, everything of theirs in the library) and **More like this** (James, 2026-12-15)
-- Playback in mpv with resume, timeline every 10 s, scrobble at the end; track pickers; **subtitles default on**
-- **A test switch:** one remote button flips between Plex HTPC and MEH. while both run. Plex HTPC stays the fallback until MEH. earns the TV.
-- Deploy to lilfucker as user services
+### Phase 1: Plex MVP *(done 2026-12-15; the on-TV checks wait for the TV)*
+- [x] Home rows: Continue Watching, On Deck, Recently Added
+- [x] Library grids; shows → seasons → episodes
+- [x] A Plex-only title page with **extras** (trailers, behind the scenes, interviews, deleted scenes, featurettes), **cast → person page** (photo, bio, everything of theirs in the library) and **More like this** (James, 2026-12-15)
+- [x] Playback in mpv with resume, timeline every 10 s, scrobble at the end; track pickers; **subtitles default on**
+- [x] Settings: **Taglines** on/off (off makes every joke line plain)
+- [x] **A test switch:** one remote button flips between Plex HTPC and MEH. while both run. **Unbound by default**; bound in Settings by pressing the button. Plex HTPC stays the fallback until MEH. earns the TV.
+- [x] Deploy to lilfucker as user services: `make deploy` installs and starts `mehd`; `meh-ui.service` (kiosk browser) is installed, not started
+- [ ] On the TV: mpv playback on the TV box (Spike A) and the window flip (Spike C). So far walked against the real library in a browser on the dev box.
 
 ### Phase 2: playback polish
 - Skip intro/credits (Plex markers), auto-next episode, refresh-rate matching, themed OSD, seek thumbnails from Plex BIF, PipeWire-native audio, transcode fallback
@@ -181,7 +183,7 @@ Sources are matched on **external IDs**, not titles: Plex items carry `Guid` ent
 - Develop on **lostandfound**, where FuturePlex and the *arr stack are local (Docker, host network).
 - `make dev` runs mehd and the Vite dev server; open the UI in a browser at 1920×1080 (`?demo=1` needs no daemon).
 - `make test` runs the backend tests (pytest) and the UI typecheck.
-- `make deploy` rsyncs to `lilfucker:~/meh` and restarts the user services *(Phase 1)*.
+- `make deploy` builds the UI and the Python dependencies, rsyncs to `~/meh` on the box named in `deploy.local`, and restarts `mehd`. It never starts the UI on the TV.
 - CPU budget on lostandfound: 4 cores for builds and tests, one heavy job at a time.
 
 ## Open questions for James
@@ -190,7 +192,8 @@ None right now. Decided 2026-12-15: YouTube Premium with a Google sign-in; Recli
 
 ## Needs James (when we get there)
 
-- `sudo apt install mpv` on lilfucker for Spike A, plus the browser packages Spike B picks.
-- Link Plex: MEH. shows a 4-character code to enter at plex.tv/link.
-- Pick the remote button for the Plex HTPC ⇄ MEH. switch.
+- A kiosk browser on the TV box for `meh-ui` (Spike B picks which; `sudo snap install chromium` to start).
+- Link Plex on the TV box: the UI shows a 4-character code to enter at plex.tv/link.
+- Pick the remote button for the Plex HTPC ⇄ MEH. switch (Settings → Set button).
+- Tell us when the TV is free, for the first look and Spike A.
 - Phase 5: OK to point Radarr/Sonarr webhooks at mehd, and to put their API keys in `~/.config/meh/env` on the box.

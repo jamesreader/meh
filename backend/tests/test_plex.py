@@ -17,7 +17,7 @@ async def test_pin_link_and_server_choice(plex_transport):
         assert await poll_pin(acct, pin, interval=0, attempts=1) == USER_TOKEN
 
         servers = await acct.servers(USER_TOKEN)
-        assert [s.name for s in servers] == ["FuturePlex"]  # players are filtered out
+        assert [s.name for s in servers] == ["Test Server"]  # players are filtered out
         order = [c.uri for c in servers[0].ordered_connections()]
         assert order[0] == LOCAL and order[-1].startswith("https://relay")
         assert await acct.pick_connection(servers[0]) == LOCAL

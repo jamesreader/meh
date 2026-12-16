@@ -23,7 +23,7 @@ def test_link_flow_then_home_and_images(tmp_path, plex_transport):
             if c.get("/api/plex/link").json()["state"] == "linked":
                 break
             time.sleep(0.02)
-        assert c.get("/api/plex/link").json() == {"state": "linked", "server": "FuturePlex"}
+        assert c.get("/api/plex/link").json() == {"state": "linked", "server": "Test Server"}
 
         hubs = c.get("/api/plex/home").json()["hubs"]
         assert hubs[0]["items"][0]["title"] == "Gran Turismo"
@@ -36,7 +36,7 @@ def test_link_flow_then_home_and_images(tmp_path, plex_transport):
     state_file = tmp_path / "state" / "state.json"
     assert oct(state_file.stat().st_mode & 0o777) == "0o600"
     with make_client(tmp_path, transport) as c:
-        assert c.get("/api/health").json()["plex"] == {"linked": True, "server": "FuturePlex"}
+        assert c.get("/api/health").json()["plex"] == {"linked": True, "server": "Test Server"}
 
 
 def linked_client(tmp_path, transport):
@@ -44,7 +44,7 @@ def linked_client(tmp_path, transport):
     from .conftest import LOCAL, SERVER_TOKEN, USER_TOKEN
 
     StateStore(tmp_path / "state").update(plex_token=USER_TOKEN, plex_server_url=LOCAL,
-                                          plex_server_token=SERVER_TOKEN, plex_server_name="FuturePlex")
+                                          plex_server_token=SERVER_TOKEN, plex_server_name="Test Server")
     settings = Settings(state_dir=tmp_path / "state", ui_dir=None, mpv_socket=tmp_path / "mpv.sock",
                         mpv_bin=str(tmp_path / "no-such-mpv"))
     return TestClient(create_app(settings, transport=transport))
@@ -102,4 +102,4 @@ def test_token_without_server_rediscovers(tmp_path, plex_transport):
     transport, _ = plex_transport
     StateStore(tmp_path / "state").update(plex_token=USER_TOKEN)
     with make_client(tmp_path, transport) as c:
-        assert c.get("/api/health").json()["plex"] == {"linked": True, "server": "FuturePlex"}
+        assert c.get("/api/health").json()["plex"] == {"linked": True, "server": "Test Server"}

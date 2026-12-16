@@ -4,7 +4,7 @@
 
 A 10-foot media center for the couch. Your **Plex** library, **YouTube**, and your **\*arr stack** live in one app with one search and one title page. Browse it, watch it, or press **Get It** and get told when it's here. You never have to get up, and you never have to open another app.
 
-> Early days: Phase 0. See [docs/PLAN.md](docs/PLAN.md) for the roadmap. An unreasonable amount of effort went into this.
+> Phase 1 (Plex) works. See [docs/PLAN.md](docs/PLAN.md) for the roadmap. An unreasonable amount of effort went into this.
 
 ## The idea
 
@@ -26,6 +26,16 @@ The primary button changes as things happen: **Get It** → **Acquiring…** →
 
 **Reclinarr** (the Sonarr/Radarr/Prowlarr integration) and YouTube are on the roadmap.
 
+## What works now (Phase 1: Plex)
+
+- **Home:** Continue Watching, On Deck and Recently Added.
+- **Libraries:** every movie and show library as a grid; shows → seasons → episodes, landing on the next one up.
+- **Title pages:** the plot, the tech facts, Resume / Play / Play from start, Mark as watched, **extras** (trailers, behind the scenes, interviews), the cast, and More like this.
+- **People:** pick a cast member to see their bio and everything of theirs in your library.
+- **Playback in mpv:** it resumes where you left off, reports progress to Plex every 10 s, and marks the title watched at the end. Audio and subtitle pickers sit on the player screen (Back during a video). **Subtitles are on by default.** Track choices are saved to Plex.
+- **Settings:** *Taglines* (on by default) is the joke copy; off makes every line plain. Buttons are always plain.
+- **Plex HTPC ⇄ MEH.:** one remote button flips the TV between the two apps while both run. **It's unbound by default.** To bind it, go to Settings → *Plex HTPC ⇄ MEH. button* → *Set button* and press the button you want. Keys MEH. already needs (arrows, OK, Back, volume, power...) are refused.
+
 ## Develop
 
 Requirements: Python 3.12+, Node 22+, pnpm, and a Plex Media Server you can reach.
@@ -38,7 +48,23 @@ make test       # backend pytest + UI typecheck
 
 Open `http://127.0.0.1:5173/?demo=1` to work on the UI without a daemon or Plex. The arrow keys, Enter and Escape act as the remote.
 
-Configuration is through environment variables (see [deploy/env.example](deploy/env.example)). State, including the Plex token, lives in `~/.local/state/meh/state.json` with mode 0600.
+Configuration is through environment variables (see [deploy/env.example](deploy/env.example)). State, including the Plex token, lives in `~/.local/state/meh/state.json` with mode 0600. Settings live next to it in `settings.json`.
+
+## Deploy to the TV box
+
+```bash
+echo DEPLOY_HOST=tvbox > deploy.local   # gitignored; any ssh host name
+make deploy
+```
+
+`make deploy` builds the UI, builds the Python dependencies here (the box needs only `python3` of the same minor version, `mpv` and `rsync`; no venv), copies everything to `~/meh` on the box, and installs and starts the `mehd` user service. It also installs `meh-ui.service`, the kiosk browser for the UI, but **doesn't start it**, so whatever is on the TV stays there. To show MEH. on the TV:
+
+```bash
+systemctl --user start meh-ui     # needs chromium, firefox or cog on the box
+systemctl --user enable meh-ui    # start it with the session from then on
+```
+
+The first time, the UI shows a code to enter at plex.tv/link.
 
 ## License
 
