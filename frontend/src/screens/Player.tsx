@@ -9,6 +9,7 @@ import { Row } from "../components/Row";
 import { useInitialFocus } from "../nav/focus";
 import { useBack } from "../nav/keys";
 import { useNav } from "../nav/router";
+import { SHELL } from "../shell";
 import { clock } from "../util";
 
 const IDLE_MS = 5000;
@@ -72,7 +73,8 @@ function Scrubber({ p, onSeek }: { p: Playing; onSeek: (ms: number) => void }) {
  * left, Back to video on the right (Back stops, so no Stop button: James), the cast one press Down. OK or an arrow in the video brings it up with
  * Play/Pause in focus; it goes back to the video after a few idle seconds, and stays while paused.
  * Back stops playback, here as in mpv, and returns to the screen it started from (Plex's behavior).
- * (Until the native shell draws it over the video, it shows instead of the video.)
+ * In the native shell the controls float over the video and fade away; the remote's OK and
+ * arrows bring them back. In a plain browser they show instead of the video (mpv's own window).
  */
 export function Player({ toast }: { toast: (m: string) => void }) {
   const nav = useNav();
@@ -99,14 +101,54 @@ export function Player({ toast }: { toast: (m: string) => void }) {
     return () => clearInterval(t);
   }, [refresh, loadTracks]);
 
-  // Back to the video after a few idle seconds, unless paused or a picker is open.
+  // Back to the video after a few idle seconds, unless paused or a picker is open. In the shell
+  // that means fading the controls out over the video; otherwise, mpv's window to the front.
+  const [shown, setShown] = useState(!SHELL);
   const idle = useRef<number | undefined>(undefined);
   const paused = p?.paused ?? false;
   const arm = useCallback(() => {
     window.clearTimeout(idle.current);
-    if (!canFront || paused || picker) return;
-    idle.current = window.setTimeout(() => api.player("front").catch(() => undefined), IDLE_MS);
+    if (paused || picker || !(SHELL || canFront)) return;
+    idle.current = window.setTimeout(() => {
+      if (SHELL) setShown(false);
+      else api.player("front").catch(() => undefined);
+    }, IDLE_MS);
   }, [canFront, paused, picker]);
+  const reveal = useCallback(() => {
+    setShown(true);
+    setFocus("pl:pause"); // OK again pauses
+  }, []);
+  useEffect(() => {
+    if (paused) setShown(true); // paused: the controls stay
+  }, [paused]);
+
+  // Shell, controls away: the remote's keys act on the video. OK and Up/Down bring the controls
+  // back, Left/Right skip 10 s and bring them back, Play/Pause keys just pause. Back falls through
+  // to useBack, which stops (Plex).
+  useEffect(() => {
+    if (!SHELL || shown) return;
+    const onKey = (e: KeyboardEvent) => {
+      const k = e.key;
+      if (k === "Enter" || k === "ArrowUp" || k === "ArrowDown") reveal();
+      else if (k === "ArrowLeft" || k === "ArrowRight") {
+        api.player(k === "ArrowLeft" ? "back10" : "fwd10").then(refresh, () => undefined);
+        reveal();
+      } else if (k === " " || k === "MediaPlayPause" || k === "MediaPlay" || k === "MediaPause") {
+        api.player("pause").then(refresh, () => undefined);
+      } else return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [shown, reveal, refresh]);
+
+  // The page itself goes see-through while this screen is up, so the video shows behind it.
+  useEffect(() => {
+    if (!SHELL) return;
+    document.documentElement.classList.add("meh-video");
+    return () => document.documentElement.classList.remove("meh-video");
+  }, []);
   useEffect(() => {
     arm();
     const onKey = () => arm();
@@ -121,9 +163,10 @@ export function Player({ toast }: { toast: (m: string) => void }) {
     if (e.type === "tracks") setTracks({ audio: e.audio, subtitle: e.subtitle });
     if (e.type === "playback" && e.state !== "ended") setP(e);
     if (e.type === "ui" && e.show === "player") {
-      setFocus("pl:pause"); // up again from the video: OK now pauses
+      reveal(); // up again from the video: OK now pauses
       arm();
     }
+    if (e.type === "ui" && e.show === "video" && SHELL) setShown(false);
   });
 
   useInitialFocus(p !== null, "pl:pause");
@@ -143,6 +186,26 @@ export function Player({ toast }: { toast: (m: string) => void }) {
     }).catch(() => undefined);
     return () => { live = false; };
   }, [itemId, showId]);
+  // The cast row only exists after Down from the controls (it would cover the movie otherwise);
+  // Up or Back from it puts it away again.
+  const [castOpen, setCastOpen] = useState(false);
+  useEffect(() => {
+    if (!shown) return;
+    const onKey = (e: KeyboardEvent) => {
+      const at = getCurrentFocusKey() ?? "";
+      if (e.key === "ArrowDown" && !castOpen && cast.length && /^pl:(subs|audio|back30|pause|fwd30|video)$/.test(at)) {
+        setCastOpen(true);
+        window.setTimeout(() => setFocus("pl-cast:0"), 0);
+      } else if (e.key === "ArrowUp" && at.startsWith("pl-cast:")) {
+        setCastOpen(false);
+        setFocus("pl:pause");
+      } else return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [shown, castOpen, cast.length]);
   const openPerson = (person: Person) =>
     person.id && nav.push({ name: "person", id: person.id, personName: person.name, photo: person.photo });
 
@@ -154,6 +217,7 @@ export function Player({ toast }: { toast: (m: string) => void }) {
   useBack(() => {
     if (picker) return false; // the picker closes first
     if (getCurrentFocusKey()?.startsWith("pl-cast:")) {
+      setCastOpen(false);
       setFocus("pl:pause"); // out of the cast row first; Back again stops
       return;
     }
@@ -181,8 +245,8 @@ export function Player({ toast }: { toast: (m: string) => void }) {
 
   return (
     <FocusContext.Provider value={focusKey}>
-      <div className="player">
-        {item.backdrop && <div className="title-backdrop dim" style={{ backgroundImage: `url("${item.backdrop}")` }} />}
+      <div className={`player${SHELL ? " player-shell" : ""}${shown ? "" : " player-away"}`}>
+        {!SHELL && item.backdrop && <div className="title-backdrop dim" style={{ backgroundImage: `url("${item.backdrop}")` }} />}
         <div ref={ref} className="player-panel">
           <div className="title-kicker">{p.paused ? "Paused" : "Now playing"}</div>
           <h1>{item.type === "episode" ? item.episode_title : item.title}</h1>
@@ -205,10 +269,10 @@ export function Player({ toast }: { toast: (m: string) => void }) {
               <Button focusKey="pl:fwd30" icon="fwd30" onPress={() => api.player("fwd30").then(refresh)}>Forward 30 s</Button>
             </div>
             <div className="player-side player-side-end">
-              {canFront && <Button focusKey="pl:video" icon="video" onPress={backToVideo}>Back to video</Button>}
+              {canFront && !SHELL && <Button focusKey="pl:video" icon="video" onPress={backToVideo}>Back to video</Button>}
             </div>
           </div>
-          {cast.length > 0 && (
+          {castOpen && cast.length > 0 && (
             <div className="player-cast">
               <Row rowKey="pl-cast" title="Cast" items={[]}>
                 {cast.map((person, i) => (

@@ -173,4 +173,4 @@ export type DaemonEvent =
   | ({ type: "settings" } & Settings)
   | { type: "switch"; front: string | null }
   | { type: "switch-learn"; key: number | null; label: string | null; error: string | null }
-  | { type: "ui"; show: "player" };
+  | { type: "ui"; show: "player" | "video" };

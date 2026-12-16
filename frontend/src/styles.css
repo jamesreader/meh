@@ -334,6 +334,11 @@ h1, h2, h3 { margin: 0; }
 
 /* player */
 .player-panel { position: absolute; left: var(--gutter); right: var(--gutter); bottom: 5rem; z-index: 1; }
+/* In the native shell: no art, the movie itself is behind; a shade at the bottom for the text,
+   and the whole thing fades away over the picture. */
+html.meh-video, html.meh-video body, html.meh-video #root, html.meh-video .app { background: transparent !important; }
+.player-shell { background: linear-gradient(to top, rgb(0 0 0 / 0.85) 0%, rgb(0 0 0 / 0.55) 35%, transparent 65%); transition: opacity 300ms var(--ease); }
+.player-shell.player-away { opacity: 0; }
 .player-panel h1 { font-size: 3.6rem; font-weight: 780; letter-spacing: -0.02em; }
 .player-bar { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 1.5rem; margin-top: 1.4rem; }
 .player-side { display: flex; gap: 0.8rem; justify-self: start; }
