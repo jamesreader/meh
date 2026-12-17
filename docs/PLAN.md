@@ -238,6 +238,7 @@ None right now. Decided 2026-12-15: YouTube Premium with a Google sign-in; Recli
 
 - Phase 7: the voice remote, due Monday 2026-12-21. Check that its dongle shows up as a USB Audio Class mic, set the talk button, and try it from the couch.
 - Phase 5: his YouTube feeds (Recommended, Subscriptions, Watch later, History) read `~/.config/meh/youtube-cookies.txt` on the box (0600), copied 2026-12-16 from lostandfound's signed-in Chrome, youtube.com cookies only. YouTube rotates them: if the tab falls back to New trailers and mehd logs "the cookies may have gone stale", copy them again.
+- Steam's library and store stay in Steam (James, 2026-12-16: "Maybe some day... But not today."). Next for Games once a pad is paired: the controller as MEH.'s remote while MEH. has the screen, and turning the TV on when it connects.
 - Games: sign in to Steam on the TV the first time (its QR code and the Steam app on his phone). Steam is Flathub's (user install, first-run update done 2026-12-16); Big Picture's Exit to desktop comes back to MEH.
 - Plex HTPC retired on lilfucker 2026-12-16 (James: "I don't think we need Plex htpc running any more"): not running, its black box and 04:00 restart timers off, the tty1 kiosk now starts MEH.'s own X session (`deploy/kiosk/meh-x.sh`, old block in `~/.profile.bak-plexhtpc`). The Flatpak is still installed.
 - Done: Match frame rate (on since 2026-12-16), Plex linked, the switch button (Key 150), the TV, Radarr/Sonarr keys and webhooks, Google sign-in.
