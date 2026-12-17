@@ -2,7 +2,7 @@ import { doesFocusableExist, getCurrentFocusKey, setFocus } from "@noriginmedia/
 import { useEffect, useRef } from "react";
 import { useBack } from "./keys";
 import { useNav } from "./router";
-import { slideIntoView } from "./slide";
+import { slideIntoView, slideTo } from "./slide";
 
 let instantUntil = 0;
 
@@ -65,6 +65,8 @@ export function useBackToMenu(startOf: (key: string) => string | null, menuKey: 
     }
     if (!doesFocusableExist(menuKey)) return false;
     setFocus(menuKey);
+    // back on the menu: the screen slides back to its top, hero and first row in view (James)
+    for (const el of document.querySelectorAll<HTMLElement>('[data-slide="y"]')) if (el.offsetParent) slideTo(el, 0);
   });
 }
 

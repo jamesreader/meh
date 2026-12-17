@@ -507,7 +507,7 @@ html.meh-video #root, html.meh-video .app { background: transparent !important; 
 .picker-scrim { position: fixed; inset: 0; z-index: 5; background: rgb(0 0 0 / 0.45); animation: fade-in 150ms var(--ease); }
 .picker {
   position: absolute; right: 0; top: 0; bottom: 0; width: 38rem; background: var(--panel); padding: 3.5rem 2.5rem;
-  box-sizing: border-box; overflow-y: auto; scrollbar-width: none; box-shadow: -1rem 0 3rem rgb(0 0 0 / 0.5);
+  box-sizing: border-box; overflow: clip; scroll-padding-block: 1.5rem; box-shadow: -1rem 0 3rem rgb(0 0 0 / 0.5);
   animation: slide-in 200ms var(--ease);
 }
 .picker h2 { font-size: 2rem; margin-bottom: 1.5rem; }

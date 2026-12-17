@@ -3,7 +3,9 @@
  * time every frame, then tell mehd (it logs "frames: ..."). A frame that takes over 1.5 frame
  * intervals is a dropped one. Costs nothing between bursts.
  */
-import { isDemo } from "../api/demo";
+// not imported from api/demo: this module loads first, and pulling the demo in here would load it
+// before the API client that picks between them
+const isDemo = new URLSearchParams(location.search).has("demo");
 
 const ARROWS = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
 const SETTLE_MS = 400; // after the last press: the slide (180 ms) and the focus ease are done
