@@ -199,7 +199,7 @@ let settings: Settings = {
   taglines: true, menu: "top", subtitle_languages: ["en"], match_frame_rate: false, audio_passthrough: "off",
   audio_channels: "auto", sponsorblock: "button", screensaver: true, screensaver_minutes: 5, animations: true, held_pace: "steady",
   switch: { key: null, label: null, learning: false }, games: { enabled: true, installed: true, installing: null },
-  pad: { enabled: true, connected: ["Xbox Wireless Controller"] },
+  pad: { enabled: true, connected: ["Xbox Wireless Controller"] }, tv_sleep_minutes: 60, night_dim: "00:00",
 };
 
 // ---- YouTube, demo-style: made-up videos, a sign-in that "works" after a few seconds ----------
@@ -750,6 +750,8 @@ export const demoApi: Api = {
       ...(patch.games !== undefined ? { games: { enabled: patch.games, installed: true, installing: null } } : {}),
       ...(patch.pad_remote !== undefined ? { pad: { enabled: patch.pad_remote, connected: ["Xbox Wireless Controller"] } } : {}),
       ...(patch.menu !== undefined ? { menu: patch.menu } : {}),
+      ...(patch.tv_sleep_minutes !== undefined ? { tv_sleep_minutes: patch.tv_sleep_minutes } : {}),
+      ...(patch.night_dim !== undefined ? { night_dim: patch.night_dim } : {}),
       ...(patch.match_frame_rate !== undefined ? { match_frame_rate: patch.match_frame_rate } : {}),
       ...(patch.audio_passthrough !== undefined ? { audio_passthrough: patch.audio_passthrough } : {}),
       ...(patch.audio_channels !== undefined ? { audio_channels: patch.audio_channels } : {}),

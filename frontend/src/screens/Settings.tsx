@@ -1,7 +1,7 @@
 import { FocusContext, setFocus, useFocusable } from "@noriginmedia/norigin-spatial-navigation";
 import { useEffect, useState } from "react";
 import { ApiError, api, useDaemonEvents } from "../api/client";
-import type { Channels, HeldPace, Passthrough, ReclinarrKindSettings, ReclinarrSettings, Section, Settings as SettingsT, TvMonitor, SponsorBlock, YouTubeStatus, MatchReport, VoiceStatus, Health, PictureChange, TvPicture } from "../api/types";
+import type { Channels, HeldPace, NightDim, Passthrough, ReclinarrKindSettings, ReclinarrSettings, Section, Settings as SettingsT, TvMonitor, SponsorBlock, YouTubeStatus, MatchReport, VoiceStatus, Health, PictureChange, TvPicture } from "../api/types";
 import { Button } from "../components/Button";
 import { Picker } from "../components/Picker";
 import { MainNav } from "../components/MainNav";
@@ -28,6 +28,9 @@ const HELD: Record<HeldPace, string> = { steady: "Steady", slow: "Slow", quick: 
 const TV_MONITOR: Record<TvMonitor, string> = { all: "Everything", latest: "Latest season", future: "Just new episodes" };
 const next = <T,>(xs: T[], cur: T): T => xs[(xs.indexOf(cur) + 1) % xs.length];
 const SAVER_WAITS = [2, 5, 10, 15, 30];
+const SLEEPS = [0, 30, 60, 120];
+const sleepLabel = (m: number) => (m === 0 ? "Off" : m < 60 ? `${m} min` : m === 60 ? "1 hr" : `${m / 60} hr`);
+const DIM: Record<NightDim, string> = { off: "Off", "22:00": "10 PM", "23:00": "11 PM", "00:00": "Midnight", "01:00": "1 AM" };
 const short = (path: string | null) => (path ? path.replace(/\/+$/, "").split("/").slice(-3).join("/") : "—");
 const tb = (bytes: number | null | undefined) =>
   bytes == null ? "" : bytes >= 1e12 ? `${(bytes / 1e12).toFixed(1)} TB free` : `${Math.round(bytes / 1e9)} GB free`;
@@ -212,6 +215,8 @@ export function Settings({ sections, settings, onChange, server, toast }: Props)
   const nextHeld = async () => onChange(await api.patchSettings({ held_pace: cycle(HELD, settings.held_pace ?? "steady") }));
   const toggleSaver = async () => onChange(await api.patchSettings({ screensaver: !settings.screensaver }));
   const nextWait = async () => onChange(await api.patchSettings({ screensaver_minutes: next(SAVER_WAITS, settings.screensaver_minutes) }));
+  const nextSleep = async () => onChange(await api.patchSettings({ tv_sleep_minutes: next(SLEEPS, settings.tv_sleep_minutes ?? 0) }));
+  const nextDim = async () => onChange(await api.patchSettings({ night_dim: cycle(DIM, settings.night_dim ?? "off") }));
   const toggleRate = async () => onChange(await api.patchSettings({ match_frame_rate: !settings.match_frame_rate }));
   const nextPass = async () => onChange(await api.patchSettings({ audio_passthrough: cycle(PASS, settings.audio_passthrough) }));
   const nextChannels = async () => onChange(await api.patchSettings({ audio_channels: cycle(CHANNELS, settings.audio_channels) }));
@@ -343,6 +348,26 @@ export function Settings({ sections, settings, onChange, server, toast }: Props)
                 <Button focusKey="set:night" icon="off" onPress={() => void changePicture({ preset: "night" }, "Dimmed.")}>Night</Button>
                 <Button focusKey="set:day" icon="on" onPress={() => void changePicture({ preset: "day" }, "Brightened.")}>Day</Button>
               </div>
+            </section>
+          )}
+
+          {pic?.available && settings.tv_sleep_minutes !== undefined && (
+            <section className="setting">
+              <div className="setting-text">
+                <h2>TV sleep <span className="setting-now">{settings.tv_sleep_minutes ? `After ${sleepLabel(settings.tv_sleep_minutes)}` : "Off"}</span></h2>
+                <p>Turns the TV off after this long with nothing playing and no button pressed. Paused counts as nothing playing. A minute before, MEH. says so, and any button keeps it on. Never during a game, or when the TV is on another input or one of its own apps.</p>
+              </div>
+              <Button focusKey="set:tvsleep" icon="clock" onPress={nextSleep}>{sleepLabel(settings.tv_sleep_minutes)}</Button>
+            </section>
+          )}
+
+          {pic?.available && settings.night_dim !== undefined && (
+            <section className="setting">
+              <div className="setting-text">
+                <h2>Night dimming <span className="setting-now">{settings.night_dim === "off" ? "Off" : `At ${DIM[settings.night_dim].replace("Midnight", "midnight")}`}</span></h2>
+                <p>If a movie or show is still playing then (or starts before morning), the TV gets its Night picture, once a night. The first time the TV is on MEH. after 6 AM, the picture goes back to what it was, unless you changed it yourself.</p>
+              </div>
+              <Button focusKey="set:nightdim" icon="clock" onPress={nextDim}>{DIM[settings.night_dim]}</Button>
             </section>
           )}
 

@@ -443,7 +443,12 @@ export interface Settings {
   games?: { enabled: boolean; installed: boolean; installing: string | null };
   /** A game controller as the remote in MEH. (and turning one on wakes the TV). */
   pad?: { enabled: boolean; connected: string[] };
+  /** The TV off after this long with nothing playing (0: never). */
+  tv_sleep_minutes?: number;
+  /** The TV's Night picture from this time while something plays. */
+  night_dim?: NightDim;
 }
+export type NightDim = "off" | "22:00" | "23:00" | "00:00" | "01:00";
 export type Passthrough = "off" | "dd" | "ddp";
 export type HeldPace = "slow" | "steady" | "quick" | "speedup";
 export type Channels = "auto" | "stereo" | "5.1" | "7.1";
@@ -451,6 +456,8 @@ export type SettingsPatch = Partial<Pick<Settings, "taglines" | "menu" | "match_
   switch_key?: number | null;
   games?: boolean;
   pad_remote?: boolean;
+  tv_sleep_minutes?: number;
+  night_dim?: NightDim;
 };
 
 export interface SwitchStatus {
@@ -477,6 +484,7 @@ export type DaemonEvent =
   | { type: "switch"; front: string | null }
   | { type: "rebooting" }
   | { type: "pad"; state: "connected"; name: string }
+  | { type: "tv-sleep"; in_s: number }
   | { type: "steam-install"; state: "installing" | "done" | "failed"; step?: string; error?: string }
   | { type: "switch-learn"; key: number | null; label: string | null; error: string | null }
   | { type: "ui"; show: "player" | "video" }

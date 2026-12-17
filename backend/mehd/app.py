@@ -45,7 +45,7 @@ from . import steamlib
 from .pad import PadRemote
 from .steam import Steam
 from .titles import PlexIndex, TitleKey
-from .tv import NotOnInput, RokuTV, TvPicture
+from .tv import NotOnInput, RokuTV, TvAuto, TvPicture
 from .windows import Switcher
 from .youtube import (TRAILER_CHANNELS, GoogleAccount, NotSignedIn, ParkThumbs, TrailerPark, WatchLater, YouTube,
                       YouTubeSession, is_trailer)
@@ -165,6 +165,8 @@ class SettingsPatch(BaseModel):
     held_pace: Literal["slow", "steady", "quick", "speedup"] | None = None
     games: bool | None = None
     pad_remote: bool | None = None
+    tv_sleep_minutes: Literal[0, 30, 60, 120] | None = None
+    night_dim: Literal["off", "22:00", "23:00", "00:00", "01:00"] | None = None
 
 
 class Hub:
@@ -239,6 +241,7 @@ class Daemon:
         self.input_at = time.monotonic()
         self.saver_up = False
         self.nightly = Nightly(self)
+        self.tv_auto = TvAuto(self)  # the TV off when nothing plays, dimmed late at night when something does
         self.youtube = YouTube()
         self.park_thumbs = ParkThumbs(self.youtube.search, self._url_exists)
         self.google = GoogleAccount(self.http, settings.google_client_id, settings.google_client_secret,
@@ -275,6 +278,7 @@ class Daemon:
         self.switch_button.bind(self.prefs.get("switch_key"))
         if self.run_background:
             self.nightly.start()
+            self.tv_auto.start()
             if self.prefs.get("pad_remote"):
                 self.pad.start()
         with contextlib.suppress(Exception):
@@ -672,6 +676,7 @@ class Daemon:
 
     async def close(self) -> None:
         await self.nightly.close()
+        await self.tv_auto.close()
         if self.live:
             await self.live.close()
         if self.matchcheck:
@@ -1515,6 +1520,9 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
             "games": {"enabled": prefs["games"], "installed": d.steam.installed, "installing": d.steam_installing},
             # a game controller as the remote (and turning one on wakes the TV)
             "pad": {"enabled": prefs["pad_remote"], "connected": d.pad.connected},
+            # the TV on its own (mehd/tv/auto.py)
+            "tv_sleep_minutes": prefs["tv_sleep_minutes"],
+            "night_dim": prefs["night_dim"],
         }
 
     @app.get("/api/settings")
@@ -1637,7 +1645,7 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
         if "taglines" in values and values["taglines"] is not None:
             d.prefs.update(taglines=values["taglines"])
         for k in ("menu", "match_frame_rate", "audio_passthrough", "audio_channels", "sponsorblock",
-                  "screensaver", "screensaver_minutes", "animations", "held_pace"):
+                  "screensaver", "screensaver_minutes", "animations", "held_pace", "tv_sleep_minutes", "night_dim"):
             if values.get(k) is not None:
                 d.prefs.update(**{k: values[k]})
         if values.get("pad_remote") is not None:

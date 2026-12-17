@@ -62,6 +62,10 @@ class Prefs:
         "held_pace": "steady",
         "games": False,  # Games in the menu (Steam): off until he turns it on in Settings
         "pad_remote": True,  # a game controller works as the remote in MEH. and wakes the TV
+        # the TV off after this long with nothing playing (0: never), and dimmed from this time
+        # while something plays ("off": never): mehd/tv/auto.py
+        "tv_sleep_minutes": 60,
+        "night_dim": "00:00",
         "tv_picture_presets": None,  # {"night": {"backlight": 0}, ...}; None = mehd.tv.picture.PRESETS
         "match_autofix": False,  # Match check fixes the clear cases itself (off: it only reports; James's call)  # "off", "button" (Skip shows up), "auto" (sponsors skip themselves)  # "all" (Everything), "latest" (Latest season), "future" (Just new episodes)
     }
