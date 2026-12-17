@@ -116,7 +116,11 @@ class Steam:
         argv = [*self.command, *args]
         if shutil.which("systemd-run") and os.environ.get("XDG_RUNTIME_DIR"):
             unit = [f"--unit={UNIT}"] if "-gamepadui" in args else []
-            argv = ["systemd-run", "--user", "--collect", "--quiet", *unit, *argv]
+            # The user manager has no DISPLAY of its own (the kiosk's X session may never tell it):
+            # hand Steam the screen MEH. is on, or it exits at once.
+            env = [f"--setenv={k}={os.environ[k]}" for k in ("DISPLAY", "XAUTHORITY", "PULSE_SERVER")
+                   if os.environ.get(k)]
+            argv = ["systemd-run", "--user", "--collect", "--quiet", *unit, *env, *argv]
         log.info("steam: %s", shlex.join(argv))
         await asyncio.create_subprocess_exec(*argv, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.DEVNULL,
                                              stderr=asyncio.subprocess.DEVNULL, start_new_session=True)

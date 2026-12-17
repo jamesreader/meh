@@ -306,3 +306,29 @@ def test_reboot_only_where_allowed(tmp_path, monkeypatch):
         time.sleep(0.05)
     assert rebooted == [1]
 
+
+def test_steam_gets_the_screen_mehd_is_on(monkeypatch):
+    """The user manager has no DISPLAY on lilfucker: Steam started without one exited at once."""
+    import mehd.steam as steam_mod
+
+    seen = []
+
+    async def fake_exec(*argv, **kw):
+        seen.append(argv)
+
+        class P:
+            pass
+        return P()
+
+    monkeypatch.setenv("DISPLAY", ":0")
+    monkeypatch.setenv("XAUTHORITY", "/home/x/.Xauthority")
+    monkeypatch.setenv("XDG_RUNTIME_DIR", "/run/user/1000")
+    monkeypatch.setattr(steam_mod.shutil, "which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr(steam_mod.asyncio, "create_subprocess_exec", fake_exec)
+    s = steam_mod.Steam(Switcher(None), lambda front: None, ["flatpak", "run", steam_mod.FLATPAK_ID])
+    asyncio.run(s._launch("-gamepadui"))
+    argv = seen[0]
+    assert argv[:2] == ("systemd-run", "--user") and "--unit=meh-steam" in argv
+    assert "--setenv=DISPLAY=:0" in argv and "--setenv=XAUTHORITY=/home/x/.Xauthority" in argv
+    assert argv[-4:] == ("flatpak", "run", steam_mod.FLATPAK_ID, "-gamepadui")
+
