@@ -123,6 +123,7 @@ function Shell() {
 
   const onEvent = useCallback((e: DaemonEvent) => {
     if (e.type === "rebooting") setToast("Rebooting. Back in about a minute.");
+    if (e.type === "pad") setToast(`${e.name} connected.`);
     if (e.type === "switch") {
       const out = e.front !== null && e.front !== "meh" && e.front !== "mpv";
       setAway(out);

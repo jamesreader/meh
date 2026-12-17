@@ -42,6 +42,7 @@ from .voice.actions import VoiceActions
 from .voice.service import Voice
 from .state import Prefs, StateStore
 from . import steamlib
+from .pad import PadRemote
 from .steam import Steam
 from .titles import PlexIndex, TitleKey
 from .tv import NotOnInput, RokuTV, TvPicture
@@ -163,6 +164,7 @@ class SettingsPatch(BaseModel):
     animations: bool | None = None
     held_pace: Literal["slow", "steady", "quick", "speedup"] | None = None
     games: bool | None = None
+    pad_remote: bool | None = None
 
 
 class Hub:
@@ -247,6 +249,7 @@ class Daemon:
         self.switcher = switcher if switcher is not None else Switcher.from_env()
         self.steam = Steam(self.switcher, self._steam_front, list(settings.steam_cmd) or None)
         self.steam_installing: str | None = None  # the step Steam's install is on
+        self.pad = PadRemote(self._pad_gate, self._pad_switch, self._pad_connected)
         self.switch_button = SwitchButton(self.flip, self._learned, settings.remote_name,
                                           **({"listener_factory": listener_factory} if listener_factory else {}))
         self.voice = Voice(self.http, settings.stt_url, VoiceActions(self), self.events.broadcast,
@@ -272,11 +275,39 @@ class Daemon:
         self.switch_button.bind(self.prefs.get("switch_key"))
         if self.run_background:
             self.nightly.start()
+            if self.prefs.get("pad_remote"):
+                self.pad.start()
         with contextlib.suppress(Exception):
             if await self.display.recover():
                 log.info("display put back to its rate from before the last run stopped mid-play")
         if self.voice.available:
             self.talk_button.bind(self.prefs.get("talk_key"))
+
+    # ---- a game controller as the remote --------------------------------------------------------
+
+    async def _pad_gate(self) -> bool:
+        """The controller is MEH.'s remote only while MEH. (or its video) has the screen."""
+        try:
+            front = await asyncio.to_thread(self.switcher.front)
+        except Exception:
+            front = None
+        return front in ("meh", "mpv") or (front is None and not self.steam.active)
+
+    async def _pad_switch(self) -> None:
+        """The Xbox button in MEH.: over to Steam (when Games is on)."""
+        if self.steam.installed and self.prefs.get("games"):
+            await self.flip()
+
+    async def _pad_connected(self, name: str) -> None:
+        """A controller turned on: the TV wakes to the box (James: "waking the box/TV when a
+        controller is turned on and reconnects")."""
+        await self.events.broadcast({"type": "pad", "state": "connected", "name": name})
+        if self.tv:
+            try:
+                await self.tv.wake_to_input()
+                log.info("pad: %s connected: TV on, to the box's input", name)
+            except Exception as e:
+                log.warning("pad: couldn't wake the TV: %s", e)
 
     async def _talk_learned(self, code: int | None, error: str | None) -> None:
         if code is not None:
@@ -651,6 +682,7 @@ class Daemon:
             await self.reclinarr.close()
         await self.switch_button.close()
         await self.talk_button.close()
+        await self.pad.stop()
         await self.voice.close()
         if self.link_task:
             self.link_task.cancel()
@@ -1481,6 +1513,8 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
             "switch": {"key": key, "label": key_label(key), "learning": d.switch_button.learning},
             # Games in the menu: Steam installed and turned on in Settings (James)
             "games": {"enabled": prefs["games"], "installed": d.steam.installed, "installing": d.steam_installing},
+            # a game controller as the remote (and turning one on wakes the TV)
+            "pad": {"enabled": prefs["pad_remote"], "connected": d.pad.connected},
         }
 
     @app.get("/api/settings")
@@ -1606,6 +1640,12 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
                   "screensaver", "screensaver_minutes", "animations", "held_pace"):
             if values.get(k) is not None:
                 d.prefs.update(**{k: values[k]})
+        if values.get("pad_remote") is not None:
+            d.prefs.update(pad_remote=values["pad_remote"])
+            if values["pad_remote"] and d.run_background:
+                d.pad.start()
+            elif not values["pad_remote"]:
+                await d.pad.stop()
         if values.get("games") is not None:
             if values["games"] and not d.steam.installed:
                 raise HTTPException(409, "Steam isn't installed: POST /api/steam/install")

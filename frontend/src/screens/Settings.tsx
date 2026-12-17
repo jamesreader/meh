@@ -95,6 +95,8 @@ export function Settings({ sections, settings, onChange, server, toast }: Props)
   // Games: turning it on where Steam isn't installed asks first (James: "First enable prompts for install approval")
   const [installAsk, setInstallAsk] = useState(false);
   const games = settings.games ?? { enabled: false, installed: false, installing: null };
+  const pad = settings.pad ?? { enabled: false, connected: [] };
+  const togglePad = async () => onChange(await api.patchSettings({ pad_remote: !pad.enabled }));
   const toggleGames = async () => {
     if (games.installing) return;
     if (!games.enabled && !games.installed) setInstallAsk(true);
@@ -266,6 +268,17 @@ export function Settings({ sections, settings, onChange, server, toast }: Props)
             <Button focusKey="set:games" icon="gamepad" onPress={toggleGames}>
               {games.installing ? "Installing…" : games.enabled ? "On" : "Off"}
             </Button>
+          </section>
+
+          <section className="setting">
+            <div className="setting-text">
+              <h2>Game controller <span className="setting-now">{pad.enabled ? (pad.connected.length ? pad.connected.join(", ") : "None connected") : "Off"}</span></h2>
+              <p>
+                A controller works as the remote: D-pad or left stick to move, A is OK, B is Back, Start is Play/Pause,
+                and the Xbox button goes to Steam. Turning a controller on turns the TV on, to MEH. In Steam it's Steam's.
+              </p>
+            </div>
+            <Button focusKey="set:pad" icon="gamepad" onPress={togglePad}>{pad.enabled ? "On" : "Off"}</Button>
           </section>
 
           <section className="setting">

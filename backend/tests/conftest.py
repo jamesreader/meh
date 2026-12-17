@@ -361,3 +361,15 @@ def no_real_xrandr(monkeypatch):
         raise RuntimeError("no xrandr in tests")
 
     monkeypatch.setattr(mehd.display, "_xrandr", none)
+
+
+@pytest.fixture(autouse=True)
+def no_real_controllers(monkeypatch):
+    """Never read the test machine's game controllers or make a virtual keyboard on it."""
+    import mehd.pad
+
+    def no_keyboard():
+        raise OSError("no uinput in tests")
+
+    monkeypatch.setattr(mehd.pad, "pads", lambda: {})
+    monkeypatch.setattr(mehd.pad, "Keyboard", no_keyboard)
