@@ -107,6 +107,9 @@ def test_settings_taglines_and_switch_key(tmp_path):
         off = c.patch("/api/settings", json={"animations": False}).json()
         assert off["animations"] is False and off["menu"] == "side"  # nothing else changed
         assert c.get("/api/settings").json()["animations"] is False
+        assert s["held_pace"] == "steady"  # a held arrow keeps one pace unless asked to speed up
+        assert c.patch("/api/settings", json={"held_pace": "speedup"}).json()["held_pace"] == "speedup"
+        assert c.patch("/api/settings", json={"held_pace": "warp"}).status_code == 422
         assert c.patch("/api/settings", json={"switch_key": 103}).status_code == 400  # Up arrow is taken
         s = c.patch("/api/settings", json={"switch_key": 172}).json()
         assert s["switch"]["label"] == "Home page"

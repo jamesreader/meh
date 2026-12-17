@@ -1,7 +1,7 @@
 import { FocusContext, useFocusable } from "@noriginmedia/norigin-spatial-navigation";
 import { useEffect, useState } from "react";
 import { ApiError, api, useDaemonEvents } from "../api/client";
-import type { Channels, Passthrough, ReclinarrKindSettings, ReclinarrSettings, Section, Settings as SettingsT, TvMonitor, SponsorBlock, YouTubeStatus, MatchReport, VoiceStatus, Health, PictureChange, TvPicture } from "../api/types";
+import type { Channels, HeldPace, Passthrough, ReclinarrKindSettings, ReclinarrSettings, Section, Settings as SettingsT, TvMonitor, SponsorBlock, YouTubeStatus, MatchReport, VoiceStatus, Health, PictureChange, TvPicture } from "../api/types";
 import { Button } from "../components/Button";
 import { MainNav } from "../components/MainNav";
 import { startScreensaver } from "../components/Screensaver";
@@ -23,6 +23,7 @@ const LEARN_SECONDS = 15;
 const PASS: Record<Passthrough, string> = { off: "Off", dd: "Dolby Digital", ddp: "Dolby Digital Plus" };
 const CHANNELS: Record<Channels, string> = { auto: "Automatic", stereo: "Stereo", "5.1": "5.1", "7.1": "7.1" };
 const SPONSOR: Record<SponsorBlock, string> = { off: "Off", button: "Skip button", auto: "Skip automatically" };
+const HELD: Record<HeldPace, string> = { steady: "Steady", slow: "Slow", quick: "Quick", speedup: "Speeds up" };
 const TV_MONITOR: Record<TvMonitor, string> = { all: "Everything", latest: "Latest season", future: "Just new episodes" };
 const next = <T,>(xs: T[], cur: T): T => xs[(xs.indexOf(cur) + 1) % xs.length];
 const SAVER_WAITS = [2, 5, 10, 15, 30];
@@ -194,6 +195,7 @@ export function Settings({ sections, settings, onChange, server, toast }: Props)
   const toggleMenu = async () => onChange(await api.patchSettings({ menu: settings.menu === "top" ? "side" : "top" }));
   const clear = async () => onChange(await api.patchSettings({ switch_key: null }));
   const toggleAnimations = async () => onChange(await api.patchSettings({ animations: !settings.animations }));
+  const nextHeld = async () => onChange(await api.patchSettings({ held_pace: cycle(HELD, settings.held_pace ?? "steady") }));
   const toggleSaver = async () => onChange(await api.patchSettings({ screensaver: !settings.screensaver }));
   const nextWait = async () => onChange(await api.patchSettings({ screensaver_minutes: next(SAVER_WAITS, settings.screensaver_minutes) }));
   const toggleRate = async () => onChange(await api.patchSettings({ match_frame_rate: !settings.match_frame_rate }));
@@ -409,6 +411,16 @@ export function Settings({ sections, settings, onChange, server, toast }: Props)
               {settings.animations ? "On" : "Off"}
             </Button>
           </section>
+
+          {settings.animations && (
+            <section className="setting">
+              <div className="setting-text">
+                <h2>Held arrows <span className="setting-now">{HELD[settings.held_pace ?? "steady"]}</span></h2>
+                <p>How fast focus moves while you hold an arrow. Steady, slow and quick keep one pace (about 5, 4 and 8 moves a second); speeds up starts at 4 and works up to 8 the longer you hold.</p>
+              </div>
+              <Button focusKey="set:held" icon="remote" onPress={nextHeld}>{HELD[settings.held_pace ?? "steady"]}</Button>
+            </section>
+          )}
 
           <section className="setting">
             <div className="setting-text">

@@ -179,7 +179,7 @@ function find(id: string): MediaItem | undefined {
 
 let settings: Settings = {
   taglines: true, menu: "top", subtitle_languages: ["en"], match_frame_rate: false, audio_passthrough: "off",
-  audio_channels: "auto", sponsorblock: "button", screensaver: true, screensaver_minutes: 5, animations: true,
+  audio_channels: "auto", sponsorblock: "button", screensaver: true, screensaver_minutes: 5, animations: true, held_pace: "steady",
   switch: { key: null, label: null, learning: false },
 };
 
@@ -721,6 +721,7 @@ export const demoApi: Api = {
       ...(patch.screensaver !== undefined ? { screensaver: patch.screensaver } : {}),
       ...(patch.screensaver_minutes !== undefined ? { screensaver_minutes: patch.screensaver_minutes } : {}),
       ...(patch.animations !== undefined ? { animations: patch.animations } : {}),
+      ...(patch.held_pace !== undefined ? { held_pace: patch.held_pace } : {}),
       ...(patch.switch_key !== undefined ? { switch: { key: patch.switch_key, label: patch.switch_key ? "Home page" : null, learning: false } } : {}),
     };
     return later(settings, 10);

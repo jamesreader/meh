@@ -9,22 +9,29 @@
  * Held keys (James, same evening: "too fast... holding down an arrow... even more of a jump"): the
  * box repeats a held arrow 25 times a second, and each move cost the TV ~50 ms, so a hold moved
  * focus as fast as the box could manage and dropped half its frames, animations on or off. Now a
- * hold moves at a pace the eye can follow: one move per step, the step shortening the longer the
- * key is held, and each glide lasts the step plus one repeat so the screen never stops between
- * moves. The repeats in between are dropped. A tap is never dropped; only the browser's own
- * repeats are paced.
+ * hold moves at a pace the eye can follow: one move per step, each glide lasting the step plus one
+ * repeat so the screen never stops between moves, and the repeats in between dropped. A tap is
+ * never dropped; only the browser's own repeats are paced. The pace is a setting (Settings →
+ * Held arrows): one steady pace by default (James: "consistent instead of accelerating (or make
+ * it an option better yet)"), or speeding up the longer the key is held.
  */
 
 const SLIDE_MS = 300;
 const EASE_OUT = "cubic-bezier(0.25, 0.46, 0.45, 0.94)"; // ease-out quad: no snap at the start
-const HOLD_FIRST_MS = 230; // the first steps of a hold
-const HOLD_MIN_MS = 130; // after about ten steps
-const HOLD_SPEEDUP_MS = 10; // per step
+export type HeldPace = "slow" | "steady" | "quick" | "speedup";
+/** ms per step: [the first steps of a hold, the fastest, how much quicker each step gets] */
+const PACES: Record<HeldPace, [number, number, number]> = {
+  slow: [250, 250, 0],
+  steady: [180, 180, 0],
+  quick: [130, 130, 0],
+  speedup: [230, 130, 10], // fastest after about ten steps
+};
 const ARROWS = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
 
 let animations = true;
 let repeating = false;
-let glideMs = HOLD_FIRST_MS;
+let pace = PACES.steady;
+let glideMs = pace[0];
 
 /** Settings → System → Animations. Off: every move jumps straight there. */
 export function setAnimations(on: boolean): void {
@@ -32,6 +39,11 @@ export function setAnimations(on: boolean): void {
   document.documentElement.classList.toggle("no-anim", !on);
 }
 export const animationsOn = (): boolean => animations;
+
+/** Settings → Held arrows. */
+export function setHeldPace(p: HeldPace): void {
+  pace = PACES[p] ?? PACES.steady;
+}
 
 // Pacing a held arrow. Registered at load, before the navigator's own listener (both on window,
 // bubbling), so a dropped repeat never reaches it; screens that take arrows themselves (the
@@ -53,7 +65,7 @@ window.addEventListener("keydown", (e) => {
   lastRepeatAt = now;
   repeating = true;
   if (!animations) return; // Off: every repeat moves, as before
-  const step = Math.max(HOLD_MIN_MS, HOLD_FIRST_MS - HOLD_SPEEDUP_MS * holdSteps);
+  const step = Math.max(pace[1], pace[0] - pace[2] * holdSteps);
   if (now - lastMoveAt < step - repeatEvery / 2) {
     e.preventDefault();
     e.stopImmediatePropagation();

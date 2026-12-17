@@ -25,13 +25,13 @@ import { Title } from "./screens/Title";
 import { Channel, YouTube } from "./screens/YouTube";
 import { ArtworkPicker } from "./screens/ArtworkPicker";
 import { FixMatch } from "./screens/FixMatch";
-import { setAnimations } from "./nav/slide";
+import { setAnimations, setHeldPace } from "./nav/slide";
 
 type Boot = "splash" | "link" | "ready" | "down";
 
 const DEFAULT_SETTINGS: SettingsT = {
   taglines: true, menu: "top", subtitle_languages: ["en"], match_frame_rate: false, audio_passthrough: "off", sponsorblock: "button",
-  audio_channels: "auto", screensaver: true, screensaver_minutes: 5, animations: true, switch: { key: null, label: null, learning: false },
+  audio_channels: "auto", screensaver: true, screensaver_minutes: 5, animations: true, held_pace: "steady", switch: { key: null, label: null, learning: false },
 };
 const SPLASH_MIN_MS = 900;
 
@@ -56,6 +56,7 @@ function Shell() {
   const taglinesRef = useRef(taglines); // for event handlers that outlive a render
   taglinesRef.current = taglines;
   useEffect(() => setAnimations(settings.animations !== false), [settings.animations]);
+  useEffect(() => setHeldPace(settings.held_pace ?? "steady"), [settings.held_pace]);
   // which screen is up, for the frame probe's report (nav/frames.ts)
   const screenName = nav.top.route.name;
   useEffect(() => { document.documentElement.dataset.screen = screenName; }, [screenName]);
