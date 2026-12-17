@@ -1,8 +1,9 @@
-import { FocusContext, useFocusable } from "@noriginmedia/norigin-spatial-navigation";
+import { FocusContext, setFocus, useFocusable } from "@noriginmedia/norigin-spatial-navigation";
 import { useEffect, useState } from "react";
 import { ApiError, api, useDaemonEvents } from "../api/client";
 import type { Channels, HeldPace, Passthrough, ReclinarrKindSettings, ReclinarrSettings, Section, Settings as SettingsT, TvMonitor, SponsorBlock, YouTubeStatus, MatchReport, VoiceStatus, Health, PictureChange, TvPicture } from "../api/types";
 import { Button } from "../components/Button";
+import { Picker } from "../components/Picker";
 import { MainNav } from "../components/MainNav";
 import { startScreensaver } from "../components/Screensaver";
 import { PLAIN_TAGLINE, pickTagline, useCopy, useTaglines } from "../copy";
@@ -90,6 +91,15 @@ export function Settings({ sections, settings, onChange, server, toast }: Props)
   };
   const nav = useNav();
   const [health, setHealth] = useState<Health | null>(null);
+  const [rebootAsk, setRebootAsk] = useState(false);
+  // Games: turning it on where Steam isn't installed asks first (James: "First enable prompts for install approval")
+  const [installAsk, setInstallAsk] = useState(false);
+  const games = settings.games ?? { enabled: false, installed: false, installing: null };
+  const toggleGames = async () => {
+    if (games.installing) return;
+    if (!games.enabled && !games.installed) setInstallAsk(true);
+    else onChange(await api.patchSettings({ games: !games.enabled }));
+  };
   useEffect(() => {
     api.health().then(setHealth, () => undefined);
   }, []);
@@ -154,6 +164,8 @@ export function Settings({ sections, settings, onChange, server, toast }: Props)
   }, [learning]);
 
   useDaemonEvents((e) => {
+    if (e.type === "steam-install" && e.state === "done") toast("Steam is installed. Games is in the menu.");
+    if (e.type === "steam-install" && e.state === "failed") toast(`Steam didn't install: ${e.error ?? "no reason given"}`);
     if (e.type === "youtube-link") {
       const { type: _t, state, ...st } = e;
       setYt(st);
@@ -241,6 +253,19 @@ export function Settings({ sections, settings, onChange, server, toast }: Props)
               <Button focusKey="set:saverwait" icon="clock" onPress={nextWait}>{settings.screensaver_minutes} min</Button>
               <Button focusKey="set:saverpreview" icon="image" onPress={startScreensaver}>Preview now</Button>
             </div>
+          </section>
+
+          <section className="setting">
+            <div className="setting-text">
+              <h2>Games <span className="setting-now">{games.installing ? `Installing: ${games.installing}…` : games.enabled ? "On" : "Off"}</span></h2>
+              <p>
+                Steam's Big Picture, from Games in the menu. In Big Picture, Exit to desktop comes back to MEH.
+                {!games.installed && !games.installing && " Turning it on installs Steam first (from Flathub, about 1.5 GB)."}
+              </p>
+            </div>
+            <Button focusKey="set:games" icon="gamepad" onPress={toggleGames}>
+              {games.installing ? "Installing…" : games.enabled ? "On" : "Off"}
+            </Button>
           </section>
 
           <section className="setting">
@@ -436,7 +461,10 @@ export function Settings({ sections, settings, onChange, server, toast }: Props)
                 </p>
               )}
             </div>
-            <Button focusKey="set:health" icon="restart" onPress={() => void api.health().then(setHealth, () => undefined)}>Check again</Button>
+            <div className="setting-actions">
+              <Button focusKey="set:health" icon="restart" onPress={() => void api.health().then(setHealth, () => undefined)}>Check again</Button>
+              <Button focusKey="set:reboot" icon="power" onPress={() => setRebootAsk(true)}>Reboot</Button>
+            </div>
           </section>
 
           <section className="about">
@@ -445,6 +473,33 @@ export function Settings({ sections, settings, onChange, server, toast }: Props)
             <p className="muted">{copy("credit")}</p>
           </section>
         </Slide>
+        {installAsk && (
+          <Picker title="Install Steam?" onClose={() => {
+            setInstallAsk(false);
+            setFocus("set:games");
+          }} options={[
+            { id: 0, label: "Cancel", selected: false },
+            { id: 1, label: "Install Steam", detail: "From Flathub, about 1.5 GB. A few minutes; Games turns on when it's done.", selected: false },
+          ]} onPick={(o) => {
+            setInstallAsk(false);
+            setFocus("set:games");
+            if (o.id === 1) api.installSteam().then(() => toast("Installing Steam…"), () => toast("Steam didn't start installing."));
+          }} />
+        )}
+        {rebootAsk && (
+          // Cancel first: a stray OK on Reboot shouldn't take the box down
+          <Picker title="Reboot the box?" onClose={() => {
+            setRebootAsk(false);
+            setFocus("set:reboot");
+          }} options={[
+            { id: 0, label: "Cancel", selected: false },
+            { id: 1, label: "Reboot now", detail: "Whatever's playing stops. MEH. is back in about a minute.", selected: false },
+          ]} onPick={(o) => {
+            setRebootAsk(false);
+            if (o.id === 1) api.reboot().then(() => toast("Rebooting. Back in about a minute."), () => toast("The box didn't reboot."));
+            else setFocus("set:reboot");
+          }} />
+        )}
       </div>
     </FocusContext.Provider>
   );

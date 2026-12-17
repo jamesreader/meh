@@ -18,6 +18,7 @@ const PATHS = {
   remote: <><rect x="8" y="2.5" width="8" height="19" rx="3" /><circle cx="12" cy="8" r="1.6" /><path d="M10.5 13h3M10.5 16h3" /></>,
   close: <path d="M6.5 6.5l11 11M17.5 6.5l-11 11" />,
   home: <><path d="M4 11l8-6.5 8 6.5" /><path d="M6.5 9.5V19h11V9.5" /><path d="M10.5 19v-5h3v5" /></>,
+  power: <><path d="M12 3.5v8" /><path d="M7.2 6.3a7.5 7.5 0 1 0 9.6 0" /></>,
   franchise: <><rect x="8" y="3.5" width="12.5" height="13" rx="1.5" /><path d="M5.5 6.5v12a1 1 0 0 0 1 1H17" /><path d="M12.5 7.5v5l4-2.5z" fill="currentColor" /></>,
   gamepad: <><path d="M7.2 7.5h9.6a4.2 4.2 0 0 1 4.1 4.9l-.6 3.6a2.4 2.4 0 0 1-4.2 1.1l-1.7-2.1H9.6l-1.7 2.1a2.4 2.4 0 0 1-4.2-1.1l-.6-3.6a4.2 4.2 0 0 1 4.1-4.9z" /><path d="M8 10v3.4M6.3 11.7h3.4" /><circle cx="15.6" cy="10.8" r=".9" fill="currentColor" /><circle cx="17.4" cy="12.8" r=".9" fill="currentColor" /></>,
   film: <><rect x="4" y="4" width="16" height="16" rx="1.5" /><path d="M8 4v16M16 4v16M4 8h4M4 12h4M4 16h4M16 8h4M16 12h4M16 16h4" /></>,

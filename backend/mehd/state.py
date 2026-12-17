@@ -60,6 +60,7 @@ class Prefs:
         # a held arrow's pace: one steady pace (James: "consistent instead of accelerating (or make
         # it an option better yet)"), or speeding up the longer it's held
         "held_pace": "steady",
+        "games": False,  # Games in the menu (Steam): off until he turns it on in Settings
         "tv_picture_presets": None,  # {"night": {"backlight": 0}, ...}; None = mehd.tv.picture.PRESETS
         "match_autofix": False,  # Match check fixes the clear cases itself (off: it only reports; James's call)  # "off", "button" (Skip shows up), "auto" (sponsors skip themselves)  # "all" (Everything), "latest" (Latest season), "future" (Just new episodes)
     }

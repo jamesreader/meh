@@ -47,6 +47,16 @@ async def _run(*argv: str) -> int:
         return 127
 
 
+async def _run_out(argv: list[str]) -> tuple[int, str]:
+    try:
+        p = await asyncio.create_subprocess_exec(*argv, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE,
+                                                 stderr=asyncio.subprocess.STDOUT)
+        out, _ = await p.communicate()
+        return p.returncode or 0, out.decode(errors="replace")
+    except OSError as e:
+        return 127, str(e)
+
+
 class Steam:
     POLL_S = 1.5
     START_WAIT_S = 600.0  # Steam's first start updates itself before Big Picture shows
@@ -62,6 +72,30 @@ class Steam:
     @property
     def installed(self) -> bool:
         return bool(self.command)
+
+    async def install(self, on_step: Callable[[str], Awaitable[None]]) -> None:
+        """Flathub's Steam, for this user, and Steam's controller rules. James approves it first
+        (Settings > Games). RuntimeError with what went wrong."""
+        if not shutil.which("flatpak"):
+            raise RuntimeError("Flatpak isn't installed on this box")
+        steps = [
+            ("Adding Flathub", ["flatpak", "remote-add", "--user", "--if-not-exists", "flathub",
+                                "https://dl.flathub.org/repo/flathub.flatpakrepo"]),
+            ("Downloading Steam", ["flatpak", "install", "--user", "-y", "--noninteractive", "flathub", FLATPAK_ID]),
+        ]
+        for label, argv in steps:
+            await on_step(label)
+            code, out = await _run_out(argv)
+            if code:
+                raise RuntimeError(f"{label} failed: {out.strip()[-200:]}")
+        # Controllers: Steam's udev rules. Needs root; a box without passwordless sudo goes without.
+        await on_step("Setting up controllers")
+        code, out = await _run_out(["sudo", "-n", "apt-get", "install", "-y", "-q", "steam-devices"])
+        if code:
+            log.info("steam-devices not installed (%s): controllers may need it", out.strip()[-120:])
+        self.command = find_command()
+        if not self.command:
+            raise RuntimeError("Steam installed, but MEH. can't find it")
 
     @property
     def active(self) -> bool:

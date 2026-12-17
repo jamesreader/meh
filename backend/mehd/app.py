@@ -161,6 +161,7 @@ class SettingsPatch(BaseModel):
     screensaver_minutes: int | None = Field(None, ge=1, le=120)
     animations: bool | None = None
     held_pace: Literal["slow", "steady", "quick", "speedup"] | None = None
+    games: bool | None = None
 
 
 class Hub:
@@ -178,6 +179,21 @@ class Hub:
                 dead.append(ws)
         for ws in dead:
             self.sockets.discard(ws)
+
+
+async def reboot_box() -> None:
+    """systemctl reboot (logind lets the user on the TV's seat), sudo -n if it won't."""
+    await asyncio.sleep(1.5)  # the UI gets its "Rebooting" on screen first
+    for argv in (["systemctl", "reboot"], ["sudo", "-n", "systemctl", "reboot"]):
+        try:
+            p = await asyncio.create_subprocess_exec(*argv, stdout=asyncio.subprocess.DEVNULL,
+                                                     stderr=asyncio.subprocess.PIPE)
+            _, err = await p.communicate()
+            if p.returncode == 0:
+                return
+            log.warning("%s: %s", " ".join(argv), err.decode(errors="replace").strip()[:200])
+        except OSError as e:
+            log.warning("%s: %s", " ".join(argv), e)
 
 
 class Daemon:
@@ -229,6 +245,7 @@ class Daemon:
         self.later = WatchLater(self.state)
         self.switcher = switcher if switcher is not None else Switcher.from_env()
         self.steam = Steam(self.switcher, self._steam_front, list(settings.steam_cmd) or None)
+        self.steam_installing: str | None = None  # the step Steam's install is on
         self.switch_button = SwitchButton(self.flip, self._learned, settings.remote_name,
                                           **({"listener_factory": listener_factory} if listener_factory else {}))
         self.voice = Voice(self.http, settings.stt_url, VoiceActions(self), self.events.broadcast,
@@ -297,7 +314,7 @@ class Daemon:
         if front not in (None, "meh", "mpv"):
             await self.steam.back()
             target = "mpv" if playing and await self.show("mpv") else ("meh" if await self.show("meh") else None)
-        elif self.steam.installed:
+        elif self.steam.installed and self.prefs.get("games"):
             try:
                 await self.open_steam()
                 target = "steam"
@@ -1439,12 +1456,62 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
             "animations": prefs["animations"],
             "held_pace": prefs["held_pace"],
             "switch": {"key": key, "label": key_label(key), "learning": d.switch_button.learning},
-            "games": d.steam.installed,  # Steam is here: Games in the menu
+            # Games in the menu: Steam installed and turned on in Settings (James)
+            "games": {"enabled": prefs["games"], "installed": d.steam.installed, "installing": d.steam_installing},
         }
 
     @app.get("/api/settings")
     async def get_settings() -> dict[str, Any]:
         return settings_view()
+
+    @app.post("/api/system/reboot")
+    async def system_reboot() -> dict[str, Any]:
+        """Settings > System > Reboot (James: "Probably need a reboot the PC option"). Whatever is
+        playing stops first, so Plex keeps its resume point; the box comes back to MEH. by itself."""
+        d = daemon()
+        if not d.settings.allow_reboot:
+            raise HTTPException(409, "rebooting isn't allowed here")
+        if d.session is not None and not d.session.ended:
+            with contextlib.suppress(Exception):
+                await d.session.end()
+        log.warning("reboot asked for from the UI")
+        await d.events.broadcast({"type": "rebooting"})
+        d.spawn(reboot_box(), "reboot")
+        return {"ok": True}
+
+    @app.post("/api/steam/install")
+    async def steam_install() -> dict[str, Any]:
+        """Settings > Games, turned on where Steam isn't installed, once he says yes: install it
+        (Flathub, a few minutes), then Games is on."""
+        d = daemon()
+        if d.steam.installed:
+            d.prefs.update(games=True)
+            await d.events.broadcast({"type": "settings", **settings_view()})
+            return {"state": "installed"}
+        if d.steam_installing:
+            return {"state": "installing"}
+
+        async def step(label: str) -> None:
+            d.steam_installing = label
+            await d.events.broadcast({"type": "steam-install", "state": "installing", "step": label})
+            await d.events.broadcast({"type": "settings", **settings_view()})
+
+        async def run() -> None:
+            try:
+                await d.steam.install(step)
+                d.prefs.update(games=True)
+                log.info("Steam installed")
+                result: dict[str, Any] = {"type": "steam-install", "state": "done"}
+            except Exception as e:
+                log.warning("Steam install failed: %s", e)
+                result = {"type": "steam-install", "state": "failed", "error": str(e)}
+            d.steam_installing = None
+            await d.events.broadcast(result)
+            await d.events.broadcast({"type": "settings", **settings_view()})
+
+        d.steam_installing = "Starting"
+        d.spawn(run(), "steam-install")
+        return {"state": "installing"}
 
     @app.get("/api/steam")
     async def steam_status() -> dict[str, Any]:
@@ -1469,6 +1536,10 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
                   "screensaver", "screensaver_minutes", "animations", "held_pace"):
             if values.get(k) is not None:
                 d.prefs.update(**{k: values[k]})
+        if values.get("games") is not None:
+            if values["games"] and not d.steam.installed:
+                raise HTTPException(409, "Steam isn't installed: POST /api/steam/install")
+            d.prefs.update(games=values["games"])
         if "switch_key" in values:
             code = values["switch_key"]
             if code is not None and is_reserved(code):

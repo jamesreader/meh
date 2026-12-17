@@ -228,7 +228,8 @@ def test_games_opens_big_picture_and_exit_to_desktop_brings_meh_back(tmp_path, m
     settings = Settings(state_dir=tmp_path / "state", ui_dir=None, mpv_socket=tmp_path / "mpv.sock",
                         mpv_bin=str(tmp_path / "no-such-mpv"), steam_cmd=("steam",))
     with TestClient(create_app(settings, switcher=Switcher(ws), listener_factory=NoListener)) as c:
-        assert c.get("/api/settings").json()["games"] is True
+        assert c.get("/api/settings").json()["games"] == {"enabled": False, "installed": True, "installing": None}
+        assert c.patch("/api/settings", json={"games": True}).json()["games"]["enabled"] is True
         assert c.post("/api/steam").json() == {"opened": "starting"} and launched == [("-gamepadui",)]
         assert c.get("/api/steam").json()["active"] is True
         idle = c.get("/api/idle").json()
@@ -256,6 +257,52 @@ def test_games_opens_big_picture_and_exit_to_desktop_brings_meh_back(tmp_path, m
 
 def test_no_steam_no_games(tmp_path):
     with make(tmp_path, FakeWindows(MEH)) as c:
-        assert c.get("/api/settings").json()["games"] is False
+        assert c.get("/api/settings").json()["games"] == {"enabled": False, "installed": False, "installing": None}
         assert c.post("/api/steam").status_code == 404
+        assert c.patch("/api/settings", json={"games": True}).status_code == 409  # install first, with his yes
+
+
+def test_turning_games_on_installs_steam_after_the_yes(tmp_path, monkeypatch):
+    import mehd.steam as steam_mod
+
+    ran: list[list[str]] = []
+
+    async def fake_run_out(argv):
+        ran.append(argv)
+        return 0, ""
+
+    monkeypatch.setattr(steam_mod, "_run_out", fake_run_out)
+    monkeypatch.setattr(steam_mod.shutil, "which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr(steam_mod, "find_command", lambda: ["flatpak", "run", steam_mod.FLATPAK_ID])
+    with make(tmp_path, FakeWindows(MEH)) as c:
+        assert c.post("/api/steam/install").json() == {"state": "installing"}
+        for _ in range(100):
+            g = c.get("/api/settings").json()["games"]
+            if g["installed"] and not g["installing"]:
+                break
+            time.sleep(0.02)
+        assert g == {"enabled": True, "installed": True, "installing": None}
+        assert ["flatpak", "install", "--user", "-y", "--noninteractive", "flathub", steam_mod.FLATPAK_ID] in ran
+        assert c.post("/api/steam/install").json() == {"state": "installed"}
+
+
+def test_reboot_only_where_allowed(tmp_path, monkeypatch):
+    import mehd.app as app_mod
+
+    rebooted = []
+
+    async def fake_reboot():
+        rebooted.append(1)
+
+    monkeypatch.setattr(app_mod, "reboot_box", fake_reboot)
+    with make(tmp_path, FakeWindows(MEH)) as c:
+        assert c.post("/api/system/reboot").status_code == 409  # a test's Settings never reboots
+    settings = Settings(state_dir=tmp_path / "state2", ui_dir=None, mpv_socket=tmp_path / "mpv.sock",
+                        mpv_bin=str(tmp_path / "no-such-mpv"), allow_reboot=True)
+    with TestClient(create_app(settings, switcher=Switcher(FakeWindows(MEH)), listener_factory=NoListener)) as c:
+        with c.websocket_connect("/api/events") as ws:
+            assert c.post("/api/system/reboot").json() == {"ok": True}
+            assert ws.receive_json() == {"type": "rebooting"}
+        time.sleep(0.05)
+    assert rebooted == [1]
 

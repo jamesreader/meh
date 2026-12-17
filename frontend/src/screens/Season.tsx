@@ -33,7 +33,8 @@ function EpisodeRow({ ep, focusKey, onPlay, onUp }: {
     },
   });
   return (
-    <div ref={ref} className={`episode${focused ? " focused" : ""}`} onClick={() => onPlay(ep)}>
+    <div ref={ref} className={`episode${focused ? " focused" : ""}${ep.watched && !(ep.progress > 0) ? " watched" : ""}`}
+      onClick={() => onPlay(ep)}>
       <div className="episode-still">
         {ep.still ? <img src={ep.still} alt="" loading="lazy" /> : <div className="card-placeholder">{ep.index}</div>}
         {ep.progress > 0 && <div className="card-progress"><div style={{ width: `${Math.round(ep.progress * 100)}%` }} /></div>}

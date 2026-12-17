@@ -217,6 +217,8 @@ export const liveApi = {
     call<Settings>("/api/settings", json("PATCH", patch)),
   switchStatus: () => call<SwitchStatus>("/api/switch"),
   flip: () => call<{ front: string | null }>("/api/switch", { method: "POST" }),
+  reboot: () => call<{ ok: boolean }>("/api/system/reboot", { method: "POST" }),
+  installSteam: () => call<{ state: "installing" | "installed" }>("/api/steam/install", { method: "POST" }),
   openSteam: () => call<{ opened: "shown" | "opening" | "starting" }>("/api/steam", { method: "POST" }),
   learnSwitch: () => call<Settings>("/api/switch/learn", { method: "POST" }),
   cancelLearn: () => call<Settings>("/api/switch/learn", { method: "DELETE" }),

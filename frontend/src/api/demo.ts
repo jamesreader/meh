@@ -198,7 +198,7 @@ function find(id: string): MediaItem | undefined {
 let settings: Settings = {
   taglines: true, menu: "top", subtitle_languages: ["en"], match_frame_rate: false, audio_passthrough: "off",
   audio_channels: "auto", sponsorblock: "button", screensaver: true, screensaver_minutes: 5, animations: true, held_pace: "steady",
-  switch: { key: null, label: null, learning: false }, games: true,
+  switch: { key: null, label: null, learning: false }, games: { enabled: true, installed: true, installing: null },
 };
 
 // ---- YouTube, demo-style: made-up videos, a sign-in that "works" after a few seconds ----------
@@ -736,6 +736,7 @@ export const demoApi: Api = {
     settings = {
       ...settings,
       ...(patch.taglines !== undefined ? { taglines: patch.taglines } : {}),
+      ...(patch.games !== undefined ? { games: { enabled: patch.games, installed: true, installing: null } } : {}),
       ...(patch.menu !== undefined ? { menu: patch.menu } : {}),
       ...(patch.match_frame_rate !== undefined ? { match_frame_rate: patch.match_frame_rate } : {}),
       ...(patch.audio_passthrough !== undefined ? { audio_passthrough: patch.audio_passthrough } : {}),
@@ -751,6 +752,8 @@ export const demoApi: Api = {
   },
   switchStatus: () => later({ available: false, front: null, running: [], key: settings.switch.key, label: settings.switch.label }),
   flip: () => later({ front: null }),
+  reboot: () => later({ ok: true }),
+  installSteam: () => later({ state: "installed" as const }),
   openSteam: () => later({ opened: "starting" as const }),
   learnSwitch: () => {
     settings = { ...settings, switch: { ...settings.switch, learning: true } };

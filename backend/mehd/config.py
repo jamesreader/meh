@@ -45,6 +45,8 @@ class Settings:
     # Steam Big Picture (Games in the menu): the command that runs Steam; empty = no Games. from_env
     # takes MEH_STEAM_CMD, else finds Flathub's Steam or `steam`.
     steam_cmd: tuple[str, ...] = ()
+    # Settings > System > Reboot reboots this machine: only a real run (from_env), never a test's Settings
+    allow_reboot: bool = False
     webhook_listen: str | None = None
     webhook_token: str | None = field(default=None, repr=False)
 
@@ -73,6 +75,7 @@ class Settings:
             llm_url=os.environ.get("MEH_LLM_URL") or None,
             llm_model=os.environ.get("MEH_LLM_MODEL") or "default",
             steam_cmd=tuple(find_steam() or ()),
+            allow_reboot=os.environ.get("MEH_ALLOW_REBOOT", "1") != "0",
             webhook_listen=os.environ.get("MEH_WEBHOOK_LISTEN") or None,
             webhook_token=os.environ.get("MEH_WEBHOOK_TOKEN") or None,
             stt_url=os.environ.get("MEH_STT_URL") or None,

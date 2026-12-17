@@ -38,7 +38,9 @@ function EpisodeCard({ ep, focusKey, upNext, onPlay, onFocusEp, onUp }: {
     },
   });
   return (
-    <div className="card-wrap card-landscape show-ep" onClick={() => onPlay(ep)}>
+    // watched ones dimmed, like a franchise's films (James), unless it's the one up or half-rewatched
+    <div className={`card-wrap card-landscape show-ep${ep.watched && !upNext && !(ep.progress > 0) ? " card-dim" : ""}`}
+      onClick={() => onPlay(ep)}>
       <div ref={ref} className={`card${focused ? " focused" : ""}`} aria-label={ep.episode_title || ep.title}>
         {ep.still ? <img src={ep.still} alt="" loading="lazy" decoding="async" /> : <div className="card-placeholder">{ep.index}</div>}
         {upNext && <div className="show-ep-next">Up next</div>}

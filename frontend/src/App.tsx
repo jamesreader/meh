@@ -121,6 +121,7 @@ function Shell() {
   }, []);
 
   const onEvent = useCallback((e: DaemonEvent) => {
+    if (e.type === "rebooting") setToast("Rebooting. Back in about a minute.");
     if (e.type === "switch") {
       const out = e.front !== null && e.front !== "meh" && e.front !== "mpv";
       setAway(out);
@@ -257,7 +258,7 @@ function Shell() {
   return (
     <TaglinesContext.Provider value={taglines}>
       <MenuContext.Provider value={settings.menu}>
-       <GamesContext.Provider value={settings.games ? openGames : null}>
+       <GamesContext.Provider value={settings.games?.enabled && settings.games.installed ? openGames : null}>
         <div className={`app menu-${settings.menu}`}>
           {screen}
           {toast && <div className="toast">{toast}</div>}
