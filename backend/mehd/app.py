@@ -12,7 +12,7 @@ from typing import Any, Literal
 import httpx
 from fastapi import FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi import Path as PathParam
-from fastapi.responses import JSONResponse, RedirectResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -41,6 +41,7 @@ from .remote import SwitchButton, TalkButton, is_reserved, key_label
 from .voice.actions import VoiceActions
 from .voice.service import Voice
 from .state import Prefs, StateStore
+from . import steamlib
 from .steam import Steam
 from .titles import PlexIndex, TitleKey
 from .tv import NotOnInput, RokuTV, TvPicture
@@ -305,6 +306,13 @@ class Daemon:
             with contextlib.suppress(Exception):
                 await self.mpv.set("pause", True)
         return await self.steam.open()
+
+    async def play_game(self, appid: int) -> str:
+        """Games: one of his installed games, straight in (MEH.'s video paused first)."""
+        if self.session is not None and not self.session.ended and not self.session.paused:
+            with contextlib.suppress(Exception):
+                await self.mpv.set("pause", True)
+        return await self.steam.play(appid)
 
     async def flip(self) -> str | None:
         """The switch button. Steam (or a game, or Plex HTPC) in front: MEH. again, its video if one
@@ -1512,6 +1520,53 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
         d.steam_installing = "Starting"
         d.spawn(run(), "steam-install")
         return {"state": "installing"}
+
+    @app.get("/api/steam/games")
+    async def steam_games() -> dict[str, Any]:
+        """The Games page: his installed games, the one played last first."""
+        d = daemon()
+        if not d.steam.installed:
+            raise HTTPException(404, "Steam isn't installed")
+        root = steamlib.find_root()
+        games = await asyncio.to_thread(steamlib.games, root) if root else []
+        return {"items": [steamlib.item(g) for g in games],
+                "signed_in": bool(root) and await asyncio.to_thread(steamlib.signed_in, root)}
+
+    @app.post("/api/steam/games/{appid}")
+    async def steam_play(appid: int) -> dict[str, Any]:
+        d = daemon()
+        if not d.steam.installed:
+            raise HTTPException(404, "Steam isn't installed")
+        return {"launched": await d.play_game(appid)}
+
+    @app.get("/api/steam/art/{appid}/{kind}")
+    async def steam_art(appid: int, kind: str) -> Response:
+        """A game's art: Steam's library cache, else Steam's CDN (kept, and a miss remembered a day)."""
+        if kind not in steamlib.ART:
+            raise HTTPException(404)
+        d = daemon()
+        root = steamlib.find_root()
+        if root and (p := await asyncio.to_thread(steamlib.local_art, root, appid, kind)):
+            return FileResponse(p, headers={"Cache-Control": "max-age=86400"})
+        cache = d.settings.state_dir / "steam-art"
+        file = steamlib.ART[kind]
+        kept = cache / f"{appid}_{file}"
+        miss = cache / f"{appid}_{file}.none"
+        if kept.exists():
+            return FileResponse(kept, headers={"Cache-Control": "max-age=86400"})
+        if miss.exists() and time.time() - miss.stat().st_mtime < 86400:
+            raise HTTPException(404)
+        cache.mkdir(parents=True, exist_ok=True)
+        for url in steamlib.CDN:
+            try:
+                r = await d.http.get(url.format(appid=appid, file=file))
+            except httpx.HTTPError:
+                continue
+            if r.status_code == 200 and r.headers.get("content-type", "").startswith("image/") and r.content:
+                kept.write_bytes(r.content)
+                return FileResponse(kept, headers={"Cache-Control": "max-age=86400"})
+        miss.touch()
+        raise HTTPException(404)
 
     @app.get("/api/steam")
     async def steam_status() -> dict[str, Any]:

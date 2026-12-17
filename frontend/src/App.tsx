@@ -23,6 +23,7 @@ import { Screensaver } from "./components/Screensaver";
 import { LoadingOverlay } from "./components/LoadingOverlay";
 import { beginLoading, failLoading, lookOf, startKicker, wasCancelled } from "./player/loading";
 import { Title } from "./screens/Title";
+import { Games } from "./screens/Games";
 import { Franchise } from "./screens/Franchise";
 import { Channel, YouTube } from "./screens/YouTube";
 import { ArtworkPicker } from "./screens/ArtworkPicker";
@@ -250,6 +251,7 @@ function Shell() {
     else if (r.name === "artwork") screen = <ArtworkPicker key={key} id={r.id} kind={r.kind} title={r.title} toast={setToast} />;
     else if (r.name === "match") screen = <FixMatch key={key} id={r.id} title={r.title} year={r.year} toast={setToast} />;
     else if (r.name === "youtube") screen = <YouTube key={key} sections={sections} startPark={startPark} />;
+    else if (r.name === "games") screen = <Games key={key} sections={sections} openSteam={openGames} toast={setToast} />;
     else if (r.name === "matchcheck") screen = <MatchReview key={key} toast={setToast} />;
     else if (r.name === "channel") screen = <Channel key={key} id={r.id} title={r.title} />;
     else if (r.name === "player") screen = <Player key={key} toast={setToast} />;
@@ -258,7 +260,7 @@ function Shell() {
   return (
     <TaglinesContext.Provider value={taglines}>
       <MenuContext.Provider value={settings.menu}>
-       <GamesContext.Provider value={settings.games?.enabled && settings.games.installed ? openGames : null}>
+       <GamesContext.Provider value={!!(settings.games?.enabled && settings.games.installed)}>
         <div className={`app menu-${settings.menu}`}>
           {screen}
           {toast && <div className="toast">{toast}</div>}

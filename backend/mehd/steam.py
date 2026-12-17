@@ -7,6 +7,9 @@ game). Steam's own "Exit to desktop" brings MEH. back: Big Picture's window goes
 desktop window (no use on a TV) is left behind MEH. Quitting Steam does the same. Steam keeps
 running behind MEH., so going back to Games is quick.
 
+A game started from MEH.'s Games page (James: "direct launching an installed game from MEH.") goes
+straight in, and closing it brings MEH. back, not Big Picture.
+
 Steam runs in its own systemd user unit, so a deploy restarting mehd never takes a game down with it.
 The command is MEH_STEAM_CMD when set, else Flathub's Steam if installed, else `steam` on the PATH.
 """
@@ -61,6 +64,7 @@ class Steam:
     POLL_S = 1.5
     START_WAIT_S = 600.0  # Steam's first start updates itself before Big Picture shows
     GONE_AFTER_S = 30.0  # no Steam process this long after asking: it didn't start
+    GAME_GONE_S = 5.0  # a game from MEH. with no window this long is over (a launcher may hand over to the game)
 
     def __init__(self, switcher: Switcher, on_front: Callable[[str], Awaitable[None]],
                  command: list[str] | None = None):
@@ -68,6 +72,7 @@ class Steam:
         self.on_front = on_front  # "steam" when it has the screen, "meh" when MEH. is back
         self.command = command
         self.watcher: asyncio.Task | None = None
+        self.game: int | None = None  # the game MEH. started (its close brings MEH. back)
 
     @property
     def installed(self) -> bool:
@@ -139,27 +144,62 @@ class Steam:
         else:
             await self._launch("-gamepadui")
             how = "starting"
+        self.game = None
         if not self.active:
             self.watcher = asyncio.create_task(self._watch(), name="steam-watch")
         await self.on_front("steam")
         return how
+
+    async def play(self, appid: int) -> str:
+        """Start an installed game: "launching" (Steam was running) or "starting" (Steam first)."""
+        if not self.command:
+            raise LookupError("Steam isn't installed")
+        url = f"steam://rungameid/{appid}"
+        if await self.running():
+            await self._launch(url)
+            how = "launching"
+        else:
+            await self._launch("-gamepadui", url)
+            how = "starting"
+        self.game = appid
+        if not self.active:
+            self.watcher = asyncio.create_task(self._watch(), name="steam-watch")
+        await self.on_front("steam")
+        return how
+
+    async def _front(self) -> str | None:
+        try:
+            return await asyncio.to_thread(self.switcher.front)
+        except Exception:
+            return None
 
     async def back(self) -> None:
         """MEH. takes the screen back (the switch button): Steam stays running behind it."""
         if self.watcher and not self.watcher.done():
             self.watcher.cancel()
         self.watcher = None
+        self.game = None
 
     async def _watch(self) -> None:
         loop = asyncio.get_running_loop()
         started = loop.time()
         seen = False
+        game_seen: float | None = None  # when a game's window was last up
         try:
             while True:
                 await asyncio.sleep(self.POLL_S)
                 found = await self._windows()
-                up = "steam" in found or "game" in found
-                if up:
+                # a game: one Steam named (steam_app_<id>), or a window none of ours in front (native games)
+                if "game" in found or await self._front() == "other":
+                    seen = True
+                    game_seen = loop.time()
+                    continue
+                if self.game is not None and game_seen is not None:
+                    if loop.time() - game_seen < self.GAME_GONE_S:
+                        continue
+                    log.info("steam: game %s closed: MEH. again", self.game)
+                    break
+                if "steam" in found:
                     seen = True
                     continue
                 waited = loop.time() - started
@@ -174,6 +214,7 @@ class Steam:
         except Exception:
             log.exception("steam watcher failed")
         self.watcher = None
+        self.game = None
         with contextlib.suppress(Exception):
             await asyncio.to_thread(self.switcher.show, "meh")
         await self.on_front("meh")

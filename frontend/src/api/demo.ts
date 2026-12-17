@@ -381,6 +381,16 @@ function demoListen(said = "search for dune") {
   }, 100);
 }
 
+const game = (appid: string, title: string, subtitle: string, progress = 0): MediaItem => ({
+  source: "steam", id: `steam:${appid}`, type: "game", title, subtitle, summary: "", year: null,
+  poster: null, still: null, backdrop: null, duration_ms: 0, view_offset_ms: 0, progress, watched: false,
+});
+const DEMO_GAMES: MediaItem[] = [
+  game("1245620", "ELDEN RING", "Played yesterday · 60 GB"),
+  game("413150", "Stardew Valley", "Played 4 days ago · 1 GB"),
+  game("1145360", "Hades", "Downloading · 25%", 0.25),
+];
+
 export const demoApi: Api = {
   health: () => later({
     ok: false, version: "0.1.0", build: "86fd778", uptime_s: 26000, memory_mb: 142, free_gb: 61.4,
@@ -754,6 +764,8 @@ export const demoApi: Api = {
   flip: () => later({ front: null }),
   reboot: () => later({ ok: true }),
   installSteam: () => later({ state: "installed" as const }),
+  steamGames: () => later({ signed_in: true, items: DEMO_GAMES }),
+  playGame: (_appid: string) => later({ launched: "launching" as const }),
   openSteam: () => later({ opened: "starting" as const }),
   learnSwitch: () => {
     settings = { ...settings, switch: { ...settings.switch, learning: true } };

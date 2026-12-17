@@ -1,5 +1,5 @@
 export interface MediaItem {
-  source: "plex" | "youtube" | "reclinarr";
+  source: "plex" | "youtube" | "reclinarr" | "steam";
   id: string;
   type: string; // movie, show, season, episode, clip (an extra), video (YouTube)
   title: string;

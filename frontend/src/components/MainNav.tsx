@@ -8,16 +8,14 @@ import { Icon, type IconName } from "./Icon";
 /** Which main menu the browse screens show: Plex's left-hand menu, or a bar of tabs across the top. */
 export type MenuStyle = "side" | "top";
 export const MenuContext = createContext<MenuStyle>("top");
-/** Games in the menu (Steam is on the box): what pressing it does, or null for no Games. */
-export const GamesContext = createContext<(() => void) | null>(null);
+/** Games in the menu: Steam is installed and he's turned it on in Settings. */
+export const GamesContext = createContext(false);
 
 interface Dest {
   key: string;
   label: string;
   icon: IconName;
   route: Route;
-  /** Not a screen: pressing it does this (Games hands the TV to Steam). */
-  action?: () => void;
 }
 
 /** The focus key of a destination's item in the main menu, for the style in use. */
@@ -38,7 +36,7 @@ export function useReselect(dest: string, handler: () => void): void {
   }, [dest]);
 }
 
-function destinations(sections: Section[], games: (() => void) | null): Dest[] {
+function destinations(sections: Section[], games: boolean): Dest[] {
   return [
     { key: "home", label: "Home", icon: "home", route: { name: "home" } },
     ...sections.map((s): Dest => ({
@@ -46,7 +44,7 @@ function destinations(sections: Section[], games: (() => void) | null): Dest[] {
       route: { name: "library", sectionId: s.id, title: s.title, kind: s.type },
     })),
     { key: "youtube", label: "YouTube", icon: "youtube", route: { name: "youtube" } },
-    ...(games ? [{ key: "games", label: "Games", icon: "gamepad" as IconName, route: { name: "home" } as Route, action: games }] : []),
+    ...(games ? [{ key: "games", label: "Games", icon: "gamepad" as IconName, route: { name: "games" } as Route }] : []),
     { key: "search", label: "Search", icon: "search", route: { name: "search" } },
     { key: "settings", label: "Settings", icon: "gear", route: { name: "settings" } },
   ];
@@ -130,7 +128,7 @@ function TopNav({ sections, current, rightOf, below }: {
           {dests.map((t, i) => (
             <Tab key={t.key} label={t.label} icon={ICON_TABS.has(t.key) ? t.icon : undefined} active={current === t.key}
               focusKey={`tab:${t.key}`} onArrowPress={arrow(i === dests.length - 1)}
-              onPress={() => (t.action ? t.action() : current === t.key ? reselect(t.key) : nav.root(t.route, `tab:${t.key}`))} />
+              onPress={() => (current === t.key ? reselect(t.key) : nav.root(t.route, `tab:${t.key}`))} />
           ))}
         </div>
         <Clock />
@@ -162,7 +160,7 @@ function SideNav({ sections, current }: { sections: Section[]; current: string }
   const settings = dests.pop()!;
   const item = (d: Dest) => (
     <SideItem key={d.key} dest={d} active={current === d.key} focusKey={`side:${d.key}`}
-      onPress={() => (d.action ? d.action() : current === d.key ? reselect(d.key) : nav.root(d.route, `side:${d.key}`))} />
+      onPress={() => (current === d.key ? reselect(d.key) : nav.root(d.route, `side:${d.key}`))} />
   );
   return (
     <FocusContext.Provider value={focusKey}>

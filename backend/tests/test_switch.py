@@ -255,6 +255,56 @@ def test_games_opens_big_picture_and_exit_to_desktop_brings_meh_back(tmp_path, m
         assert c.get("/api/steam").json()["active"] is False
 
 
+
+def test_a_game_from_meh_goes_straight_in_and_closing_it_brings_meh_back(tmp_path, monkeypatch):
+    """James: "direct launching an installed game from MEH." Its close comes back to MEH., not Big Picture."""
+    import mehd.steam as steam_mod
+
+    launched: list[tuple[str, ...]] = []
+
+    async def fake_launch(self, *args):
+        launched.append(args)
+        ws.wins = [MEH, BIG_PICTURE]
+        ws.active_id = BIG_PICTURE.id
+
+    async def running(self):
+        return bool(launched)
+
+    monkeypatch.setattr(steam_mod.Steam, "_launch", fake_launch)
+    monkeypatch.setattr(steam_mod.Steam, "running", running)
+    monkeypatch.setattr(steam_mod.Steam, "POLL_S", 0.02)
+    monkeypatch.setattr(steam_mod.Steam, "GAME_GONE_S", 0.1)
+    ws = FakeWindows(MEH)
+    settings = Settings(state_dir=tmp_path / "state", ui_dir=None, mpv_socket=tmp_path / "mpv.sock",
+                        mpv_bin=str(tmp_path / "no-such-mpv"), steam_cmd=("steam",))
+    with TestClient(create_app(settings, switcher=Switcher(ws), listener_factory=NoListener)) as c:
+        assert c.post("/api/steam/games/1245620").json() == {"launched": "starting"}
+        assert launched == [("-gamepadui", "steam://rungameid/1245620")]
+        time.sleep(0.1)
+        assert c.get("/api/steam").json()["active"] is True  # Big Picture first: still waiting on the game
+        native = Window(0xA00001, ("eldenring.exe", "eldenring.exe"), "ELDEN RING")  # a class Steam didn't name
+        ws.wins = [MEH, BIG_PICTURE, native]
+        ws.active_id = native.id
+        time.sleep(0.1)
+        ws.wins = [MEH, BIG_PICTURE]  # a launcher handing over: a moment with no game
+        ws.active_id = BIG_PICTURE.id
+        time.sleep(0.04)
+        ws.wins = [MEH, BIG_PICTURE, GAME]
+        ws.active_id = GAME.id
+        time.sleep(0.1)
+        assert c.get("/api/steam").json()["active"] is True and ws.active_id == GAME.id
+        ws.wins = [MEH, BIG_PICTURE]  # quit the game: Steam puts Big Picture up, MEH. takes the screen
+        ws.active_id = BIG_PICTURE.id
+        for _ in range(100):
+            if not c.get("/api/steam").json()["active"]:
+                break
+            time.sleep(0.02)
+        assert c.get("/api/steam").json()["active"] is False and ws.active_id == MEH.id
+        # Steam already running: just the game
+        assert c.post("/api/steam/games/413150").json() == {"launched": "launching"}
+        assert launched[-1] == ("steam://rungameid/413150",)
+
+
 def test_no_steam_no_games(tmp_path):
     with make(tmp_path, FakeWindows(MEH)) as c:
         assert c.get("/api/settings").json()["games"] == {"enabled": False, "installed": False, "installing": None}
