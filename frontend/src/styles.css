@@ -149,7 +149,7 @@ h1, h2, h3 { margin: 0; }
 .row h2 { font-size: 1.5rem; font-weight: 650; margin: 1.6rem var(--gutter) 0.2rem; }
 .row-track {
   overflow: clip;
-  padding: 1.2rem var(--gutter);
+  padding: 1.45rem var(--gutter); /* room for the focused card's zoom and its ring */
   scroll-padding-inline: var(--gutter);
 }
 .row-track > .slide { display: flex; gap: 1.4rem; width: max-content; }
@@ -169,7 +169,7 @@ h1, h2, h3 { margin: 0; }
 .card-landscape .card { aspect-ratio: 16 / 9; }
 .card img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .card.focused {
-  transform: scale(1.08);
+  transform: scale(1.13); /* James, 2026-12-16: "a bit larger" (was 1.08) */
   box-shadow: 0 0 0 0.22rem var(--accent), 0 1.2rem 2.4rem rgb(0 0 0 / 0.6);
   z-index: 1;
 }
@@ -204,7 +204,7 @@ h1, h2, h3 { margin: 0; }
 .yt-list-initials { font-size: 2.6rem; font-weight: 800; color: #cfd5e0; }
 .yt-list-wrap .card-caption { text-align: center; }
 .channel-kicker { position: relative; z-index: 1; margin: 2.5rem 0 0 var(--edge, 4rem); }
-.card-caption { margin-top: 0.7rem; }
+.card-caption { margin-top: 0.9rem; } /* clear of the focused card's zoom */
 .card-caption-title { font-size: 1.2rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .card-caption-sub { font-size: 1.05rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 0.15rem; }
 
