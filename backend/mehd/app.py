@@ -1,6 +1,7 @@
 """HTTP + WebSocket API for the UI, and the static UI itself."""
 
 import asyncio
+import collections
 import contextlib
 import re
 import logging
@@ -128,6 +129,17 @@ class YouTubeSubscribe(BaseModel):
 
 class VoiceSay(BaseModel):
     text: str = Field(min_length=1, max_length=300)
+
+
+class Frames(BaseModel):
+    """From the UI: one burst of arrow presses, frame by frame (nav/frames.ts)."""
+    keys: int = Field(ge=0)
+    repeats: int = Field(ge=0)
+    frames: int = Field(ge=0)
+    ms: int = Field(ge=0)
+    worst_ms: float = Field(ge=0)
+    dropped: int = Field(ge=0)
+    animations: bool = True
 
 
 class ParkStart(BaseModel):
@@ -1073,6 +1085,21 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
 
     pool: dict[str, Any] = {"at": 0.0, "server": None, "lean": [], "rest": []}
     POOL_TTL_S = 30 * 60
+
+    # ---- how smooth the UI is on the TV (nav/frames.ts) --------------------------------------
+
+    frame_log: collections.deque[dict[str, Any]] = collections.deque(maxlen=100)
+
+    @app.post("/api/debug/frames")
+    async def debug_frames(f: Frames) -> dict[str, Any]:
+        frame_log.append({"t": time.time(), **f.model_dump()})
+        log.info("frames: %d keys (%d held), %d frames in %d ms, worst %.1f ms, %d dropped%s", f.keys, f.repeats,
+                 f.frames, f.ms, f.worst_ms, f.dropped, "" if f.animations else " (animations off)")
+        return {"ok": True}
+
+    @app.get("/api/debug/frames")
+    async def debug_frames_seen() -> dict[str, Any]:
+        return {"bursts": list(frame_log)}
 
     @app.get("/api/screensaver")
     async def screensaver_slides() -> dict[str, Any]:

@@ -212,6 +212,10 @@ def test_youtube_without_an_account(tmp_path, plex_transport):
         assert {ch["id"] for ch in c.get("/api/trailerpark").json()["channels"]} >= {"coming-soon", "horror", "80s"}
         assert c.post("/api/trailerpark", json={"channel": "nope"}).status_code == 404
         assert c.get("/api/youtube/park/nope/thumb").status_code == 404
+        burst = {"keys": 6, "repeats": 4, "frames": 40, "ms": 667, "worst_ms": 18.2, "dropped": 0}
+        assert c.post("/api/debug/frames", json=burst).json() == {"ok": True}
+        assert c.get("/api/debug/frames").json()["bursts"][-1]["worst_ms"] == 18.2
+        assert c.post("/api/debug/frames", json={**burst, "frames": -1}).status_code == 422
         assert c.post("/api/trailerpark/skip").status_code == 409
         assert c.post("/api/youtube/play", json={"id": "not a video id"}).status_code == 422
         # Watch later works signed out: it's MEH.'s own list

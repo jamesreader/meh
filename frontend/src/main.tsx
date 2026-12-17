@@ -1,5 +1,6 @@
 import "./nav/idle"; // first: it sees every press before any screen does
 import "./player/loading"; // next: the loading screen keeps its presses from the screen under it
+import "./nav/frames"; // how smooth the slides are on the TV (mehd logs it)
 import { init } from "@noriginmedia/norigin-spatial-navigation";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
