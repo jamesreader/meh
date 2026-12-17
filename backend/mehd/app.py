@@ -921,7 +921,10 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
                     log.warning("YouTube %s feed failed: %s", n, items)
                 elif items:
                     rows.append({"id": f"yt.{n}", "title": title, "items": items})
-        else:
+            if not rows:
+                log.warning("YouTube: none of his feeds came back; the cookies may have gone stale "
+                            "(~/.config/meh/youtube-cookies.txt)")
+        if not rows:  # signed out, or every feed failed: what anyone gets, never an empty tab
             new = await asyncio.gather(d.youtube.search("official trailer", 30, newest=True), return_exceptions=True)
             if isinstance(new[0], BaseException):
                 log.warning("YouTube new trailers failed: %s", new[0])

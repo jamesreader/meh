@@ -266,3 +266,27 @@ async def test_a_video_that_wont_open_is_tried_once_more_with_hls_streams(tmp_pa
         await fake.send({"event": "end-file", "reason": "error", "playlist_entry_id": 1})
         await until(lambda: s.ended)
         await mpv.close(quit_player=False)
+
+
+def test_stale_cookies_never_leave_the_youtube_tab_empty(tmp_path, plex_transport):
+    from .test_app import linked_client
+
+    class StaleYouTube:
+        signed_in = True  # a cookies file is there...
+
+        async def feed(self, name, limit):
+            raise RuntimeError("Sign in to confirm you're not a bot")  # ...but YouTube no longer takes it
+
+        async def search(self, q, limit, newest=False):
+            return [normalize_video(entry(1, "Dune: Part Three | Official Trailer"))]
+
+    async def nothing():
+        return None
+
+    transport, _ = plex_transport
+    with linked_client(tmp_path, transport) as c:
+        d = c.app.state.d
+        d.youtube, d.park_thumbs.warm = StaleYouTube(), nothing
+        rows = c.get("/api/youtube/home").json()["rows"]
+        assert [r["id"] for r in rows] == ["yt.trailers"] and rows[0]["items"][0]["id"] == "vid00000001"
+
