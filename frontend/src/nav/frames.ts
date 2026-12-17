@@ -29,6 +29,7 @@ function tick(t: number): void {
     worst_ms: Math.round(Math.max(...gaps) * 10) / 10,
     dropped: gaps.reduce((n, g) => n + Math.max(0, Math.round(g / FRAME_MS) - 1), 0),
     animations: !document.documentElement.classList.contains("no-anim"),
+    screen: document.documentElement.dataset.screen ?? null,
   };
   void fetch("/api/debug/frames", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(report) })
     .catch(() => undefined);

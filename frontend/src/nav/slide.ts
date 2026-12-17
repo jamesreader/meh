@@ -4,16 +4,27 @@
  * A container marked `data-slide="x"` or `"y"` is a window (overflow: clip) onto one child, its
  * `.slide`, which moves by transform: translate3d only, so the compositor does the work at 4K.
  * A move while a slide is under way starts from wherever it is (a CSS transition retargets from
- * its current value), and a held key's repeats use a short linear glide that keeps pace with the
- * repeat rate instead of queueing. Containers that still scroll natively get scrollTo.
+ * its current value). Containers that still scroll natively get scrollTo.
+ *
+ * Held keys (James, same evening: "too fast... holding down an arrow... even more of a jump"): the
+ * box repeats a held arrow 25 times a second, and each move cost the TV ~50 ms, so a hold moved
+ * focus as fast as the box could manage and dropped half its frames, animations on or off. Now a
+ * hold moves at a pace the eye can follow: one move per step, the step shortening the longer the
+ * key is held, and each glide lasts the step plus one repeat so the screen never stops between
+ * moves. The repeats in between are dropped. A tap is never dropped; only the browser's own
+ * repeats are paced.
  */
 
-const SLIDE_MS = 180;
-const REPEAT_MS = 90; // held key: about two repeats' worth, linear, so it glides without lag
-const EASE_OUT = "cubic-bezier(0.22, 0.9, 0.3, 1)";
+const SLIDE_MS = 300;
+const EASE_OUT = "cubic-bezier(0.25, 0.46, 0.45, 0.94)"; // ease-out quad: no snap at the start
+const HOLD_FIRST_MS = 230; // the first steps of a hold
+const HOLD_MIN_MS = 130; // after about ten steps
+const HOLD_SPEEDUP_MS = 10; // per step
+const ARROWS = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
 
 let animations = true;
 let repeating = false;
+let glideMs = HOLD_FIRST_MS;
 
 /** Settings → System → Animations. Off: every move jumps straight there. */
 export function setAnimations(on: boolean): void {
@@ -22,15 +33,36 @@ export function setAnimations(on: boolean): void {
 }
 export const animationsOn = (): boolean => animations;
 
-// Whether the move in progress comes from a held key: the browser's own repeat flag, or presses
-// closer together than a person taps (remotes that send each repeat as a fresh press). Registered
-// at load, in the capture phase, so it runs before the navigator moves focus.
-let lastKeyAt = 0;
+// Pacing a held arrow. Registered at load, before the navigator's own listener (both on window,
+// bubbling), so a dropped repeat never reaches it; screens that take arrows themselves (the
+// player, in the capture phase) stop them before they get here, so their holds are untouched.
+let holdSteps = 0;
+let lastMoveAt = 0;
+let lastRepeatAt = 0;
+let repeatEvery = 40; // ms between the box's repeats, measured
 window.addEventListener("keydown", (e) => {
+  if (!ARROWS.has(e.key)) return;
   const now = performance.now();
-  repeating = e.repeat || now - lastKeyAt < 160;
-  lastKeyAt = now;
-}, true);
+  if (!e.repeat) {
+    repeating = false;
+    holdSteps = 0;
+    lastMoveAt = now;
+    return;
+  }
+  if (now - lastRepeatAt < 250) repeatEvery = 0.8 * repeatEvery + 0.2 * (now - lastRepeatAt);
+  lastRepeatAt = now;
+  repeating = true;
+  if (!animations) return; // Off: every repeat moves, as before
+  const step = Math.max(HOLD_MIN_MS, HOLD_FIRST_MS - HOLD_SPEEDUP_MS * holdSteps);
+  if (now - lastMoveAt < step - repeatEvery / 2) {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    return;
+  }
+  holdSteps += 1;
+  lastMoveAt = now;
+  glideMs = step + repeatEvery;
+});
 
 type Axis = "x" | "y";
 export type Block = "nearest" | "center" | "start";
@@ -68,7 +100,7 @@ function apply(viewport: HTMLElement, axis: Axis, offset: number, animate: boole
   if (targets.get(viewport) === to && content.style.transform) return;
   targets.set(viewport, to);
   content.style.transition = animate && animations
-    ? `transform ${repeating ? REPEAT_MS : SLIDE_MS}ms ${repeating ? "linear" : EASE_OUT}`
+    ? `transform ${repeating ? Math.round(glideMs) : SLIDE_MS}ms ${repeating ? "linear" : EASE_OUT}`
     : "none";
   content.style.transform = axis === "x" ? `translate3d(${-to}px, 0, 0)` : `translate3d(0, ${-to}px, 0)`;
 }

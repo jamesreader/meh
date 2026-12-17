@@ -56,6 +56,9 @@ function Shell() {
   const taglinesRef = useRef(taglines); // for event handlers that outlive a render
   taglinesRef.current = taglines;
   useEffect(() => setAnimations(settings.animations !== false), [settings.animations]);
+  // which screen is up, for the frame probe's report (nav/frames.ts)
+  const screenName = nav.top.route.name;
+  useEffect(() => { document.documentElement.dataset.screen = screenName; }, [screenName]);
 
   const load = useCallback(async () => {
     const started = Date.now();

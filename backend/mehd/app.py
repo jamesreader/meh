@@ -140,6 +140,7 @@ class Frames(BaseModel):
     worst_ms: float = Field(ge=0)
     dropped: int = Field(ge=0)
     animations: bool = True
+    screen: str | None = Field(default=None, max_length=40)
 
 
 class ParkStart(BaseModel):
@@ -1096,8 +1097,9 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
     @app.post("/api/debug/frames")
     async def debug_frames(f: Frames) -> dict[str, Any]:
         frame_log.append({"t": time.time(), **f.model_dump()})
-        log.info("frames: %d keys (%d held), %d frames in %d ms, worst %.1f ms, %d dropped%s", f.keys, f.repeats,
-                 f.frames, f.ms, f.worst_ms, f.dropped, "" if f.animations else " (animations off)")
+        log.info("frames: %s%d keys (%d held), %d frames in %d ms, worst %.1f ms, %d dropped%s",
+                 f"{f.screen}: " if f.screen else "", f.keys, f.repeats, f.frames, f.ms, f.worst_ms, f.dropped,
+                 "" if f.animations else " (animations off)")
         return {"ok": True}
 
     @app.get("/api/debug/frames")

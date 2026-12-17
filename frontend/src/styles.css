@@ -162,7 +162,7 @@ h1, h2, h3 { margin: 0; }
 .card-landscape { width: 21rem; }
 .card {
   position: relative; border-radius: var(--radius); overflow: hidden; background: #1a1f2b;
-  transition: transform 120ms var(--ease), box-shadow 120ms var(--ease);
+  transition: transform 180ms var(--ease), box-shadow 180ms var(--ease);
   will-change: transform;
 }
 .card-poster .card { aspect-ratio: 2 / 3; }
@@ -337,7 +337,7 @@ h1, h2, h3 { margin: 0; }
 
 /* people */
 .row-track .person-card { flex: 0 0 9.5rem; }
-.person-card { text-align: center; transition: transform 120ms var(--ease); }
+.person-card { text-align: center; transition: transform 180ms var(--ease); }
 .person-photo {
   width: 9.5rem; aspect-ratio: 1; border-radius: 50%; overflow: hidden; margin: 0 auto;
   background: linear-gradient(160deg, #2a3346, #141822); display: grid; place-items: center;
