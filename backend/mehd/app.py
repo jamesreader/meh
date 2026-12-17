@@ -11,7 +11,7 @@ from typing import Any, Literal
 import httpx
 from fastapi import FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi import Path as PathParam
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -42,7 +42,7 @@ from .state import Prefs, StateStore
 from .titles import PlexIndex, TitleKey
 from .tv import NotOnInput, RokuTV, TvPicture
 from .windows import Switcher
-from .youtube import (TRAILER_CHANNELS, GoogleAccount, NotSignedIn, TrailerPark, WatchLater, YouTube,
+from .youtube import (TRAILER_CHANNELS, GoogleAccount, NotSignedIn, ParkThumbs, TrailerPark, WatchLater, YouTube,
                       YouTubeSession, is_trailer)
 
 log = logging.getLogger(__name__)
@@ -204,6 +204,7 @@ class Daemon:
         self.saver_up = False
         self.nightly = Nightly(self)
         self.youtube = YouTube()
+        self.park_thumbs = ParkThumbs(self.youtube.search, self._url_exists)
         self.google = GoogleAccount(self.http, settings.google_client_id, settings.google_client_secret,
                                     load=lambda: self.state.get("google"), save=lambda t: self.state.update(google=t))
         self.google_link: asyncio.Task | None = None
@@ -281,13 +282,23 @@ class Daemon:
 
     # ---- Plex's library changing --------------------------------------------------------------
 
+    async def _url_exists(self, url: str) -> bool:
+        try:
+            return (await self.http.head(url, timeout=5)).status_code == 200
+        except httpx.HTTPError:
+            return False
+
+    def spawn(self, work: Any, name: str) -> None:
+        """Fire-and-forget work, kept from the GC until it's done."""
+        task = asyncio.create_task(work, name=name)
+        self.tasks.add(task)
+        task.add_done_callback(self.tasks.discard)
+
     def webhook(self, payload: dict[str, Any]) -> None:
         """Radarr or Sonarr says something imported: Plex scans, and the arrival is looked for."""
         if self.reclinarr is None:
             return
-        task = asyncio.create_task(self.reclinarr.on_webhook(payload), name="reclinarr-webhook")
-        self.tasks.add(task)
-        task.add_done_callback(self.tasks.discard)
+        self.spawn(self.reclinarr.on_webhook(payload), "reclinarr-webhook")
 
     async def on_library_change(self) -> None:
         """Plex got (or lost) something: the title index catches up, a tracked Get It that's in
@@ -913,7 +924,19 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
             got = await asyncio.gather(d.google.subscriptions(), d.google.playlists(), return_exceptions=True)
             channels = [] if isinstance(got[0], BaseException) else got[0][:60]
             playlists = [] if isinstance(got[1], BaseException) else got[1]
-        return {**yt_view(), "rows": rows, "trailer_park": TRAILER_CHANNELS, "channels": channels, "playlists": playlists}
+        d.spawn(d.park_thumbs.warm(), "park-thumbs")  # the tiles' pictures, found while he looks
+        park = [{"id": c["id"], "title": c["title"], "thumb": f"/api/youtube/park/{c['id']}/thumb"} for c in TRAILER_CHANNELS]
+        return {**yt_view(), "rows": rows, "trailer_park": park, "channels": channels, "playlists": playlists}
+
+    @app.get("/api/youtube/park/{cid}/thumb")
+    async def park_thumb(cid: str) -> Response:
+        """A Trailer Park tile's picture: a trailer from the channel's own search (a redirect to it)."""
+        if cid not in {c["id"] for c in TRAILER_CHANNELS}:
+            raise HTTPException(404, "no such channel")
+        thumb = await daemon().park_thumbs.find(cid)
+        if not thumb:
+            return Response(status_code=404)
+        return RedirectResponse(thumb, status_code=302, headers={"Cache-Control": "max-age=3600"})
 
     @app.get("/api/youtube/search")
     async def youtube_search(q: str = Query(..., min_length=2, max_length=200)) -> dict[str, Any]:

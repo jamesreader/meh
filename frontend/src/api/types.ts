@@ -263,6 +263,7 @@ export interface ParkView {
 export interface TrailerChannel {
   id: string;
   title: string;
+  thumb?: string | null; // a trailer from the channel's own search (mehd redirects to it)
 }
 
 export interface YouTubeStatus {

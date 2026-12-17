@@ -211,6 +211,7 @@ def test_youtube_without_an_account(tmp_path, plex_transport):
         assert c.post("/api/youtube/video/abcdefghijk/rate", json={"rating": "like"}).status_code == 401
         assert {ch["id"] for ch in c.get("/api/trailerpark").json()["channels"]} >= {"coming-soon", "horror", "80s"}
         assert c.post("/api/trailerpark", json={"channel": "nope"}).status_code == 404
+        assert c.get("/api/youtube/park/nope/thumb").status_code == 404
         assert c.post("/api/trailerpark/skip").status_code == 409
         assert c.post("/api/youtube/play", json={"id": "not a video id"}).status_code == 422
         # Watch later works signed out: it's MEH.'s own list

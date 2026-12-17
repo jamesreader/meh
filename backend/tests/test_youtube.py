@@ -4,7 +4,7 @@ import json
 import httpx
 
 from mehd.player import Mpv
-from mehd.youtube import GoogleAccount, TrailerPark, WatchLater, YouTube, YouTubeSession, normalize_video
+from mehd.youtube import GoogleAccount, ParkThumbs, TrailerPark, WatchLater, YouTube, YouTubeSession, normalize_video
 from mehd.youtube.trailers import is_trailer, parse_title
 
 from .conftest import FakeMpv
@@ -76,6 +76,49 @@ async def test_trailer_park_never_repeats_and_names_what_plays():
         if v["title"].startswith("Movie 2"):
             assert park.view()["match"] == {"state": "get", "key": "movie:tmdb:1", "title": "Movie 2"}
     assert sorted(seen) == [f"vid{i:08d}" for i in range(5)]  # every trailer once; the breakdown never
+
+
+async def test_park_tiles_show_a_trailer_from_their_own_search():
+    asked = []
+
+    async def search(q, size, newest=False):
+        asked.append((q, size, newest))
+        await asyncio.sleep(0)
+        if "horror" in q:
+            return [normalize_video(e) for e in (entry(8, "Scary reaction video"), entry(3, "Hush | Official Trailer"))]
+        if "1980s" in q:
+            raise RuntimeError("yt-dlp fell over")
+        return []
+
+    thumbs = ParkThumbs(search)
+    # the horror tile asked for twice at once: one search, and the first real trailer's picture
+    got = await asyncio.gather(thumbs.find("horror"), thumbs.find("horror"))
+    assert got == ["https://i.ytimg.com/vi/x3/hq720.jpg"] * 2
+
+    # search listed only a small frame grab: the full-size picture if YouTube has it, else the grab
+    grab = [normalize_video(entry(4, "Hush | Official Trailer", thumbnails=[{"url": "https://i.ytimg.com/vi/vid00000004/hq2.jpg", "width": 480, "height": 270}]))]
+
+    async def grab_only(q, size, newest=False):
+        return grab
+
+    async def yes(url):
+        return True
+
+    async def no(url):
+        return False
+
+    assert await ParkThumbs(grab_only, yes).find("horror") == "https://i.ytimg.com/vi/vid00000004/hq720.jpg"
+    assert await ParkThumbs(grab_only, no).find("horror") == "https://i.ytimg.com/vi/vid00000004/hq2.jpg"
+    assert len([a for a in asked if "horror" in a[0]]) == 1
+    # the same search Trailer Park plays, so starting the channel finds it in YouTube's cache
+    park = TrailerPark("horror", search, lambda *a: asyncio.sleep(0))
+    await park.fill()
+    assert asked[-1] == asked[0]
+    assert await thumbs.find("80s") is None  # a failed search: no picture, the tile keeps its colours
+    assert await thumbs.find("comedy") is None  # nothing found
+    n = len(asked)
+    await thumbs.find("80s")
+    assert len(asked) == n  # not asked again straight away
 
 
 async def test_watch_later_is_ours(tmp_path):
