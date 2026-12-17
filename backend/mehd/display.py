@@ -29,32 +29,42 @@ class Mode:
     size: str  # "3840x2160"
     rate: float  # the current rate
     rates: tuple[float, ...]  # every rate the output offers at this size
+    preferred: float | None = None  # the TV's own rate ("+"): what games and the UI want
 
 
 def parse_xrandr(text: str) -> Mode | None:
     """The connected output's current mode (the primary one if there are several)."""
     output = size = None
     current: float | None = None
+    preferred: float | None = None
     rates: list[float] = []
     primary_found = False
     for line in text.splitlines():
         if m := re.match(r"^(\S+) connected( primary)?", line):
             if output and (primary_found or not m.group(2)):
                 continue  # keep the first connected output, or the primary one
-            output, primary_found, size, current, rates = m.group(1), bool(m.group(2)), None, None, []
+            output, primary_found, size, current, preferred, rates = m.group(1), bool(m.group(2)), None, None, None, []
             continue
         if re.match(r"^\S", line):
             continue  # another output, or the Screen line
         if output and size is None and (m := re.match(r"^\s+(\d+x\d+)\s+(.*)$", line)) and "*" in m.group(2):
             size = m.group(1)
+            # xrandr writes each rate as "60.00" plus "*" (current) and "+" (preferred), with a
+            # space for a mark that isn't there: "60.00*+", "23.98*", and "60.00 +" (two words)
             for tok in m.group(2).split():
+                if not tok.rstrip("*+"):
+                    if "+" in tok and rates:
+                        preferred = rates[-1]
+                    continue
                 rate = float(tok.rstrip("*+"))
                 rates.append(rate)
                 if "*" in tok:
                     current = rate
+                if "+" in tok:
+                    preferred = rate
     if not output or not size or current is None:
         return None
-    return Mode(output, size, current, tuple(rates))
+    return Mode(output, size, current, tuple(rates), preferred)
 
 
 def pick_rate(fps: float, rates: tuple[float, ...]) -> float | None:
@@ -77,9 +87,9 @@ async def _xrandr(args: list[str]) -> str:
 class RefreshMatcher:
     """Switches the display to suit a video, and back when playback is over."""
 
-    def __init__(self, run: Run = _xrandr, settle_s: float = 2.0,
+    def __init__(self, run: Run | None = None, settle_s: float = 2.0,
                  save: Callable[[dict | None], None] | None = None, load: Callable[[], dict | None] | None = None):
-        self.run = run
+        self.run = run or (lambda args: _xrandr(args))  # looked up late: tests swap _xrandr out
         self.settle_s = settle_s  # the TV re-syncs after a switch: playback waits this long
         self.original: Mode | None = None  # the mode before the first switch, to go back to
         # The original is written down too, so that if mehd dies mid-film the next start puts the
@@ -124,9 +134,25 @@ class RefreshMatcher:
             return False
         orig, self.original = self.original, None
         self._save(None)
-        mode = await self.current()
+        try:
+            mode = await self.current()
+        except Exception as e:  # can't tell where it is: switch anyway
+            log.warning("display: couldn't read the current mode: %s", e)
+            mode = None
         if mode and abs(mode.rate - orig.rate) < 0.005:
             return False
         await self.run(["--output", orig.output, "--mode", orig.size, "--rate", f"{orig.rate:.2f}"])
         log.info("display %s back to %.2f Hz", orig.output, orig.rate)
+        return True
+
+    async def reset(self) -> bool:
+        """The TV's own rate, whatever happened before (Steam's games want 60 Hz, not a film's 23.98):
+        back to the rate from before playback, else to the TV's preferred rate. True if it switched."""
+        if self.original is not None:
+            return await self.restore()
+        mode = await self.current()
+        if not mode or mode.preferred is None or abs(mode.rate - mode.preferred) < 0.005:
+            return False
+        await self.run(["--output", mode.output, "--mode", mode.size, "--rate", f"{mode.preferred:.2f}"])
+        log.info("display %s back to its own %.2f Hz (was %.2f)", mode.output, mode.preferred, mode.rate)
         return True

@@ -305,6 +305,36 @@ def test_a_game_from_meh_goes_straight_in_and_closing_it_brings_meh_back(tmp_pat
         assert launched[-1] == ("steam://rungameid/413150",)
 
 
+
+def test_steam_gets_the_tv_at_its_own_rate(tmp_path, monkeypatch):
+    """A film left the TV at 23.98 Hz and TEKKEN streamed at 24 fps: Steam gets 60 Hz."""
+    import mehd.steam as steam_mod
+    from .test_display import xrandr_at
+
+    async def fake_launch(self, *args):
+        ws.wins = [MEH, BIG_PICTURE]
+
+    async def not_running(self):
+        return False
+
+    monkeypatch.setattr(steam_mod.Steam, "_launch", fake_launch)
+    monkeypatch.setattr(steam_mod.Steam, "running", not_running)
+    ws = FakeWindows(MEH)
+    settings = Settings(state_dir=tmp_path / "state", ui_dir=None, mpv_socket=tmp_path / "mpv.sock",
+                        mpv_bin=str(tmp_path / "no-such-mpv"), steam_cmd=("steam",))
+    state = {"text": xrandr_at("23.98")}
+
+    async def xrandr(args):
+        if args[0] == "--output":
+            state["text"] = xrandr_at(args[-1])
+        return state["text"]
+
+    with TestClient(create_app(settings, switcher=Switcher(ws), listener_factory=NoListener)) as c:
+        c.app.state.d.display.run = xrandr
+        assert c.post("/api/steam/games/1778820").json() == {"launched": "starting"}
+        assert "60.00*+" in state["text"]
+
+
 def test_no_steam_no_games(tmp_path):
     with make(tmp_path, FakeWindows(MEH)) as c:
         assert c.get("/api/settings").json()["games"] == {"enabled": False, "installed": False, "installing": None}

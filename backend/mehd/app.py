@@ -298,20 +298,34 @@ class Daemon:
 
     async def _steam_front(self, front: str) -> None:
         log.info("switch: %s has the screen", front)
+        if front == "meh":
+            await self._back_from_steam()
         await self.events.broadcast({"type": "switch", "front": front})
 
-    async def open_steam(self) -> str:
-        """Games: Steam's Big Picture on the TV (MEH.'s video paused first)."""
+    async def _to_steam(self) -> None:
+        """Before Steam takes the screen: MEH.'s video paused, the TV at its own rate (a film's
+        23.98 Hz capped TEKKEN's stream at 24 fps)."""
         if self.session is not None and not self.session.ended and not self.session.paused:
             with contextlib.suppress(Exception):
                 await self.mpv.set("pause", True)
+        try:
+            await self.display.reset()
+        except Exception as e:
+            log.warning("display: couldn't put the TV back to its own rate for Steam: %s", e)
+
+    async def _back_from_steam(self) -> None:
+        """MEH. has the screen again: a paused video gets its frame rate back."""
+        if self.session is not None and not self.session.ended:
+            self.spawn(self.session.match_display(), "rematch-display")
+
+    async def open_steam(self) -> str:
+        """Games: Steam's Big Picture on the TV (MEH.'s video paused first)."""
+        await self._to_steam()
         return await self.steam.open()
 
     async def play_game(self, appid: int) -> str:
         """Games: one of his installed games, straight in (MEH.'s video paused first)."""
-        if self.session is not None and not self.session.ended and not self.session.paused:
-            with contextlib.suppress(Exception):
-                await self.mpv.set("pause", True)
+        await self._to_steam()
         return await self.steam.play(appid)
 
     async def flip(self) -> str | None:
@@ -322,6 +336,7 @@ class Daemon:
         if front not in (None, "meh", "mpv"):
             await self.steam.back()
             target = "mpv" if playing and await self.show("mpv") else ("meh" if await self.show("meh") else None)
+            await self._back_from_steam()
         elif self.steam.installed and self.prefs.get("games"):
             try:
                 await self.open_steam()

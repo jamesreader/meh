@@ -350,3 +350,14 @@ GT_TRACKS = [
     {"id": 1, "type": "sub", "ff-index": 3, "lang": "eng", "forced": True, "codec": "subrip"},
     {"id": 2, "type": "sub", "ff-index": 4, "lang": "eng", "codec": "subrip"},
 ]
+
+
+@pytest.fixture(autouse=True)
+def no_real_xrandr(monkeypatch):
+    """Never switch the machine running the tests: a Daemon's RefreshMatcher gets no xrandr."""
+    import mehd.display
+
+    async def none(args):
+        raise RuntimeError("no xrandr in tests")
+
+    monkeypatch.setattr(mehd.display, "_xrandr", none)
