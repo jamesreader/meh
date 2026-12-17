@@ -11,6 +11,7 @@ import { useCopy } from "../copy";
 import { useBackToMenu, useInitialFocus } from "../nav/focus";
 import { routeFor, useNav } from "../nav/router";
 import { OnYouTube } from "../components/OnYouTube";
+import { Slide } from "../components/Slide";
 
 /**
  * Plex search: type on the on-screen keyboard (or the remote's own keys), results come in as you
@@ -91,7 +92,7 @@ export function Search({ sections }: { sections: Section[] }) {
               onDelete={() => update(query.slice(0, -1))} onClear={() => update("")}
               onTalk={canTalk ? () => void api.voiceListen().catch(() => undefined) : undefined} />
           </div>
-          <div className="search-results">
+          <Slide className="search-results" axis="y">
             {!query && <p className="row-empty">Movies, shows, episodes and people on Plex, and anything Radarr or Sonarr can get.</p>}
             {query && busy && !results && <p className="row-empty">Looking…</p>}
             {nothing && !busy && <p className="row-empty">{copy("neverHeard")}</p>}
@@ -113,7 +114,7 @@ export function Search({ sections }: { sections: Section[] }) {
                 ))}
               </Row>
             )}
-          </div>
+          </Slide>
         </div>
       </div>
     </FocusContext.Provider>

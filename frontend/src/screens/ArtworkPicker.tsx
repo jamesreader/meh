@@ -6,6 +6,7 @@ import { useIndexGrid } from "../components/Grid";
 import { useCopy } from "../copy";
 import { scrollToFocus, useInitialFocus } from "../nav/focus";
 import { useNav } from "../nav/router";
+import { Slide } from "../components/Slide";
 
 const GRID = "art";
 
@@ -65,7 +66,7 @@ export function ArtworkPicker({ id, kind, title, toast }: { id: string; kind: Ar
 
   return (
     <div className="library art-picker">
-      <div className="library-scroll">
+      <Slide className="library-scroll" axis="y">
         <header className="library-head">
           <h1>{kind === "poster" ? "Choose a poster" : "Choose a background"}</h1>
           <span className="muted">{title}{items?.length ? ` · ${items.length} to choose from` : ""}</span>
@@ -78,7 +79,7 @@ export function ArtworkPicker({ id, kind, title, toast }: { id: string; kind: Ar
             {items?.map((a, i) => <Tile key={a.id} a={a} kind={kind} focusKey={`${GRID}:${i}`} onPress={pick} />)}
           </div>
         </FocusContext.Provider>
-      </div>
+      </Slide>
     </div>
   );
 }

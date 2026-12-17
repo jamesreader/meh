@@ -1,7 +1,9 @@
 import { FocusContext, useFocusable } from "@noriginmedia/norigin-spatial-navigation";
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 import type { MediaItem } from "../api/types";
+import { nudgeSlide, slideOffset } from "../nav/slide";
 import { Card, type CardVariant } from "./Card";
+import { Slide } from "./Slide";
 
 interface Props {
   rowKey: string;
@@ -26,8 +28,9 @@ function useScrollAnchor(track: React.RefObject<HTMLDivElement | null>, items: M
   const was = useRef<{ ids: string[]; lefts: number[] } | null>(null);
   useLayoutEffect(() => {
     const el = track.current;
-    if (!el) return;
-    const cards = Array.from(el.children) as HTMLElement[];
+    const content = el?.firstElementChild;
+    if (!el || !content) return;
+    const cards = Array.from(content.children) as HTMLElement[];
     const ids = items.map((it) => it.id);
     const prev = was.current;
     if (prev && cards.length === ids.length) {
@@ -35,14 +38,14 @@ function useScrollAnchor(track: React.RefObject<HTMLDivElement | null>, items: M
       // which card to hold still: the focused one, else the first one that was in view
       let id = focused >= 0 ? ids[focused] : undefined;
       if (id === undefined || !prev.ids.includes(id)) {
-        const i = prev.lefts.findIndex((l) => l + 1 >= el.scrollLeft); // scrolled as before: old positions
+        const i = prev.lefts.findIndex((l) => l + 1 >= slideOffset(el)); // slid as before: old positions
         id = i >= 0 ? prev.ids[i] : undefined;
       }
       const before = id === undefined ? -1 : prev.ids.indexOf(id);
       const now = id === undefined ? -1 : ids.indexOf(id);
       if (before >= 0 && now >= 0) {
         const shift = cards[now].offsetLeft - prev.lefts[before];
-        if (shift) el.scrollLeft += shift;
+        if (shift) nudgeSlide(el, shift);
       }
     }
     was.current = { ids, lefts: cards.map((c) => c.offsetLeft) };
@@ -64,7 +67,7 @@ export function Row({ rowKey, title, items, onPress, onFocusItem, variant, empty
     <FocusContext.Provider value={focusKey}>
       <section ref={ref} className="row">
         <h2>{title}</h2>
-        <div ref={track} className={`row-track row-${variant ?? "poster"}`}>
+        <Slide ref={track} className={`row-track row-${variant ?? "poster"}`} axis="x">
           {children ??
             (items.length ? (
               items.map((item) => (
@@ -74,7 +77,7 @@ export function Row({ rowKey, title, items, onPress, onFocusItem, variant, empty
             ) : (
               <p className="row-empty">{empty}</p>
             ))}
-        </div>
+        </Slide>
       </section>
     </FocusContext.Provider>
   );

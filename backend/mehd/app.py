@@ -144,6 +144,7 @@ class SettingsPatch(BaseModel):
     sponsorblock: Literal["off", "button", "auto"] | None = None
     screensaver: bool | None = None
     screensaver_minutes: int | None = Field(None, ge=1, le=120)
+    animations: bool | None = None
 
 
 class Hub:
@@ -1316,6 +1317,7 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
             "sponsorblock": prefs["sponsorblock"],
             "screensaver": prefs["screensaver"],
             "screensaver_minutes": prefs["screensaver_minutes"],
+            "animations": prefs["animations"],
             "switch": {"key": key, "label": key_label(key), "learning": d.switch_button.learning},
         }
 
@@ -1330,7 +1332,7 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
         if "taglines" in values and values["taglines"] is not None:
             d.prefs.update(taglines=values["taglines"])
         for k in ("menu", "match_frame_rate", "audio_passthrough", "audio_channels", "sponsorblock",
-                  "screensaver", "screensaver_minutes"):
+                  "screensaver", "screensaver_minutes", "animations"):
             if values.get(k) is not None:
                 d.prefs.update(**{k: values[k]})
         if "switch_key" in values:

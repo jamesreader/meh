@@ -2,6 +2,7 @@ import { doesFocusableExist, getCurrentFocusKey, setFocus } from "@noriginmedia/
 import { useEffect, useRef } from "react";
 import { useBack } from "./keys";
 import { useNav } from "./router";
+import { slideIntoView } from "./slide";
 
 let instantUntil = 0;
 
@@ -37,7 +38,7 @@ export const itemUnderFocus = () => (focusedItem.key && getCurrentFocusKey() ===
 
 export function scrollToFocus(node: HTMLElement, block: ScrollLogicalPosition = "nearest"): void {
   const instant = performance.now() < instantUntil || document.visibilityState !== "visible";
-  node.scrollIntoView({ behavior: instant ? "instant" : "smooth", block, inline: "nearest" });
+  slideIntoView(node, block === "center" || block === "start" ? block : "nearest", instant);
 }
 
 /**

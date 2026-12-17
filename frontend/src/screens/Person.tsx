@@ -7,6 +7,7 @@ import { useCopy } from "../copy";
 import { useInitialFocus } from "../nav/focus";
 import { routeFor, useNav } from "../nav/router";
 import { OnYouTube } from "../components/OnYouTube";
+import { Slide } from "../components/Slide";
 
 const day = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString([], { year: "numeric", month: "long", day: "numeric" });
 
@@ -33,7 +34,7 @@ export function Person({ id, name, photo }: { id: string; name: string; photo: s
 
   return (
     <FocusContext.Provider value={focusKey}>
-      <div ref={ref} className="person-page">
+      <Slide ref={ref} className="person-page" axis="y">
         <header className="person-head">
           <div className="person-photo person-photo-large">
             {pic ? <img src={pic} alt="" /> : <span>{name.split(/\s+/).map((x) => x[0]).slice(0, 2).join("")}</span>}
@@ -55,7 +56,7 @@ export function Person({ id, name, photo }: { id: string; name: string; photo: s
           </section>
         )}
         {p && <div className="person-youtube"><OnYouTube rowKey={`yt-person-${id}`} query={{ person: p.name || name }} title="Interviews on YouTube" /></div>}
-      </div>
+      </Slide>
     </FocusContext.Provider>
   );
 }

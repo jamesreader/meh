@@ -132,19 +132,27 @@ h1, h2, h3 { margin: 0; }
 .pill { border: 0.1rem solid currentColor; border-radius: 0.35rem; padding: 0 0.45rem; font-size: 1.05rem; line-height: 1.5; }
 .pill-quiet { border-color: rgb(255 255 255 / 0.25); }
 
+/* Lists and pages that focus moves slide (nav/slide.ts, components/Slide.tsx): the window clips,
+   its one .slide child moves by transform on its own layer. */
+[data-slide] { min-height: 0; min-width: 0; } /* a flex item that clips still shrinks to the screen, as a scroller did */
+.slide { position: relative; will-change: transform; }
+[data-slide="y"] > .slide { display: flow-root; } /* children's margins stay inside it */
+/* Settings → Animations off: focus moves jump, and focus rings and cards don't ease */
+.no-anim .card, .no-anim .person-card, .no-anim .person-photo, .no-anim .btn, .no-anim .tab, .no-anim .side-item,
+.no-anim .season-tab, .no-anim .episode, .no-anim .key, .no-anim .jump { transition: none; }
+
 /* rows */
 .rows {
-  flex: 1; overflow-y: auto; scrollbar-width: none; padding-bottom: 30vh; scroll-padding-block: 2rem;
+  flex: 1; overflow: clip; padding-bottom: 30vh; scroll-padding-block: 2rem;
   mask-image: linear-gradient(to bottom, transparent 0, #000 3rem); /* rows scroll out under a soft edge */
 }
 .row h2 { font-size: 1.5rem; font-weight: 650; margin: 1.6rem var(--gutter) 0.2rem; }
 .row-track {
-  display: flex; gap: 1.4rem;
-  position: relative; /* cards' offsetLeft is within the track (Row's scroll anchor) */
-  overflow-x: auto; scrollbar-width: none;
+  overflow: clip;
   padding: 1.2rem var(--gutter);
   scroll-padding-inline: var(--gutter);
 }
+.row-track > .slide { display: flex; gap: 1.4rem; width: max-content; }
 .row-empty { font-size: 1.4rem; color: var(--muted); margin: 1rem var(--gutter); }
 .row-empty.center { text-align: center; margin-top: 6rem; }
 
@@ -154,7 +162,7 @@ h1, h2, h3 { margin: 0; }
 .card-landscape { width: 21rem; }
 .card {
   position: relative; border-radius: var(--radius); overflow: hidden; background: #1a1f2b;
-  transition: transform 180ms var(--ease), box-shadow 180ms var(--ease);
+  transition: transform 120ms var(--ease), box-shadow 120ms var(--ease);
   will-change: transform;
 }
 .card-poster .card { aspect-ratio: 2 / 3; }
@@ -202,7 +210,7 @@ h1, h2, h3 { margin: 0; }
 
 /* library grid */
 .library, .settings { height: 100vh; display: flex; flex-direction: column; }
-.library-scroll { flex: 1; overflow-y: auto; scrollbar-width: none; padding: 0 var(--gutter) 20vh; scroll-padding-block: 3rem; }
+.library-scroll { flex: 1; overflow: clip; padding: 0 var(--gutter) 20vh; scroll-padding-block: 3rem; }
 .library-head { display: flex; align-items: center; gap: 1.5rem; margin: 2rem 0 1.6rem; }
 .library-controls { margin-left: auto; display: flex; gap: 0.8rem; }
 .library.has-jumpbar .library-scroll { padding-right: calc(var(--gutter) + 2.6rem); }
@@ -242,7 +250,7 @@ h1, h2, h3 { margin: 0; }
 .key-primary { grid-column: 1 / -1; gap: 0.6rem; background: rgb(255 255 255 / 0.2); font-weight: 650; }
 .key-primary .key-icon { width: 1.3rem; height: 1.3rem; }
 .key-primary.focused { background: var(--accent); color: var(--accent-ink); transform: scale(1.03); }
-.search-results { flex: 1; min-width: 0; overflow-y: auto; scrollbar-width: none; padding: 0.6rem 0 30vh; scroll-padding-block: 2rem; }
+.search-results { flex: 1; min-width: 0; overflow: clip; padding: 0.6rem 0 30vh; scroll-padding-block: 2rem; }
 
 /* A-Z jump bar, down the right of a title-sorted library */
 .jumpbar {
@@ -297,7 +305,7 @@ h1, h2, h3 { margin: 0; }
    brighter secondary text, and a soft shadow so a white shirt behind a line doesn't eat it. */
 .hero-text, .title-head, .player-panel { --muted: #e2e6ed; text-shadow: 0 0.1rem 0.6rem rgb(0 0 0 / 0.6); }
 .hero-text .btn, .title-head .btn, .player-panel .btn, .pill { text-shadow: none; }
-.title-scroll { position: relative; z-index: 2; height: 100%; overflow-y: auto; scrollbar-width: none; padding-bottom: 25vh; scroll-padding-block: 2rem; }
+.title-scroll { position: relative; z-index: 2; height: 100%; overflow: clip; padding-bottom: 25vh; scroll-padding-block: 2rem; }
 .title-head { display: flex; gap: 3rem; align-items: flex-start; padding: 6rem var(--gutter) 1rem; }
 .title-poster { width: 23rem; flex: none; aspect-ratio: 2 / 3; object-fit: cover; border-radius: var(--radius); box-shadow: 0 1rem 3rem rgb(0 0 0 / 0.6); }
 .title-still { width: 28rem; aspect-ratio: 16 / 9; object-fit: cover; border-radius: var(--radius); box-shadow: 0 1rem 3rem rgb(0 0 0 / 0.6); }
@@ -325,7 +333,7 @@ h1, h2, h3 { margin: 0; }
 
 /* people */
 .row-track .person-card { flex: 0 0 9.5rem; }
-.person-card { text-align: center; transition: transform 150ms var(--ease); }
+.person-card { text-align: center; transition: transform 120ms var(--ease); }
 .person-photo {
   width: 9.5rem; aspect-ratio: 1; border-radius: 50%; overflow: hidden; margin: 0 auto;
   background: linear-gradient(160deg, #2a3346, #141822); display: grid; place-items: center;
@@ -337,7 +345,7 @@ h1, h2, h3 { margin: 0; }
 .person-card.focused .person-photo { box-shadow: 0 0 0 0.22rem var(--accent), 0 1rem 2rem rgb(0 0 0 / 0.6); }
 .person-name { font-size: 1.15rem; font-weight: 600; margin-top: 0.8rem; }
 .person-role { font-size: 1rem; color: var(--muted); margin-top: 0.2rem; }
-.person-page { overflow-y: auto; scrollbar-width: none; padding: 5rem var(--gutter) 20vh; box-sizing: border-box; scroll-padding-block: 3rem; }
+.person-page { overflow: clip; padding: 5rem var(--gutter) 20vh; box-sizing: border-box; scroll-padding-block: 3rem; }
 .person-head { display: flex; gap: 3rem; align-items: center; margin-bottom: 2.5rem; }
 .person-photo-large { width: 16rem; font-size: 4rem; margin: 0; }
 .person-head h1 { font-size: 3.6rem; font-weight: 780; }
@@ -351,8 +359,9 @@ h1, h2, h3 { margin: 0; }
 .season-head { position: relative; z-index: 1; padding: 4rem var(--gutter) 0.6rem; }
 .season-head h1 { font-size: 3.2rem; font-weight: 780; }
 /* Season 1 · Season 2 · Specials, like Plex: the selected one underlined, the focused one a pill */
-.season-tabs { display: flex; gap: 0.4rem; margin: 1.4rem calc(-1 * var(--gutter)) 0; padding: 0.4rem var(--gutter);
-  overflow-x: auto; scrollbar-width: none; scroll-padding-inline: var(--gutter); }
+.season-tabs { margin: 1.4rem calc(-1 * var(--gutter)) 0; padding: 0.4rem var(--gutter);
+  overflow: clip; scroll-padding-inline: var(--gutter); }
+.season-tabs > .slide { display: flex; gap: 0.4rem; width: max-content; }
 .season-tab {
   position: relative; flex: none; display: inline-flex; align-items: center; gap: 0.55rem; border: 0; background: none;
   padding: 0.55rem 1.2rem; border-radius: 2rem; font-size: 1.35rem; font-weight: 600; color: var(--muted); white-space: nowrap;
@@ -365,7 +374,7 @@ h1, h2, h3 { margin: 0; }
 .season-tab.focused::after { display: none; }
 .season-tab-count { min-width: 1.5rem; padding: 0 0.4rem; border-radius: 0.75rem; background: var(--accent); color: var(--accent-ink);
   font-size: 0.9rem; font-weight: 750; line-height: 1.5rem; text-align: center; box-sizing: border-box; }
-.episodes { position: relative; z-index: 1; flex: 1; overflow-y: auto; scrollbar-width: none; padding: 1rem var(--gutter) 30vh; scroll-padding-block: 4rem; }
+.episodes { position: relative; z-index: 1; flex: 1; overflow: clip; padding: 1rem var(--gutter) 30vh; scroll-padding-block: 4rem; }
 .episode {
   display: flex; gap: 2rem; padding: 1rem; border-radius: var(--radius); margin-bottom: 0.6rem;
   transition: background 150ms var(--ease);
@@ -507,8 +516,8 @@ html.meh-video #root, html.meh-video .app { background: transparent !important; 
 .picker-detail { font-size: 1.05rem; opacity: 0.7; }
 
 /* settings */
-.settings-body { flex: 1; overflow-y: auto; scrollbar-width: none; padding: 2rem var(--gutter) 20vh; scroll-padding-block: 3rem; }
-.settings-body > h1 { font-size: 2.8rem; margin-bottom: 1.5rem; }
+.settings-body { flex: 1; overflow: clip; padding: 2rem var(--gutter) 20vh; scroll-padding-block: 3rem; }
+.settings-body h1 { font-size: 2.8rem; margin-bottom: 1.5rem; }
 .setting {
   display: flex; align-items: center; justify-content: space-between; gap: 3rem;
   padding: 1.6rem 0; border-bottom: 0.08rem solid rgb(255 255 255 / 0.08); max-width: 96rem;

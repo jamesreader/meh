@@ -7,6 +7,7 @@ import { holdFocusedItem, scrollToFocus } from "../nav/focus";
 import { useNav } from "../nav/router";
 import { SeasonTab, firstUp } from "../screens/Season";
 import { duration } from "../util";
+import { Slide } from "./Slide";
 
 const SWITCH_MS = 250; // moving along the tabs doesn't load every season on the way
 
@@ -137,20 +138,20 @@ export function ShowEpisodes({ showId, upNext, upTo, onPlay }: {
   return (
     <FocusContext.Provider value={focusKey}>
       <section ref={ref} className="show-eps">
-        <div className="season-tabs">
+        <Slide className="season-tabs" axis="x">
           {(seasons ?? []).map((s) => (
             <SeasonTab key={s.id} season={s} active={s.id === selected} upTo={upTo}
               onFocus={() => onTabFocus(s.id)} onDown={() => goDown(s.id)} onPress={() => goDown(s.id)} />
           ))}
-        </div>
-        <div className="row-track row-landscape">
+        </Slide>
+        <Slide className="row-track row-landscape" axis="x">
           {!ready && <p className="row-empty">{copy("loading")}</p>}
           {ready && !items.length && <p className="row-empty">{copy("emptyRow")}</p>}
           {items.map((ep, i) => (
             <EpisodeCard key={ep.id} ep={ep} focusKey={`sep:${selected}:${i}`} upNext={i === nextIdx}
               onPlay={(e) => onPlay(e, true)} onFocusEp={setShown} onUp={() => setFocus(`stab:${selected}`)} />
           ))}
-        </div>
+        </Slide>
         {about && (
           <div className="show-ep-about">
             <h3>

@@ -6,6 +6,7 @@ import { Button } from "../components/Button";
 import { useCopy } from "../copy";
 import { useInitialFocus } from "../nav/focus";
 import { useNav } from "../nav/router";
+import { Slide } from "../components/Slide";
 
 const when = (t: number | null) =>
   t ? new Date(t * 1000).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" }) : "not yet";
@@ -93,7 +94,7 @@ export function MatchReview({ toast }: { toast: (m: string) => void }) {
   return (
     <FocusContext.Provider value={focusKey}>
       <div className="settings">
-        <div ref={ref} className="settings-body">
+        <Slide ref={ref} className="settings-body" axis="y">
           <h1>Match check</h1>
           <section className="setting">
             <div className="setting-text">
@@ -115,7 +116,7 @@ export function MatchReview({ toast }: { toast: (m: string) => void }) {
             <p className="finding-fixed">Fixed on its own: {r.fixed.slice(0, 6).map((x) => `${x.title} → ${x.to.title}`).join(" · ")}</p>
           ) : null}
           {r?.findings.map((f) => <Finding key={f.id} f={f} onFix={(x) => void fix(x)} onDismiss={(x) => void dismiss(x)} />)}
-        </div>
+        </Slide>
       </div>
     </FocusContext.Provider>
   );

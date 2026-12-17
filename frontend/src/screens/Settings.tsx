@@ -8,6 +8,7 @@ import { startScreensaver } from "../components/Screensaver";
 import { PLAIN_TAGLINE, pickTagline, useCopy, useTaglines } from "../copy";
 import { useInitialFocus } from "../nav/focus";
 import { useNav } from "../nav/router";
+import { Slide } from "../components/Slide";
 
 interface Props {
   sections: Section[];
@@ -192,6 +193,7 @@ export function Settings({ sections, settings, onChange, server, toast }: Props)
   };
   const toggleMenu = async () => onChange(await api.patchSettings({ menu: settings.menu === "top" ? "side" : "top" }));
   const clear = async () => onChange(await api.patchSettings({ switch_key: null }));
+  const toggleAnimations = async () => onChange(await api.patchSettings({ animations: !settings.animations }));
   const toggleSaver = async () => onChange(await api.patchSettings({ screensaver: !settings.screensaver }));
   const nextWait = async () => onChange(await api.patchSettings({ screensaver_minutes: next(SAVER_WAITS, settings.screensaver_minutes) }));
   const toggleRate = async () => onChange(await api.patchSettings({ match_frame_rate: !settings.match_frame_rate }));
@@ -202,7 +204,7 @@ export function Settings({ sections, settings, onChange, server, toast }: Props)
     <FocusContext.Provider value={focusKey}>
       <div className="settings">
         <MainNav sections={sections} current="settings" />
-        <div ref={ref} className="settings-body">
+        <Slide ref={ref} className="settings-body" axis="y">
           <h1>Settings</h1>
 
           <section className="setting">
@@ -400,6 +402,16 @@ export function Settings({ sections, settings, onChange, server, toast }: Props)
 
           <section className="setting">
             <div className="setting-text">
+              <h2>Animations <span className="setting-now">{settings.animations ? "On" : "Off"}</span></h2>
+              <p>Rows, grids and pages slide to the next card instead of jumping, and the focus ring eases in. Off: every move jumps straight there.</p>
+            </div>
+            <Button focusKey="set:anim" icon={settings.animations ? "on" : "off"} onPress={toggleAnimations} className={`toggle${settings.animations ? " on" : ""}`}>
+              {settings.animations ? "On" : "Off"}
+            </Button>
+          </section>
+
+          <section className="setting">
+            <div className="setting-text">
               <h2>System <span className="setting-now">{health === null ? "" : health.ok ? "All good" : "Something's off"}</span></h2>
               {health && (
                 <p>
@@ -420,7 +432,7 @@ export function Settings({ sections, settings, onChange, server, toast }: Props)
             <p className="about-tagline">{taglines ? pickTagline() : PLAIN_TAGLINE}</p>
             <p className="muted">{copy("credit")}</p>
           </section>
-        </div>
+        </Slide>
       </div>
     </FocusContext.Provider>
   );

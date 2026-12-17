@@ -103,6 +103,10 @@ def test_settings_taglines_and_switch_key(tmp_path):
         assert s["menu"] == "top"  # the bar of tabs unless James picks Plex's left-hand menu
         assert c.patch("/api/settings", json={"menu": "side"}).json()["menu"] == "side"
         assert c.patch("/api/settings", json={"menu": "sideways"}).status_code == 422
+        assert s["animations"] is True  # focus moves slide unless turned off
+        off = c.patch("/api/settings", json={"animations": False}).json()
+        assert off["animations"] is False and off["menu"] == "side"  # nothing else changed
+        assert c.get("/api/settings").json()["animations"] is False
         assert c.patch("/api/settings", json={"switch_key": 103}).status_code == 400  # Up arrow is taken
         s = c.patch("/api/settings", json={"switch_key": 172}).json()
         assert s["switch"]["label"] == "Home page"

@@ -12,6 +12,8 @@ import { Row, cardKey } from "../components/Row";
 import { useCopy } from "../copy";
 import { useBackToMenu, useInitialFocus } from "../nav/focus";
 import { routeFor, useNav } from "../nav/router";
+import { Slide } from "../components/Slide";
+import { slideTo } from "../nav/slide";
 
 const PAGE = 96;
 const JUMP_CHUNK = 192; // the daemon serves up to 200 a page; a jump fetches its gap in parallel chunks
@@ -186,7 +188,7 @@ export function Library({ sectionId, title, kind, sections }: {
   // ---- focus and Back --------------------------------------------------------------------------
   useInitialFocus(view.group ? firstRow !== null : items.length > 0,
     () => (view.group ? firstRow ?? "lib-sort" : gridCardKey(gridKey, 0)));
-  const toTop = () => ref.current?.scrollTo({ top: 0, behavior: "smooth" });
+  const toTop = () => ref.current && slideTo(ref.current, 0);
   useBackToMenu((key) => {
     if (key.startsWith(`${gridKey}:`)) return gridCardKey(gridKey, 0);
     for (const [rowKey, first] of firsts.current) if (key.startsWith(`${rowKey}:`)) return first;
@@ -245,7 +247,7 @@ export function Library({ sectionId, title, kind, sections }: {
         <Backdrop url={focused?.backdrop} dim />
         {/* Down from any tab: Sort/Group first (James), then the titles */}
         <MainNav sections={sections} current={gridKey} rightOf="lib-controls" below="lib-controls" />
-        <div ref={ref} className="library-scroll">
+        <Slide ref={ref} className="library-scroll" axis="y">
           <header className="library-head">
             <h1>{title}</h1>
             {count != null && (
@@ -282,7 +284,7 @@ export function Library({ sectionId, title, kind, sections }: {
                 setRowsLoaded((n) => Math.max(n, i + 1 + ROWS_AHEAD));
               }} />
           ))}
-        </div>
+        </Slide>
         {showJump && (
           <JumpBar letters={letters} desc={view.desc} current={letterOf(focused?.title)} onJump={jump} />
         )}

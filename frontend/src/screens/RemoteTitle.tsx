@@ -8,6 +8,7 @@ import { useCopy } from "../copy";
 import { useInitialFocus, useKeepFocus } from "../nav/focus";
 import { Title } from "./Title";
 import { OnYouTube } from "../components/OnYouTube";
+import { Slide } from "../components/Slide";
 
 const UNDO_S = 10; // Get It's Undo stays up this long (PLAN: a 10 s Undo, not a confirm dialog)
 const POLL_MS: Partial<Record<TitleState["state"], number>> = { acquiring: 5000, almost: 5000, wanted: 30000 };
@@ -107,7 +108,7 @@ export function RemoteTitle({ id, onPlay, toast }: { id: string; onPlay: (item: 
     <FocusContext.Provider value={focusKey}>
       <div className="title-page">
         {m.backdrop && <div className="title-backdrop" style={{ backgroundImage: `url("${m.backdrop}")` }} />}
-        <div ref={ref} className="title-scroll">
+        <Slide ref={ref} className="title-scroll" axis="y">
           <header className="title-head">
             {m.poster && <img className="title-poster" src={m.poster} alt="" />}
             <div className="title-info">
@@ -148,7 +149,7 @@ export function RemoteTitle({ id, onPlay, toast }: { id: string; onPlay: (item: 
             )}
           </header>
           <OnYouTube rowKey={`yt-${t.key}`} query={{ title: m.title, year: m.year, kind: isShow ? "show" : "movie" }} />
-        </div>
+        </Slide>
         {choose && (
           <Picker title="Get which episodes?" options={MONITORS.map((o, i): PickerOption => ({ id: i, label: o.label, detail: o.detail, selected: false }))}
             onPick={(o) => {

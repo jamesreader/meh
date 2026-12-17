@@ -12,6 +12,7 @@ import { useInitialFocus, useKeepFocus, usePagePlay } from "../nav/focus";
 import { routeFor, useNav } from "../nav/router";
 import { channels, clock, duration } from "../util";
 import { OnYouTube } from "../components/OnYouTube";
+import { Slide } from "../components/Slide";
 
 interface Props {
   id: string;
@@ -125,7 +126,7 @@ export function Title({ id, onPlay, toast }: Props) {
     <FocusContext.Provider value={focusKey}>
       <div className="title-page">
         {d.backdrop && <div className="title-backdrop" style={{ backgroundImage: `url("${d.backdrop}")` }} />}
-        <div ref={ref} className="title-scroll">
+        <Slide ref={ref} className="title-scroll" axis="y">
           <header className="title-head">
             {d.poster_large && d.type !== "episode" && <img className="title-poster" src={d.poster_large} alt="" />}
             {d.type === "episode" && d.still && <img className="title-still" src={d.still} alt="" />}
@@ -205,7 +206,7 @@ export function Title({ id, onPlay, toast }: Props) {
           {related.map((h) => (
             <Row key={h.id} rowKey={`rel-${d.id}-${h.id}`} title={h.title} items={h.items} onPress={(x) => nav.push(routeFor(x))} />
           ))}
-        </div>
+        </Slide>
         {menu && (
           <Picker title={d.title} options={MORE} onPick={onMore}
             onClose={() => {

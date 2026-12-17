@@ -6,7 +6,9 @@ import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import "./styles.css";
 
-init({ debug: false, visualDebug: false, throttle: 60 });
+// Rows and pages move by transform (nav/slide.ts): measure where things are on screen, so Down
+// lands on the card under the one you're on, wherever each row has slid to.
+init({ debug: false, visualDebug: false, throttle: 60, useGetBoundingClientRect: true });
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

@@ -9,6 +9,7 @@ import { Row, cardKey } from "../components/Row";
 import { useCopy } from "../copy";
 import { scrollToFocus, useBackToMenu, useInitialFocus } from "../nav/focus";
 import { openItem, useNav } from "../nav/router";
+import { Slide } from "../components/Slide";
 
 /** A Trailer Park channel: OK starts the trailers rolling. */
 export function ParkTile({ channel, focusKey, onPress }: { channel: TrailerChannel; focusKey: string; onPress: (c: TrailerChannel) => void }) {
@@ -82,7 +83,7 @@ export function YouTube({ sections, startPark }: { sections: Section[]; startPar
         <Backdrop url={hero?.backdrop} dim />
         <MainNav sections={sections} current="youtube" />
         <Hero item={hero} />
-        <div ref={ref} className="rows">
+        <Slide ref={ref} className="rows" axis="y">
           {failed && <p className="row-empty">{copy("error")}</p>}
           {home === null && !failed && <p className="row-empty">{copy("loading")}</p>}
           {rows.slice(0, 1).map((r) => (
@@ -120,7 +121,7 @@ export function YouTube({ sections, startPark }: { sections: Section[]; startPar
               Your own YouTube (recommendations, subscriptions, Watch later) shows up here once MEH. has your YouTube cookies; see Settings → YouTube.
             </p>
           )}
-        </div>
+        </Slide>
       </div>
     </FocusContext.Provider>
   );
@@ -146,11 +147,11 @@ export function Channel({ id, title }: { id: string; title: string }) {
         <Backdrop url={hero?.backdrop} dim />
         <div className="title-kicker channel-kicker">{id.startsWith("UC") ? "YouTube channel" : "YouTube playlist"}</div>
         <Hero item={hero ? { ...hero, title: hero.title } : undefined} />
-        <div ref={ref} className="rows">
+        <Slide ref={ref} className="rows" axis="y">
           {items === null && <p className="row-empty">{copy("loading")}</p>}
           {items && <Row rowKey="chan" title={title} items={items} variant="landscape" empty={copy("emptyRow")}
             onPress={(it) => openItem(nav, it)} onFocusItem={setHero} />}
-        </div>
+        </Slide>
       </div>
     </FocusContext.Provider>
   );

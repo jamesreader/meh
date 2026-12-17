@@ -7,6 +7,7 @@ import { useCopy } from "../copy";
 import { holdFocusedItem, useInitialFocus, useKeepFocus, scrollToFocus } from "../nav/focus";
 import { useNav } from "../nav/router";
 import { duration } from "../util";
+import { Slide } from "../components/Slide";
 
 const SWITCH_MS = 250; // moving along the tabs doesn't load every season on the way
 
@@ -167,21 +168,21 @@ export function Season({ id, showId, showTitle, onPlay }: {
         <Backdrop url={current?.backdrop ?? eps?.items[0]?.backdrop} dim />
         <header className="season-head">
           <h1>{showTitle || current?.subtitle || " "}</h1>
-          <div className="season-tabs">
+          <Slide className="season-tabs" axis="x">
             {(seasons ?? []).map((s) => (
               <SeasonTab key={s.id} season={s} active={s.id === selected}
                 onFocus={() => onTabFocus(s.id)} onDown={() => goDown(s.id)} onPress={() => goDown(s.id)} />
             ))}
-          </div>
+          </Slide>
         </header>
-        <div className="episodes">
+        <Slide className="episodes" axis="y">
           {!ready && <p className="row-empty">{copy("loading")}</p>}
           {ready && eps.items.length === 0 && <p className="row-empty">{copy("emptyRow")}</p>}
           {ready && eps.items.map((ep, i) => (
             <EpisodeRow key={ep.id} ep={ep} focusKey={`ep:${selected}:${i}`} onPlay={(e) => onPlay(e, true)}
               onUp={i === 0 ? () => setFocus(`stab:${selected}`) : undefined} />
           ))}
-        </div>
+        </Slide>
       </div>
     </FocusContext.Provider>
   );

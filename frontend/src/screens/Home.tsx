@@ -9,6 +9,7 @@ import { MainNav, MenuContext, menuItemKey } from "../components/MainNav";
 import { useCopy } from "../copy";
 import { useBackToMenu, useInitialFocus, useKeepFocus } from "../nav/focus";
 import { openItem, routeFor, useNav } from "../nav/router";
+import { Slide } from "../components/Slide";
 
 const NEAR_END = 6; // cards from the end of a row when the next page is asked for
 
@@ -92,7 +93,7 @@ export function Home({ sections }: { sections: Section[] }) {
         <Backdrop url={hero?.backdrop} />
         <MainNav sections={sections} current="home" />
         <Hero item={hero} />
-        <div ref={ref} className="rows">
+        <Slide ref={ref} className="rows" axis="y">
           {failed && <p className="row-empty">{copy("error")}</p>}
           {hubs === null && !failed && <p className="row-empty">{copy("loading")}</p>}
           {hubs?.length === 0 && <p className="row-empty">{copy("emptyHome")}</p>}
@@ -104,7 +105,7 @@ export function Home({ sections }: { sections: Section[] }) {
           ))}
           {yt && <Row rowKey={yt.id} title={yt.title} items={yt.items} variant="landscape" onPress={(it) => openItem(nav, it)}
             onFocusItem={setHero} />}
-        </div>
+        </Slide>
       </div>
     </FocusContext.Provider>
   );

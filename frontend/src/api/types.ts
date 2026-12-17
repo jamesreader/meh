@@ -404,11 +404,12 @@ export interface Settings {
   sponsorblock: SponsorBlock;
   screensaver: boolean;
   screensaver_minutes: number;
+  animations: boolean;
   switch: { key: number | null; label: string | null; learning: boolean };
 }
 export type Passthrough = "off" | "dd" | "ddp";
 export type Channels = "auto" | "stereo" | "5.1" | "7.1";
-export type SettingsPatch = Partial<Pick<Settings, "taglines" | "menu" | "match_frame_rate" | "audio_passthrough" | "audio_channels" | "sponsorblock" | "screensaver" | "screensaver_minutes">> & {
+export type SettingsPatch = Partial<Pick<Settings, "taglines" | "menu" | "match_frame_rate" | "audio_passthrough" | "audio_channels" | "sponsorblock" | "screensaver" | "screensaver_minutes" | "animations">> & {
   switch_key?: number | null;
 };
 
