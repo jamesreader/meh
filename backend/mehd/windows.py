@@ -1,4 +1,4 @@
-"""Which app has the TV: Plex HTPC, MEH.'s UI, or mpv playing for MEH.
+"""Which app has the TV: MEH.'s UI, mpv playing for MEH., Steam's Big Picture (or a game), Plex HTPC.
 
 The kiosk is plain Xorg with matchbox: one full-screen window at a time. We find windows by
 WM_CLASS / title in the EWMH client list and bring one to the front with _NET_ACTIVE_WINDOW,
@@ -15,7 +15,8 @@ from typing import Protocol
 
 log = logging.getLogger(__name__)
 
-APPS = ("plex", "meh", "mpv")
+APPS = ("plex", "meh", "mpv", "steam")
+BIG_PICTURE = "Steam Big Picture Mode"
 
 
 @dataclass(frozen=True)
@@ -26,8 +27,15 @@ class Window:
 
 
 def classify(w: Window) -> str | None:
-    """plex, meh (the UI's kiosk browser window) or mpv."""
+    """plex, meh (the UI's kiosk browser window), mpv, steam (Big Picture), game (one Steam
+    started: steam_app_<id>) or steam-desktop (Steam's other windows: no use on a TV)."""
     classes = {c.lower() for c in w.wm_class}
+    if w.title == BIG_PICTURE:
+        return "steam"
+    if any(c.startswith("steam_app_") for c in classes):
+        return "game"
+    if classes & {"steam", "steamwebhelper"}:
+        return "steam-desktop"
     if classes & {"plex-bin", "plex htpc"} or w.title == "Plex HTPC":
         return "plex"
     if "mpv" in classes:
@@ -198,14 +206,17 @@ class Switcher:
         return found
 
     def front(self) -> str | None:
-        """Which app has the screen right now."""
+        """Which app has the screen right now: "other" for a window none of ours (a game Steam
+        didn't name), None when nothing has it."""
         if not self.ws:
             return None
         active = self.ws.active()
+        if not active:
+            return None
         for app, w in self.find().items():
             if w.id == active:
                 return app
-        return None
+        return "other"
 
     def status(self) -> dict[str, object]:
         try:
@@ -215,7 +226,7 @@ class Switcher:
             return {"available": False, "front": None, "running": [], "reason": str(e)}
 
     def show(self, app: str) -> bool:
-        """Bring plex, meh or mpv to the front. False if that app has no window."""
+        """Bring plex, meh, mpv or steam to the front. False if that app has no window."""
         if app not in APPS:
             raise ValueError(app)
         w = self.find().get(app)

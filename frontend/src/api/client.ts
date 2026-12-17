@@ -2,41 +2,7 @@ import { useEffect, useRef, useSyncExternalStore } from "react";
 import { demoApi, isDemo } from "./demo";
 import { report } from "../nav/idle";
 import type {
-  ArtKind,
-  PictureChange,
-  TvPicture,
-  Artwork,
-  DaemonEvent,
-  GroupAttr,
-  GroupValue,
-  Hub,
-  Letter,
-  LibraryView,
-  LinkState,
-  MatchReport,
-  VoiceStatus,
-  Health,
-  MatchResults,
-  MediaItem,
-  PersonPage,
-  PlayerTracks,
-  Playing,
-  ReclinarrSettings,
-  SearchResults,
-  Slide,
-  Section,
-  SectionPage,
-  Settings,
-  SettingsPatch,
-  SortOption,
-  SwitchStatus,
-  TitleDetail,
-  TitleState,
-  TvMonitor,
-  VideoState,
-  YouTubeHome,
-  YouTubePlaylist,
-  YouTubeStatus,
+  ArtKind, Artwork, DaemonEvent, Franchise, GroupAttr, GroupValue, Health, Hub, Letter, LibraryView, LinkState, MatchReport, MatchResults, MediaItem, PersonPage, PictureChange, PlayerTracks, Playing, ReclinarrSettings, SearchResults, Section, SectionPage, Settings, SettingsPatch, Slide, SortOption, SwitchStatus, TitleDetail, TitleState, TvMonitor, TvPicture, VideoState, VoiceStatus, YouTubeHome, YouTubePlaylist, YouTubeStatus,
 } from "./types";
 
 export class ApiError extends Error {
@@ -169,6 +135,8 @@ export const liveApi = {
   item: (id: string) => cached<TitleDetail>(`/api/plex/items/${enc(id)}`),
   children: (id: string) => cached<{ items: MediaItem[] }>(`/api/plex/items/${enc(id)}/children`),
   related: (id: string) => cached<{ hubs: Hub[] }>(`/api/plex/items/${enc(id)}/related`),
+  franchise: (id: string) => cached<Franchise>(`/api/franchises/${enc(id)}`),
+  franchises: () => cached<{ items: MediaItem[] }>("/api/franchises"),
   person: (id: string, name: string) => cached<PersonPage>(`/api/plex/people/${enc(id)}?name=${enc(name)}`),
   setWatched: async (id: string, watched: boolean) => {
     const r = await call<{ ok: boolean }>(`/api/plex/items/${enc(id)}/watched`, { method: watched ? "POST" : "DELETE" });
@@ -249,6 +217,7 @@ export const liveApi = {
     call<Settings>("/api/settings", json("PATCH", patch)),
   switchStatus: () => call<SwitchStatus>("/api/switch"),
   flip: () => call<{ front: string | null }>("/api/switch", { method: "POST" }),
+  openSteam: () => call<{ opened: "shown" | "opening" | "starting" }>("/api/steam", { method: "POST" }),
   learnSwitch: () => call<Settings>("/api/switch/learn", { method: "POST" }),
   cancelLearn: () => call<Settings>("/api/switch/learn", { method: "DELETE" }),
 };

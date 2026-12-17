@@ -169,6 +169,12 @@ export function Title({ id, onPlay, toast }: Props) {
                     {watched ? "Mark as unwatched" : "Mark as watched"}
                   </Button>
                 )}
+                {d.franchise && (
+                  <Button focusKey="act:franchise" icon="franchise"
+                    onPress={() => nav.push({ name: "franchise", id: d.franchise!.id, title: d.franchise!.title }, "act:franchise")}>
+                    {`All ${d.franchise.count} ${d.franchise.title} films`}
+                  </Button>
+                )}
                 {editable && <Button focusKey="act:more" icon="more" onPress={() => setMenu(true)}>More</Button>}
               </div>
               {isShow && target && (

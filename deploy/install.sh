@@ -70,6 +70,8 @@ if [ $KIOSK = 1 ]; then
 if [ "$(tty)" = /dev/tty1 ] && [ -z "${DISPLAY:-}" ] && [ ! -e "$HOME/.no-kiosk" ] && command -v startx >/dev/null; then
   mkdir -p "$HOME/.cache"
   startx "$HOME/meh/deploy/kiosk/meh-x.sh" -- vt1 -keeptty >>"$HOME/.cache/meh-x.log" 2>&1
+  sleep 5
+  exit  # X ending logs tty1 out, and the autologin starts it again
 fi
 PROFILE
   fi

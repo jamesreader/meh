@@ -44,6 +44,8 @@ function useLibraryView(sectionId: string): [LibraryView, (v: LibraryView) => vo
 
 const GROUPS: Record<"movie" | "show", { attr: GroupAttr; label: string; plural: string }[]> = {
   movie: [
+    // not rows: one poster per film series Plex has two or more of (Radarr's TMDB collections)
+    { attr: "franchise", label: "Franchise", plural: "franchises" },
     { attr: "genre", label: "Genre", plural: "genres" }, { attr: "decade", label: "Decade", plural: "decades" },
     { attr: "contentRating", label: "Content rating", plural: "content ratings" },
     { attr: "resolution", label: "Resolution", plural: "resolutions" },
@@ -80,6 +82,9 @@ export function Library({ sectionId, title, kind, sections }: {
   const [focused, setFocused] = useState<MediaItem | undefined>();
   const groupChoices = GROUPS[kind ?? sections.find((s) => s.id === sectionId)?.type ?? "movie"];
   const gridKey = `lib-${sectionId}`;
+  // Grouped by franchise is still a poster grid (of the series); every other grouping is rows
+  const series = view.group === "franchise";
+  const rows = view.group !== null && !series;
   const { ref, focusKey } = useFocusable<HTMLDivElement>({ focusKey: `library:${sectionId}`, trackChildren: true });
 
   useEffect(() => {
@@ -138,7 +143,16 @@ export function Library({ sectionId, title, kind, sections }: {
     setItems([]);
     setTotal(null);
     setFailed(false);
-    if (!view.group) loadTo(firstView.current ? remembered : PAGE);
+    if (series) {
+      const gen = generation.current;
+      api.franchises().then((r) => {
+        if (gen !== generation.current) return;
+        itemsRef.current = r.items;
+        totalRef.current = r.items.length;
+        setItems(r.items);
+        setTotal(r.items.length);
+      }, () => gen === generation.current && setFailed(true));
+    } else if (!view.group) loadTo(firstView.current ? remembered : PAGE);
     if (!firstView.current) nav.remember({ loaded: PAGE });
     firstView.current = false;
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -177,7 +191,8 @@ export function Library({ sectionId, title, kind, sections }: {
     firsts.current.clear();
     setFirstRow(null);
     setRowsLoaded(ROWS_AHEAD + 2);
-    if (view.group) api.sectionGroups(sectionId, view.group).then((r) => setGroups(r.groups), () => setFailed(true));
+    if (rows) api.sectionGroups(sectionId, view.group!).then((r) => setGroups(r.groups), () => setFailed(true));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sectionId, view.group]);
   const onRowLoaded = useCallback((rowKey: string, rowItems: MediaItem[]) => {
     if (!rowItems.length) return;
@@ -186,20 +201,20 @@ export function Library({ sectionId, title, kind, sections }: {
   }, []);
 
   // ---- focus and Back --------------------------------------------------------------------------
-  useInitialFocus(view.group ? firstRow !== null : items.length > 0,
-    () => (view.group ? firstRow ?? "lib-sort" : gridCardKey(gridKey, 0)));
+  useInitialFocus(rows ? firstRow !== null : items.length > 0,
+    () => (rows ? firstRow ?? "lib-sort" : gridCardKey(gridKey, 0)));
   const toTop = () => ref.current && slideTo(ref.current, 0);
   useBackToMenu((key) => {
     if (key.startsWith(`${gridKey}:`)) return gridCardKey(gridKey, 0);
     for (const [rowKey, first] of firsts.current) if (key.startsWith(`${rowKey}:`)) return first;
     return null;
-  }, menuItemKey(menu, gridKey), () => !view.group && toTop());
+  }, menuItemKey(menu, gridKey), () => !rows && toTop());
 
   // OK on this library's own menu item: back to the top, smoothly; focus stays on the menu, and
   // Down from it lands on the first poster (James), not wherever the grid was left.
   useReselect(gridKey, () => {
     const back = menuItemKey(menu, gridKey);
-    const first = view.group ? firstRow : gridCardKey(gridKey, 0);
+    const first = rows ? firstRow : gridCardKey(gridKey, 0);
     if (first) {
       setFocus(first); // the grid (or rows) now remembers the first title
       setFocus(back);
@@ -240,7 +255,7 @@ export function Library({ sectionId, title, kind, sections }: {
     );
   }
 
-  const count = view.group ? groups?.length : total;
+  const count = rows ? groups?.length : total;
   return (
     <FocusContext.Provider value={focusKey}>
       <div className={`library${showJump && letters.length > 1 ? " has-jumpbar" : ""}`}>
@@ -256,27 +271,32 @@ export function Library({ sectionId, title, kind, sections }: {
               </span>
             )}
             <Controls>
-              <Button focusKey="lib-sort" icon="sort" onPress={() => setPicker("sort")}>
-                {`${sortTitle}, ${direction(view.sort, view.desc)}`}
-              </Button>
+              {/* the series view is A to Z, every series: Sort and Unwatched don't apply */}
+              {!series && (
+                <Button focusKey="lib-sort" icon="sort" onPress={() => setPicker("sort")}>
+                  {`${sortTitle}, ${direction(view.sort, view.desc)}`}
+                </Button>
+              )}
               <Button focusKey="lib-group" icon="group" onPress={() => setPicker("group")}>
                 {view.group ? `By ${groupLabel.toLowerCase()}` : "No grouping"}
               </Button>
-              <Button focusKey="lib-unwatched" icon={view.unwatched ? "unwatched" : "check"}
-                onPress={() => change({ unwatched: !view.unwatched })}>
-                {view.unwatched ? "Unwatched only" : "All titles"}
-              </Button>
+              {!series && (
+                <Button focusKey="lib-unwatched" icon={view.unwatched ? "unwatched" : "check"}
+                  onPress={() => change({ unwatched: !view.unwatched })}>
+                  {view.unwatched ? "Unwatched only" : "All titles"}
+                </Button>
+              )}
             </Controls>
           </header>
           {failed && <p className="row-empty">{copy("error")}</p>}
-          {!view.group && total === 0 && <p className="row-empty">{copy("emptyLibrary")}</p>}
-          {!failed && (view.group ? groups === null : total === null) && <p className="row-empty">{copy("loading")}</p>}
-          {!view.group && (
+          {!rows && total === 0 && <p className="row-empty">{series ? "No film series with two or more films here yet." : copy("emptyLibrary")}</p>}
+          {!failed && (rows ? groups === null : total === null) && <p className="row-empty">{copy("loading")}</p>}
+          {!rows && (
             <Grid gridKey={gridKey} items={items} columns={COLUMNS} onPress={(it) => nav.push(routeFor(it))}
               onFocusIndex={onFocusIndex} />
           )}
-          {view.group && groups?.length === 0 && <p className="row-empty">{copy("emptyLibrary")}</p>}
-          {view.group && groups?.map((g, i) => (
+          {rows && groups?.length === 0 && <p className="row-empty">{copy("emptyLibrary")}</p>}
+          {rows && groups?.map((g, i) => (
             <GroupRow key={`${view.group}:${g.id}`} sectionId={sectionId} attr={view.group!} group={g} view={view}
               load={i < rowsLoaded} onPress={(it) => nav.push(routeFor(it))} onLoaded={onRowLoaded}
               onFocusItem={(it) => {

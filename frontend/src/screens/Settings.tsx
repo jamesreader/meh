@@ -177,7 +177,7 @@ export function Settings({ sections, settings, onChange, server, toast }: Props)
     if (e.key !== null) {
       setLearnError(null);
       onChange({ ...settings, switch: { key: e.key, label: e.label, learning: false } });
-      toast(`${e.label} now switches between Plex HTPC and MEH.`);
+      toast(`${e.label} now switches between Steam and MEH.`);
     } else if (e.error === "timeout") {
       setLearnError(null);
       onChange({ ...settings, switch: { ...settings.switch, learning: false } });
@@ -245,9 +245,9 @@ export function Settings({ sections, settings, onChange, server, toast }: Props)
 
           <section className="setting">
             <div className="setting-text">
-              <h2>Plex HTPC ⇄ MEH. button</h2>
+              <h2>Steam ⇄ MEH. button</h2>
               <p>
-                One remote button flips the TV between Plex HTPC and MEH. while both run. Currently:{" "}
+                One remote button flips the TV between Steam's Big Picture and MEH. Currently:{" "}
                 <strong>{settings.switch.label ?? copy("switchUnset")}</strong>
               </p>
               {learning && <p className="setting-live">Press the button on the remote you want to use… {left}</p>}

@@ -9,6 +9,7 @@ export type Route =
   | { name: "settings" }
   | { name: "search"; query?: string }
   | { name: "title"; id: string }
+  | { name: "franchise"; id: string; title: string }
   | { name: "season"; id: string; showId: string | null; showTitle: string }
   | { name: "person"; id: string; personName: string; photo: string | null }
   | { name: "artwork"; id: string; kind: "poster" | "art"; title: string }
@@ -139,6 +140,7 @@ export function openItem(nav: { push: (r: Route) => void }, item: MediaItem): vo
 
 /** Where Enter on a card goes: a show's or movie's title page, a season's episode list. */
 export function routeFor(item: MediaItem): Route {
+  if (item.type === "franchise") return { name: "franchise", id: item.id, title: item.title };
   if (item.source === "reclinarr") return { name: "title", id: item.id }; // a title key: Plex doesn't have it
   if (item.type === "season") {
     return { name: "season", id: item.id, showId: item.parent_id ?? null, showTitle: item.subtitle };

@@ -93,7 +93,8 @@ class Nightly:
         with contextlib.suppress(Exception):
             front = (await asyncio.to_thread(self.d.switcher.status)).get("front")
         code, state = await self.systemctl("is-active", "meh-ui")
-        if state == "active" and front in (None, "meh", "mpv"):  # never pull the screen away from Plex HTPC
+        # never pull the screen away from Steam (a game), or anything else that has it
+        if state == "active" and front in (None, "meh", "mpv") and not self.d.steam.active:
             if mpv.embedded:
                 await mpv.close(quit_player=False)
             await self.systemctl("restart", "meh-ui")

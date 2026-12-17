@@ -72,6 +72,36 @@ export interface TitleDetail extends MediaItem {
   poster_large: string | null;
   /** Plex's id for what it matched the file to (plex://movie/…), for Fix match. */
   guid?: string | null;
+  /** The film series a movie is part of (Radarr's TMDB collection), for the franchise page. */
+  franchise?: FranchiseRef | null;
+}
+
+export interface FranchiseRef {
+  id: string;
+  title: string;
+  count: number;
+}
+
+/** A film of a series: Plex's item, or (missing) one Plex doesn't have, keyed by its title key. */
+export interface FranchiseFilm extends MediaItem {
+  missing: boolean;
+}
+
+/** Every film of a series in release order, where he is in it, and all their extras. */
+export interface Franchise {
+  id: string;
+  title: string;
+  summary: string;
+  poster: string | null;
+  backdrop: string | null;
+  years: [number, number] | null;
+  films: FranchiseFilm[];
+  in_library: number;
+  watched: number;
+  /** The film the playlist starts on: the one part-watched, else the one after the last watched. */
+  next: number | null;
+  next_reason: "resume" | "next" | "start" | "again" | "none";
+  extras: { film_id: string; film: string; items: MediaItem[] }[];
 }
 
 export type ArtKind = "poster" | "art";
@@ -129,7 +159,8 @@ export interface SectionPage {
 }
 
 /** What a library can be grouped by (a Plex filter with a list of values). */
-export type GroupAttr = "genre" | "decade" | "year" | "contentRating" | "resolution" | "network" | "studio" | "collection" | "country";
+export type GroupAttr = "genre" | "decade" | "year" | "contentRating" | "resolution" | "network" | "studio" | "collection" | "country"
+  | "franchise"; // MEH.'s own (Radarr's film series), not a Plex filter: a poster grid of the series
 
 /** How one library is shown: Plex's sort, the Unwatched filter, and optional grouping into rows. */
 export interface LibraryView {
@@ -408,6 +439,8 @@ export interface Settings {
   animations: boolean;
   held_pace: HeldPace;
   switch: { key: number | null; label: string | null; learning: boolean };
+  /** Steam is on the box: Games in the menu opens its Big Picture. Read-only. */
+  games?: boolean;
 }
 export type Passthrough = "off" | "dd" | "ddp";
 export type HeldPace = "slow" | "steady" | "quick" | "speedup";

@@ -64,6 +64,7 @@ class Switcher:
 class D:
     def __init__(self, embedded=False, tv="Ready", front="meh"):
         self.mpv, self.tv, self.switcher = Mpv(embedded), TV(tv), Switcher(front)
+        self.steam = type("Steam", (), {"active": False})()
         self.session = None
         self.last_played = 0.0
 

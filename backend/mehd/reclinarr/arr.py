@@ -86,6 +86,10 @@ class Radarr(Arr):
         body.pop("id", None)
         return await self._req("POST", "/movie", json=body)
 
+    async def collections(self) -> list[dict[str, Any]]:
+        """Every TMDB collection (film series) Radarr knows of, each with all its films."""
+        return await self._req("GET", "/collection") or []
+
     async def remove(self, item_id: int) -> None:
         """Undo a Get It: out of Radarr again, nothing on disk touched."""
         await self._req("DELETE", f"/movie/{item_id}", params={"deleteFiles": "false", "addImportExclusion": "false"})

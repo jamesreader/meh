@@ -1,7 +1,8 @@
 import { useRef, useCallback, useEffect, useState } from "react";
 import { ApiError, api, invalidate, startEventSocket, useDaemonEvents } from "./api/client";
 import type { DaemonEvent, MediaItem, Section, Settings as SettingsT, TrailerChannel } from "./api/types";
-import { MenuContext } from "./components/MainNav";
+import { GamesContext, MenuContext } from "./components/MainNav";
+import { touch } from "./nav/idle";
 import { COPY, PLAIN_TAGLINE, TaglinesContext, pickTagline } from "./copy";
 import { doesFocusableExist, setFocus } from "@noriginmedia/norigin-spatial-navigation";
 import { isMenuKey, itemUnderFocus, pagePlay } from "./nav/focus";
@@ -22,6 +23,7 @@ import { Screensaver } from "./components/Screensaver";
 import { LoadingOverlay } from "./components/LoadingOverlay";
 import { beginLoading, failLoading, lookOf, startKicker, wasCancelled } from "./player/loading";
 import { Title } from "./screens/Title";
+import { Franchise } from "./screens/Franchise";
 import { Channel, YouTube } from "./screens/YouTube";
 import { ArtworkPicker } from "./screens/ArtworkPicker";
 import { FixMatch } from "./screens/FixMatch";
@@ -111,7 +113,19 @@ function Shell() {
     return () => clearTimeout(t);
   }, [toast]);
 
+  // Steam has the TV (Games): no screensaver in here meanwhile; back in MEH., the wait starts over
+  const [away, setAway] = useState(false);
+  const openGames = useCallback(() => {
+    api.openSteam().then((r) => setToast(r.opened === "starting" ? "Starting Steam…" : "Opening Steam…"),
+      () => setToast("Steam didn't open."));
+  }, []);
+
   const onEvent = useCallback((e: DaemonEvent) => {
+    if (e.type === "switch") {
+      const out = e.front !== null && e.front !== "meh" && e.front !== "mpv";
+      setAway(out);
+      if (!out) touch();
+    }
     if (e.type === "playback" && e.state === "started" && nav.topName() !== "player") nav.push({ name: "player" });
     // Playback over (Back, Stop or the end): straight back to the screen it started from. "stopping"
     // arrives before mpv's window closes, so that screen is already there when the video goes.
@@ -229,6 +243,7 @@ function Shell() {
     else if (r.name === "settings") screen = <Settings key={key} sections={sections} settings={settings} onChange={setSettings} server={server} toast={setToast} />;
     else if (r.name === "title" && r.id.includes(":")) screen = <RemoteTitle key={key} id={r.id} onPlay={onPlay} toast={setToast} />;
     else if (r.name === "title") screen = <Title key={key} id={r.id} onPlay={onPlay} toast={setToast} />;
+    else if (r.name === "franchise") screen = <Franchise key={key} id={r.id} title={r.title} onPlay={onPlay} />;
     else if (r.name === "season") screen = <Season key={key} id={r.id} showId={r.showId} showTitle={r.showTitle} onPlay={onPlay} />;
     else if (r.name === "person") screen = <Person key={key} id={r.id} name={r.personName} photo={r.photo} />;
     else if (r.name === "artwork") screen = <ArtworkPicker key={key} id={r.id} kind={r.kind} title={r.title} toast={setToast} />;
@@ -242,13 +257,15 @@ function Shell() {
   return (
     <TaglinesContext.Provider value={taglines}>
       <MenuContext.Provider value={settings.menu}>
+       <GamesContext.Provider value={settings.games ? openGames : null}>
         <div className={`app menu-${settings.menu}`}>
           {screen}
           {toast && <div className="toast">{toast}</div>}
           <LoadingOverlay taglines={taglines} />
           <VoiceBubble />
-          <Screensaver enabled={settings.screensaver} minutes={settings.screensaver_minutes} ready={boot === "ready"} />
+          <Screensaver enabled={settings.screensaver && !away} minutes={settings.screensaver_minutes} ready={boot === "ready"} />
         </div>
+       </GamesContext.Provider>
       </MenuContext.Provider>
     </TaglinesContext.Provider>
   );

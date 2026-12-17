@@ -69,8 +69,9 @@ def test_flip_between_plex_and_meh(tmp_path):
         assert c.post("/api/switch").json() == {"front": "meh"}
         assert c.post("/api/switch").json() == {"front": "plex"}
         assert ws.activated == [MEH.id, PLEX.id]
-        ws.wins = [MEH]  # Plex HTPC not running: nothing to flip to
-        assert c.post("/api/switch").json() == {"front": None}
+        ws.wins = [MEH]  # Plex HTPC gone from under the screen: MEH. takes it
+        assert c.post("/api/switch").json() == {"front": "meh"}
+        assert c.post("/api/switch").json() == {"front": None}  # and with nothing to flip to, stays
 
 
 class StubSession:
@@ -195,3 +196,66 @@ def test_in_the_shell_the_video_is_meh_with_the_controls_put_away(tmp_path):
         d.events.broadcast = lambda e: got.append(e) or asyncio.sleep(0)
         assert c.post("/api/player/front").json() == {"ok": True}
         assert got == [{"type": "ui", "show": "video"}] and ws.activated == [MEH.id]
+
+
+BIG_PICTURE = Window(0x900001, ("steamwebhelper", "steam"), "Steam Big Picture Mode")
+STEAM_DESKTOP = Window(0x900002, ("steamwebhelper", "steam"), "Steam")
+GAME = Window(0xA00001, ("steam_app_1145360", "steam_app_1145360"), "Hades")
+
+
+def test_classify_steam():
+    assert [classify(w) for w in (BIG_PICTURE, STEAM_DESKTOP, GAME)] == ["steam", "steam-desktop", "game"]
+
+
+def test_games_opens_big_picture_and_exit_to_desktop_brings_meh_back(tmp_path, monkeypatch):
+    """James: "In steam BP exit to desktop to switch back to MEH." """
+    import mehd.steam as steam_mod
+
+    launched: list[tuple[str, ...]] = []
+
+    async def fake_launch(self, *args):
+        launched.append(args)
+        ws.wins = [MEH, BIG_PICTURE]
+        ws.active_id = BIG_PICTURE.id
+
+    async def not_running(self):
+        return False
+
+    monkeypatch.setattr(steam_mod.Steam, "_launch", fake_launch)
+    monkeypatch.setattr(steam_mod.Steam, "running", not_running)
+    monkeypatch.setattr(steam_mod.Steam, "POLL_S", 0.02)
+    ws = FakeWindows(MEH)
+    settings = Settings(state_dir=tmp_path / "state", ui_dir=None, mpv_socket=tmp_path / "mpv.sock",
+                        mpv_bin=str(tmp_path / "no-such-mpv"), steam_cmd=("steam",))
+    with TestClient(create_app(settings, switcher=Switcher(ws), listener_factory=NoListener)) as c:
+        assert c.get("/api/settings").json()["games"] is True
+        assert c.post("/api/steam").json() == {"opened": "starting"} and launched == [("-gamepadui",)]
+        assert c.get("/api/steam").json()["active"] is True
+        idle = c.get("/api/idle").json()
+        assert idle["idle"] is False and idle["why"] == "Steam has the screen"  # no deploy over a game
+        time.sleep(0.1)
+        ws.wins = [MEH, BIG_PICTURE, GAME]  # a game: still Steam's
+        ws.active_id = GAME.id
+        time.sleep(0.1)
+        assert c.get("/api/steam").json()["active"] is True
+        ws.wins = [MEH, STEAM_DESKTOP]  # Exit to desktop: Big Picture gone
+        ws.active_id = STEAM_DESKTOP.id
+        for _ in range(100):
+            if not c.get("/api/steam").json()["active"]:
+                break
+            time.sleep(0.02)
+        assert c.get("/api/steam").json()["active"] is False
+        assert ws.active_id == MEH.id  # MEH. in front again, Steam's desktop window left behind it
+        # Games again with Steam still up: Big Picture already there is just shown
+        ws.wins = [MEH, STEAM_DESKTOP, BIG_PICTURE]
+        assert c.post("/api/steam").json() == {"opened": "shown"} and ws.active_id == BIG_PICTURE.id
+        # the switch button from Steam: MEH. back, Steam left running
+        assert c.post("/api/switch").json() == {"front": "meh"} and ws.active_id == MEH.id
+        assert c.get("/api/steam").json()["active"] is False
+
+
+def test_no_steam_no_games(tmp_path):
+    with make(tmp_path, FakeWindows(MEH)) as c:
+        assert c.get("/api/settings").json()["games"] is False
+        assert c.post("/api/steam").status_code == 404
+

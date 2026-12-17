@@ -2,9 +2,7 @@ import type { Api } from "./client";
 import { markerAt } from "./types";
 import { dispatchEvent } from "./client";
 import type {
-  ArtKind, GetResult, GroupAttr, LibraryView, MatchResults, ParkView, ReclinarrKindSettings, ReclinarrSettings, TitleState, TvMonitor,
-  MatchReport, TvPicture, VideoState, VoiceStatus, YouTubeStatus,
-  Hub, MediaItem, PersonPage, Playing, PlayerTracks, Section, Settings, TitleDetail, Track,
+  ArtKind, Franchise, FranchiseFilm, GetResult, GroupAttr, Hub, LibraryView, MatchReport, MatchResults, MediaItem, ParkView, PersonPage, PlayerTracks, Playing, ReclinarrKindSettings, ReclinarrSettings, Section, Settings, TitleDetail, TitleState, Track, TvMonitor, TvPicture, VideoState, VoiceStatus, YouTubeStatus,
 } from "./types";
 
 // ?demo=1 renders the whole UI without a daemon or Plex, for layout work in any browser.
@@ -153,6 +151,25 @@ const EXTRAS: MediaItem[] = [
   still: art(title, 480, 270), backdrop: null, duration_ms: 240_000, view_offset_ms: 0, progress: 0, watched: false,
 }));
 
+// A film series (Radarr's TMDB collection): two films Plex has, two it doesn't (one Get It, one wanted)
+const DUNE = [movie("dn1", "Dune", 2021, 0, true), movie("dn2", "Dune: Part Two", 2024)];
+const DUNE_REF = { id: "726871", title: "Dune", count: 4 };
+const ghost = (key: string): FranchiseFilm => {
+  const t = REMOTE[key].meta!;
+  return { source: "reclinarr", id: key, type: "movie", title: t.title, subtitle: String(t.year), summary: t.summary ?? "",
+    year: t.year, poster: t.poster, still: null, backdrop: null, duration_ms: 0, view_offset_ms: 0, progress: 0,
+    watched: false, missing: true };
+};
+function demoFranchise(): Franchise {
+  const films: FranchiseFilm[] = [ghost("movie:tmdb:841"), ...DUNE.map((m) => ({ ...m, missing: false })), ghost("movie:tmdb:1170608")];
+  return {
+    id: DUNE_REF.id, title: "Dune", summary: "Demo franchise: in real use this is TMDB's overview of the series.",
+    poster: art("Dune", 300, 450), backdrop: art("Dune Collection", 1920, 1080, false), years: [1984, 2026], films,
+    in_library: 2, watched: DUNE.filter((m) => m.watched).length, next: 2, next_reason: "next",
+    extras: DUNE.map((m) => ({ film_id: m.id, film: m.title, items: EXTRAS.map((x) => ({ ...x, id: `${m.id}-${x.id}` })) })),
+  };
+}
+
 function detail(item: MediaItem): TitleDetail {
   const base: TitleDetail = {
     ...item, tagline: item.type === "movie" ? "From gamer to racer." : null, studio: "Demo Pictures",
@@ -162,6 +179,7 @@ function detail(item: MediaItem): TitleDetail {
     subtitle_tracks: [track(4, "subtitle", "English Forced (SRT)", false, true), track(5, "subtitle", "English (SRT)", true),
       track(6, "subtitle", "English SDH (SRT External)", false, false, true)],
     on_deck: null, extras: item.type === "movie" || item.type === "show" ? EXTRAS : [], poster_large: item.poster,
+    franchise: item.id === "d1" || item.id.startsWith("dn") ? DUNE_REF : null,
   };
   if (item.type === "show") return { ...base, media: null, audio_tracks: [], subtitle_tracks: [], on_deck: episode(item.id, item.title, 1, 4) };
   if (item.type === "episode") return { ...base, cast: CAST.slice(0, 3) };
@@ -174,13 +192,13 @@ function find(id: string): MediaItem | undefined {
     const s = SHOWS.find((x) => x.id === m[1]);
     return s && episode(s.id, s.title, Number(m[2]), Number(m[3]));
   }
-  return [...MOVIES, ...SHOWS, ...EXTRAS].find((x) => x.id === id);
+  return [...MOVIES, ...DUNE, ...SHOWS, ...EXTRAS].find((x) => x.id === id);
 }
 
 let settings: Settings = {
   taglines: true, menu: "top", subtitle_languages: ["en"], match_frame_rate: false, audio_passthrough: "off",
   audio_channels: "auto", sponsorblock: "button", screensaver: true, screensaver_minutes: 5, animations: true, held_pace: "steady",
-  switch: { key: null, label: null, learning: false },
+  switch: { key: null, label: null, learning: false }, games: true,
 };
 
 // ---- YouTube, demo-style: made-up videos, a sign-in that "works" after a few seconds ----------
@@ -607,6 +625,11 @@ export const demoApi: Api = {
     return later({ items: sh ? Array.from({ length: 8 }, (_, i) => episode(sh.id, sh.title, Number(m![2]), i + 1, i === 2 ? 0.6 : 0)) : [] });
   },
   related: () => later({ hubs: [{ id: "movie.similar", title: "More Like This", items: MOVIES.slice(4, 14) }] }),
+  franchise: (id) => (id === DUNE_REF.id ? later(demoFranchise()) : Promise.reject(new Error("not found"))),
+  franchises: () => later({ items: [{ ...movie("726871", "Dune", 1984), source: "reclinarr" as const, type: "franchise",
+    subtitle: "4 films · 1984–2026", backdrop: art("Dune Collection", 1920, 1080, false) },
+  ...["Alien", "Mad Max", "Star Wars", "The Matrix", "TRON"].map((t, i) => ({ ...movie(`fr${i}`, t, 1979 + i * 5), source: "reclinarr" as const,
+    type: "franchise", subtitle: `${3 + i} films · ${1979 + i * 5}–2024` }))] }),
   person: (id, name): Promise<PersonPage> => later({
     id, name, photo: CAST.find((c) => c.id === id)?.photo ?? null,
     bio: id === "p1" ? "Demo bio. Real ones come from Plex's own people pages." : null,
@@ -728,6 +751,7 @@ export const demoApi: Api = {
   },
   switchStatus: () => later({ available: false, front: null, running: [], key: settings.switch.key, label: settings.switch.label }),
   flip: () => later({ front: null }),
+  openSteam: () => later({ opened: "starting" as const }),
   learnSwitch: () => {
     settings = { ...settings, switch: { ...settings.switch, learning: true } };
     // In the demo, "pressing" the remote button: learn Home page after 2 s.

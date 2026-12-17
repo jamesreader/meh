@@ -653,3 +653,22 @@ html.meh-video #root, html.meh-video .app { background: transparent !important; 
 .ld-hint { margin-top: 1.2rem; font-size: 1.1rem; color: rgb(238 241 247 / 0.55); }
 .search-corrected { margin: 0 0 0.6rem; font-size: 1.35rem; color: var(--muted); }
 .search-corrected b { color: var(--fg); font-weight: 650; }
+
+/* franchise playlist: its place in the order, watched dimmed, the one he's on flagged, a film Plex
+   doesn't have as a ghost (James: "already watched are dimmed") */
+.card-order {
+  position: absolute; left: 0.5rem; bottom: 0.5rem; min-width: 1.9rem; height: 1.9rem; padding: 0 0.4rem;
+  box-sizing: border-box; border-radius: 0.95rem; display: grid; place-items: center;
+  font-size: 1.05rem; font-weight: 750; background: rgb(0 0 0 / 0.75); color: #fff; font-variant-numeric: tabular-nums;
+}
+.card-flag { position: absolute; left: 0.5rem; top: 0.5rem; padding: 0.15rem 0.6rem; border-radius: 0.35rem;
+  background: var(--accent); color: var(--accent-ink); font-size: 0.9rem; font-weight: 750; letter-spacing: 0.02em; }
+.card.card-flagged:not(.focused) { box-shadow: 0 0 0 3px var(--accent); }
+.card-dim .card img, .card-dim .card-caption { opacity: 0.42; transition: opacity 180ms ease; }
+.card-dim .card.focused img { opacity: 0.8; }
+.card-ghost .card { background: transparent; outline: 2px dashed rgb(255 255 255 / 0.28); outline-offset: -2px; }
+.card-ghost .card img { opacity: 0.3; filter: grayscale(1); }
+.card-ghost .card.focused img { opacity: 0.55; }
+.card-ghost-note { position: absolute; inset: auto 0.5rem 3rem 0.5rem; text-align: center; font-size: 0.95rem;
+  font-weight: 650; color: #e6e9ef; text-shadow: 0 1px 3px #000; }
+.card-ghost .card-caption { opacity: 0.55; }

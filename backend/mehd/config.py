@@ -5,6 +5,8 @@ import socket
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .steam import find_command as find_steam
+
 
 def _env(name: str, default: str) -> str:
     return os.environ.get(name, default)
@@ -40,6 +42,9 @@ class Settings:
     voice_mic: str | None = None  # the mic: a PipeWire node name (or ALSA device); unset = the default source
     # Radarr/Sonarr webhooks: a second listener (e.g. 0.0.0.0:8766) that serves only the webhook,
     # and only to requests carrying the token. Without a token it doesn't start.
+    # Steam Big Picture (Games in the menu): the command that runs Steam; empty = no Games. from_env
+    # takes MEH_STEAM_CMD, else finds Flathub's Steam or `steam`.
+    steam_cmd: tuple[str, ...] = ()
     webhook_listen: str | None = None
     webhook_token: str | None = field(default=None, repr=False)
 
@@ -67,6 +72,7 @@ class Settings:
             google_client_secret=os.environ.get("MEH_GOOGLE_CLIENT_SECRET") or None,
             llm_url=os.environ.get("MEH_LLM_URL") or None,
             llm_model=os.environ.get("MEH_LLM_MODEL") or "default",
+            steam_cmd=tuple(find_steam() or ()),
             webhook_listen=os.environ.get("MEH_WEBHOOK_LISTEN") or None,
             webhook_token=os.environ.get("MEH_WEBHOOK_TOKEN") or None,
             stt_url=os.environ.get("MEH_STT_URL") or None,

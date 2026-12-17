@@ -32,6 +32,7 @@ from .plex import (
 from .plex.live import PlexLive
 from .reclinarr import ArrError, Radarr, Reclinarr, Sonarr
 from .reclinarr.service import identify as identify_title
+from .franchise import Franchises
 from .health import full_health
 from .matchcheck import MatchCheck, llm_asker
 from .nightly import Nightly
@@ -40,6 +41,7 @@ from .remote import SwitchButton, TalkButton, is_reserved, key_label
 from .voice.actions import VoiceActions
 from .voice.service import Voice
 from .state import Prefs, StateStore
+from .steam import Steam
 from .titles import PlexIndex, TitleKey
 from .tv import NotOnInput, RokuTV, TvPicture
 from .windows import Switcher
@@ -205,6 +207,7 @@ class Daemon:
         self.display = RefreshMatcher(save=lambda m: self.state.update(display_original=m),
                                       load=lambda: self.state.get("display_original"))
         self.index: PlexIndex | None = None
+        self.franchises: Franchises | None = None
         self.live: PlexLive | None = None  # Plex's notification socket
         self.tasks: set[asyncio.Task] = set()  # fire-and-forget work (webhooks), kept from the GC
         self.reclinarr: Reclinarr | None = None
@@ -225,6 +228,7 @@ class Daemon:
         self.park: TrailerPark | None = None  # Trailer Park, while it's on
         self.later = WatchLater(self.state)
         self.switcher = switcher if switcher is not None else Switcher.from_env()
+        self.steam = Steam(self.switcher, self._steam_front, list(settings.steam_cmd) or None)
         self.switch_button = SwitchButton(self.flip, self._learned, settings.remote_name,
                                           **({"listener_factory": listener_factory} if listener_factory else {}))
         self.voice = Voice(self.http, settings.stt_url, VoiceActions(self), self.events.broadcast,
@@ -274,12 +278,32 @@ class Daemon:
             log.warning("can't bring %s to the front: %s", app, e)
             return False
 
+    async def _steam_front(self, front: str) -> None:
+        log.info("switch: %s has the screen", front)
+        await self.events.broadcast({"type": "switch", "front": front})
+
+    async def open_steam(self) -> str:
+        """Games: Steam's Big Picture on the TV (MEH.'s video paused first)."""
+        if self.session is not None and not self.session.ended and not self.session.paused:
+            with contextlib.suppress(Exception):
+                await self.mpv.set("pause", True)
+        return await self.steam.open()
+
     async def flip(self) -> str | None:
-        """Plex HTPC in front: show MEH. (its video if one is playing). Otherwise pause MEH. and show Plex."""
+        """The switch button. Steam (or a game, or Plex HTPC) in front: MEH. again, its video if one
+        is playing. MEH. in front: pause and show Steam's Big Picture (Plex HTPC on a box without Steam)."""
         front = await asyncio.to_thread(self.switcher.front)
         playing = self.session is not None and not self.session.ended
-        if front == "plex":
+        if front not in (None, "meh", "mpv"):
+            await self.steam.back()
             target = "mpv" if playing and await self.show("mpv") else ("meh" if await self.show("meh") else None)
+        elif self.steam.installed:
+            try:
+                await self.open_steam()
+                target = "steam"
+            except Exception as e:
+                log.warning("switch: Steam didn't open: %s", e)
+                target = None
         else:
             if playing and not self.session.paused:
                 with contextlib.suppress(Exception):
@@ -324,6 +348,8 @@ class Daemon:
                 await self.index.refresh()
         except Exception as e:
             log.info("library change: %s", e)
+        if self.franchises is not None:
+            self.franchises.invalidate()
         await self.events.broadcast({"type": "library"})
 
     # ---- real idle ----------------------------------------------------------------------------
@@ -336,6 +362,9 @@ class Daemon:
         ui = len(self.events.sockets)
         tv: str | None = None
         why = ""
+        if self.steam.active:  # a game: no deploy, no nightly refresh (MEH.'s screensaver stays off too)
+            return {"idle": False, "why": "Steam has the screen", "input_s": input_s, "playing": playing,
+                    "screensaver": self.saver_up, "tv": tv, "ui": ui, "steam": True}
         if playing:
             why = "playing"
         elif ui == 0:
@@ -533,6 +562,7 @@ class Daemon:
         radarr = Radarr(self.http, s.radarr_url, s.radarr_key) if s.radarr_url and s.radarr_key else None
         sonarr = Sonarr(self.http, s.sonarr_url, s.sonarr_key) if s.sonarr_url and s.sonarr_key else None
         self.reclinarr = Reclinarr(radarr, sonarr, self.index, self.state, self.prefs, self.events.broadcast, self.server)
+        self.franchises = Franchises(radarr, self.server, self.index) if radarr else None
         if self.live:
             asyncio.create_task(self.live.close())
         self.live = PlexLive(self.server.base_url, self.identity.headers(self.server.token), self.on_library_change)
@@ -711,7 +741,30 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
         item = await server().detail(rating_key)
         if not item:
             raise HTTPException(404, "not found")
+        item["franchise"] = None
+        f = daemon().franchises
+        if f is not None and item["type"] == "movie" and (item.get("key") or "").startswith("movie:tmdb:"):
+            try:  # the series it's part of: a button to the franchise page (never holds the page up)
+                item["franchise"] = await asyncio.wait_for(f.for_movie(item["key"].split(":")[2]), 2)
+            except Exception as e:
+                log.info("no franchise for %s: %s", rating_key, e)
         return item
+
+    @app.get("/api/franchises")
+    async def franchises() -> dict[str, Any]:
+        f = daemon().franchises
+        return {"items": await f.list() if f is not None else []}
+
+    @app.get("/api/franchises/{cid}")
+    async def franchise(cid: str = PathParam(pattern=r"^[0-9]{1,10}$")) -> dict[str, Any]:
+        """A film series on one screen: every film in release order, the one to play next, the extras."""
+        f = daemon().franchises
+        if f is None:
+            raise HTTPException(409, "Radarr isn't set up")
+        page = await f.page(cid)
+        if not page:
+            raise HTTPException(404, "not found")
+        return page
 
     @app.get("/api/plex/items/{rating_key}/related")
     async def plex_related(rating_key: str) -> dict[str, Any]:
@@ -1386,11 +1439,25 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
             "animations": prefs["animations"],
             "held_pace": prefs["held_pace"],
             "switch": {"key": key, "label": key_label(key), "learning": d.switch_button.learning},
+            "games": d.steam.installed,  # Steam is here: Games in the menu
         }
 
     @app.get("/api/settings")
     async def get_settings() -> dict[str, Any]:
         return settings_view()
+
+    @app.get("/api/steam")
+    async def steam_status() -> dict[str, Any]:
+        s = daemon().steam
+        return {"installed": s.installed, "active": s.active}
+
+    @app.post("/api/steam")
+    async def steam_open() -> dict[str, Any]:
+        """Games: Big Picture on the TV. Its "Exit to desktop" (or quitting Steam) brings MEH. back."""
+        try:
+            return {"opened": await daemon().open_steam()}
+        except LookupError as e:
+            raise HTTPException(404, str(e)) from e
 
     @app.patch("/api/settings")
     async def patch_settings(patch: SettingsPatch) -> dict[str, Any]:
