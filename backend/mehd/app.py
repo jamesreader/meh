@@ -934,9 +934,16 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
         if cid not in {c["id"] for c in TRAILER_CHANNELS}:
             raise HTTPException(404, "no such channel")
         thumb = await daemon().park_thumbs.find(cid)
+        keep = 3600
+        if not thumb:  # no trailer picture: a backdrop from the library, never a bare tile (James)
+            with contextlib.suppress(Exception):
+                await saver_pool()
+                art = [x["backdrop"] for x in pool["lean"] + pool["rest"]]
+                ids = [c["id"] for c in TRAILER_CHANNELS]
+                thumb, keep = (art[ids.index(cid) * 7 % len(art)], 300) if art else (None, keep)
         if not thumb:
             return Response(status_code=404)
-        return RedirectResponse(thumb, status_code=302, headers={"Cache-Control": "max-age=3600"})
+        return RedirectResponse(thumb, status_code=302, headers={"Cache-Control": f"max-age={keep}"})
 
     @app.get("/api/youtube/search")
     async def youtube_search(q: str = Query(..., min_length=2, max_length=200)) -> dict[str, Any]:
@@ -1071,11 +1078,14 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
     async def screensaver_slides() -> dict[str, Any]:
         """Backdrops in the order to show them: what's new or unwatched, with a little of anything.
         Plex is asked again every half hour; each call shuffles afresh."""
+        await saver_pool()
+        return {"slides": screensaver.mix(pool["lean"], pool["rest"])}
+
+    async def saver_pool() -> None:
         s = server()
         if pool["server"] is not s or time.monotonic() - pool["at"] > POOL_TTL_S:
             lean, rest = await screensaver.gather(s)
             pool.update(at=time.monotonic(), server=s, lean=lean, rest=rest)
-        return {"slides": screensaver.mix(pool["lean"], pool["rest"])}
 
     # ---- the TV's picture (through its own menu: mehd/tv/picture.py) --------------------------
 

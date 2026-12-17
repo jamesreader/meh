@@ -70,3 +70,20 @@ def test_start_the_screensaver_by_voice():
     assert intent.quick("screensaver of doom") is None
     r = asyncio.run(VoiceActions(None)({"action": "screensaver"}, "start the screensaver"))
     assert r == {"reply": "Screensaver.", "go": {"name": "screensaver"}}
+
+
+def test_a_park_tile_with_no_trailer_picture_gets_a_library_backdrop(tmp_path, plex_transport, monkeypatch):
+    transport, _ = plex_transport
+
+    async def art(server):
+        return [{"id": "1", "title": "Arrival", "backdrop": "/api/plex/art/1"}], []
+
+    async def none(cid):
+        return None
+
+    monkeypatch.setattr(screensaver, "gather", art)
+    with linked_client(tmp_path, transport) as c:
+        c.app.state.d.park_thumbs.find = none  # YouTube found nothing
+        r = c.get("/api/youtube/park/horror/thumb", follow_redirects=False)
+        assert r.status_code == 302 and r.headers["location"] == "/api/plex/art/1"
+

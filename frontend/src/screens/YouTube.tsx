@@ -19,13 +19,11 @@ export function ParkTile({ channel, focusKey, onPress }: { channel: TrailerChann
     onFocus: (layout) => scrollToFocus(layout.node, "center"),
   });
   const [pic, setPic] = useState<"loading" | "shown" | "none">(channel.thumb ? "loading" : "none");
-  let hash = 0;
-  for (const c of channel.id) hash = (hash * 31 + c.charCodeAt(0)) >>> 0;
   return (
     <div className="card-wrap card-landscape" onClick={() => onPress(channel)}>
       <div ref={ref} className={`card park-tile${pic === "shown" ? " has-thumb" : ""}${focused ? " focused" : ""}`}
-        aria-label={`Trailer Park: ${channel.title}`} style={{ ["--hue" as string]: String(hash % 360) }}>
-        {/* a real trailer's picture once it's found; the colours stay if there's none */}
+        aria-label={`Trailer Park: ${channel.title}`}>
+        {/* a trailer from the channel (or, failing that, a backdrop from the library) */}
         {pic !== "none" && channel.thumb && (
           <img className="park-thumb" src={channel.thumb} alt="" loading="lazy" decoding="async"
             onLoad={() => setPic("shown")} onError={() => setPic("none")} />

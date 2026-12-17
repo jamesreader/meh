@@ -207,7 +207,7 @@ const TRAILERS = [
 const PARK_CHANNELS = [
   { id: "coming-soon", title: "Coming soon" }, { id: "horror", title: "Horror" }, { id: "sci-fi", title: "Sci-fi" },
   { id: "action", title: "Action" }, { id: "comedy", title: "Comedy" }, { id: "80s", title: "The 80s" }, { id: "90s", title: "The 90s" },
-].map((c, i) => ({ ...c, thumb: i === 6 ? null : art(`${c.title} trailer`, 1280, 720, false) })); // the 90s: no picture found
+].map((c) => ({ ...c, thumb: art(`${c.title} trailer`, 1280, 720, false) }));
 let yt: YouTubeStatus = { available: true, signed_in: false, can_sign_in: true, account: null, feeds: false, linking: false, sponsorblock: "button" };
 let savedForLater: MediaItem[] = [];
 const DEMO_PLAYLISTS = [{ id: "PLdemo00001", title: "Knife sharpening", count: 12 }, { id: "PLdemo00002", title: "Lawn stuff", count: 7 }];
