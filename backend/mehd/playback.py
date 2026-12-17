@@ -108,8 +108,11 @@ class PlaybackSession:
         return self.ended and self.finished and self.auto_next and self.next is not None
 
     async def start(self, rating_key: str, resume: bool = True) -> None:
-        meta = await self.server.metadata(rating_key)
+        # checkFiles: the version whose file is really there (an upgrade may have just replaced one)
+        meta = await self.server.metadata(rating_key, checkFiles=1)
         part, streams = part_streams(meta) if meta else (None, [])
+        if meta and not part and meta.get("Media"):
+            meta, part, streams = await self._await_replacement(rating_key)
         if not meta or not part:
             raise LookupError(f"no playable media for {rating_key}")
         self.rating_key = rating_key
@@ -152,6 +155,28 @@ class PlaybackSession:
         if meta.get("type") == "episode":
             self._next_task = asyncio.create_task(self._find_next(meta), name=f"next-{rating_key}")
         await self.emit({"type": "playback", "state": "started", **self.snapshot()})
+
+    # Pressing Play the moment an upgrade lands: Radarr has deleted the old file and Plex hasn't
+    # seen the new one yet. Ask Plex to look again and wait for it (the loading screen is up).
+    UPGRADE_WAIT_S = 20.0
+    UPGRADE_POLL_S = 2.0
+
+    async def _await_replacement(self, rating_key: str) -> tuple[dict[str, Any] | None, dict[str, Any] | None, list[dict[str, Any]]]:
+        log.info("%s: its file is gone (being replaced?): asking Plex to look again", rating_key)
+        with contextlib.suppress(Exception):
+            await self.server.refresh_item(rating_key)
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + self.UPGRADE_WAIT_S
+        meta: dict[str, Any] | None = None
+        while loop.time() < deadline:
+            await asyncio.sleep(self.UPGRADE_POLL_S)
+            self._check()
+            meta = await self.server.metadata(rating_key, checkFiles=1)
+            part, streams = part_streams(meta) if meta else (None, [])
+            if part:
+                log.info("%s: the new file is there", rating_key)
+                return meta, part, streams
+        return meta, None, []
 
     def _check(self) -> None:
         """Between the steps of start(): Back (or another play) ended this one meanwhile."""

@@ -239,6 +239,12 @@ class PlexServer:
         mc = await self._get(f"/library/sections/{quote(str(section_id))}/all", includeGuids=1)
         return mc.get("Metadata", [])
 
+    async def refresh_item(self, rating_key: str) -> None:
+        """Ask Plex to look at one item's files again (one an upgrade just replaced)."""
+        r = await self.http.put(f"{self.base_url}/library/metadata/{quote(str(rating_key))}/refresh",
+                                headers=self.identity.headers(self.token))
+        r.raise_for_status()
+
     async def refresh_section(self, section_id: str) -> None:
         """Ask Plex to scan a library now (an import just landed in it)."""
         r = await self.http.get(f"{self.base_url}/library/sections/{quote(str(section_id))}/refresh",
@@ -291,7 +297,8 @@ class PlexServer:
 
     async def detail(self, rating_key: str) -> dict[str, Any] | None:
         """Everything the title page shows: metadata, media facts, tracks, and a show's next episode."""
-        meta = await self.metadata(rating_key, includeOnDeck=1, includeExtras=1, includeGuids=1)
+        # checkFiles: describe the file that's there (after an upgrade, the new one)
+        meta = await self.metadata(rating_key, includeOnDeck=1, includeExtras=1, includeGuids=1, checkFiles=1)
         if not meta:
             return None
         d = normalize_detail(meta)
@@ -718,10 +725,10 @@ def normalize_markers(meta: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def media_facts(meta: dict[str, Any]) -> dict[str, Any] | None:
-    media = next(iter(meta.get("Media") or []), None)
+    media, part = best_media(meta)
     if not media:
         return None
-    part = next(iter(media.get("Part") or []), {})
+    part = part or {}
     video = next((s for s in part.get("Stream", []) if s.get("streamType") == 1), {})
     hdr = None
     if video.get("DOVIPresent"):
@@ -823,9 +830,30 @@ def organize_home(hubs: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return out
 
 
+RES_RANK = {"4k": 6, "2160": 6, "1440": 5, "1080": 4, "720": 3, "576": 2, "480": 1, "sd": 0}
+
+
+def _gone(part: dict[str, Any]) -> bool:
+    """Plex says the part's file isn't there (asked with checkFiles=1): replaced by an upgrade, or
+    moved. Without checkFiles Plex doesn't say, and the part counts as there."""
+    return part.get("exists") in (False, "0") or part.get("accessible") in (False, "0")
+
+
+def best_media(meta: dict[str, Any]) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    """The version to play and to describe: one whose file is there, the sharpest of them if
+    there are several. An upgrade (Radarr's 4K replacing a 1080p) can show up as two versions for
+    a moment, the old one already deleted; Plex's own order would play whichever it lists first."""
+    best: tuple[int, dict[str, Any], dict[str, Any]] | None = None
+    for media in meta.get("Media") or []:
+        part = next((p for p in media.get("Part") or [] if p.get("key") and not _gone(p)), None)
+        if part is None:
+            continue
+        rank = RES_RANK.get(str(media.get("videoResolution", "")).lower(), -1)
+        if best is None or rank > best[0]:
+            best = (rank, media, part)
+    return (best[1], best[2]) if best else (None, None)
+
+
 def first_part(meta: dict[str, Any]) -> dict[str, Any] | None:
-    for media in meta.get("Media", []):
-        for part in media.get("Part", []):
-            if part.get("key"):
-                return part
-    return None
+    """The part to play (best_media's)."""
+    return best_media(meta)[1]

@@ -482,3 +482,73 @@ async def test_back_in_an_episodes_last_seconds_doesnt_roll_on(tmp_path, plex_tr
         assert not [e for e in events if e.get("continuing")]
         assert fake.sent("stop")
         await mpv.close(quit_player=False)
+
+
+async def test_play_as_an_upgrade_lands_waits_for_plex_to_see_the_new_file(tmp_path, plex_transport):
+    """Play pressed the moment Radarr replaced the file: Plex still lists only the old one, gone.
+    MEH. asks Plex to look again and plays the new file when it shows up, not an error."""
+    from .conftest import fake_plex
+
+    calls: list[httpx.Request] = []
+    base = fake_plex(calls)
+    looks = {"n": 0}
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        r = base(req)
+        if req.method == "GET" and req.url.path == "/library/metadata/127876":
+            assert req.url.params.get("checkFiles") == "1"
+            looks["n"] += 1
+            if looks["n"] <= 2:  # Plex hasn't caught up for the first two looks
+                body = r.json()
+                for m in body["MediaContainer"]["Metadata"]:
+                    for media in m.get("Media", []):
+                        for part in media.get("Part", []):
+                            part["exists"] = False
+                return httpx.Response(200, json=body)
+        return r
+
+    async def emit(e):
+        pass
+
+    async with FakeMpv(tmp_path / "mpv.sock", [dict(t) for t in GT_TRACKS]) as fake, \
+            httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+        mpv = Mpv(tmp_path / "mpv.sock", spawn=False)
+        s = PlaybackSession(mpv, PlexServer(http, LOCAL, SERVER_TOKEN, IDENT), emit)
+        s.UPGRADE_POLL_S = 0.01
+        await s.start("127876")
+        assert looks["n"] == 3 and fake.sent("loadfile")  # the third look found it, and it plays
+        assert any(c.method == "PUT" and c.url.path == "/library/metadata/127876/refresh" for c in calls)
+        await s.end()
+
+
+async def test_play_gives_up_when_the_file_never_comes_back(tmp_path):
+    from .conftest import fake_plex
+
+    base = fake_plex([])
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        r = base(req)
+        if req.method == "GET" and req.url.path == "/library/metadata/127876":
+            body = r.json()
+            for m in body["MediaContainer"]["Metadata"]:
+                for media in m.get("Media", []):
+                    for part in media.get("Part", []):
+                        part["accessible"] = False
+            return httpx.Response(200, json=body)
+        return r
+
+    async def emit(e):
+        pass
+
+    async with FakeMpv(tmp_path / "mpv.sock", [dict(t) for t in GT_TRACKS]) as fake, \
+            httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+        mpv = Mpv(tmp_path / "mpv.sock", spawn=False)
+        s = PlaybackSession(mpv, PlexServer(http, LOCAL, SERVER_TOKEN, IDENT), emit)
+        s.UPGRADE_POLL_S, s.UPGRADE_WAIT_S = 0.01, 0.05
+        try:
+            await s.start("127876")
+            raise AssertionError("played a file that isn't there")
+        except LookupError:
+            pass
+        assert not fake.sent("loadfile")
+

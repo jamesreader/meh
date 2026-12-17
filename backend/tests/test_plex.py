@@ -146,3 +146,23 @@ async def test_preview_thumbnails(plex_transport):
         assert r is not None and r.content == b"\xff\xd8bif"
         assert calls[-1].url.path == "/library/parts/555/indexes/sd/600000"
         assert await s.preview_thumb(556, 600000) is None  # a file Plex never indexed
+
+
+def test_the_version_played_is_one_that_is_there_and_the_sharpest():
+    from mehd.plex.client import best_media, media_facts
+
+    old = {"id": 1, "videoResolution": "1080", "Part": [{"id": 11, "key": "/library/parts/11/a.mkv", "exists": False}]}
+    new = {"id": 2, "videoResolution": "4k", "Part": [{"id": 22, "key": "/library/parts/22/b.mkv", "exists": True,
+                                                         "accessible": True, "size": 7_600_000_000}]}
+    # mid-upgrade: the old copy listed first but already gone
+    assert best_media({"Media": [old, new]})[1]["id"] == 22
+    assert media_facts({"Media": [old, new]})["resolution"] == "4K"
+    # two real versions: the sharper one, whatever Plex's order
+    there = {**old, "Part": [{**old["Part"][0], "exists": True}]}
+    assert best_media({"Media": [there, new]})[1]["id"] == 22
+    # Plex not asked (no checkFiles): every part counts as there, the sharpest wins
+    plain = {"id": 3, "videoResolution": "720", "Part": [{"id": 33, "key": "/library/parts/33/c.mkv"}]}
+    assert best_media({"Media": [plain]})[1]["id"] == 33
+    # nothing there at all
+    assert best_media({"Media": [old]}) == (None, None) and media_facts({"Media": [old]}) is None
+
