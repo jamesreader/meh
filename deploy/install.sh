@@ -23,6 +23,10 @@ for a in "$@"; do
 done
 
 say() { printf '\n== %s\n' "$*"; }
+# An AMD GPU, by PCI vendor id (1002) on a display-class device. Not by name: "VGA compatible
+# controller" contains "ati", so matching "ATI" case-insensitively took every GPU for AMD and
+# forced the amdgpu driver on Intel and NVIDIA boxes (found on a clean VM, 2026-12-16).
+amd_gpu() { lspci -nn 2>/dev/null | grep -E '\[03[0-9a-f]{2}\]' | grep -q '\[1002:'; }
 run_root() { echo "+ sudo $*"; sudo "$@"; }
 
 say "1/5 packages"
@@ -31,7 +35,7 @@ pkgs=(git curl rsync make python3 python3-venv mpv libmpv-dev pkg-config cmake n
       pipewire pipewire-bin wireplumber x11-xserver-utils nodejs npm)
 if [ $KIOSK = 1 ]; then
   pkgs+=(xserver-xorg-core xserver-xorg-input-libinput xinit xauth matchbox-window-manager unclutter-xfixes)
-  if lspci 2>/dev/null | grep -qiE 'VGA.*(AMD|ATI)'; then pkgs+=(xserver-xorg-video-amdgpu); fi
+  if amd_gpu; then pkgs+=(xserver-xorg-video-amdgpu); fi
 fi
 run_root apt-get update -q
 run_root apt-get install -y --no-install-recommends "${pkgs[@]}"
@@ -50,7 +54,7 @@ fi
 
 if [ $KIOSK = 1 ]; then
   say "4/5 the TV session"
-  if lspci 2>/dev/null | grep -qiE 'VGA.*(AMD|ATI)'; then
+  if amd_gpu; then
     run_root install -d /etc/X11/xorg.conf.d
     printf 'Section "Device"\n    Identifier "AMD"\n    Driver "amdgpu"\n    Option "TearFree" "true"\nEndSection\n' \
       | sudo tee /etc/X11/xorg.conf.d/20-amdgpu.conf >/dev/null
