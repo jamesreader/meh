@@ -156,7 +156,8 @@ class YouTube:
         items = [normalize_video(e) for e in data.get("entries") or []
                  if e.get("id") and e.get("live_status") not in ("is_live", "is_upcoming")
                  and (e.get("ie_key") in (None, "Youtube") and len(str(e["id"])) == 11)]
-        self._cache[key] = (time.monotonic(), items)
+        if items:  # an empty list is usually his feeds with stale cookies: ask again next time, not in CACHE_S
+            self._cache[key] = (time.monotonic(), items)
         return items
 
     async def search(self, query: str, limit: int = 20, newest: bool = False) -> list[dict[str, Any]]:

@@ -43,6 +43,10 @@ async def test_search_skips_live_and_shorts_ids_and_caches():
     assert [v["title"] for v in await yt.search("x", 5)] == ["A trailer"]
     await yt.search("x", 5)
     assert calls == ["ytsearch5:x"]  # cached
+    # nothing found (his feeds with stale cookies come back empty) isn't kept: fresh cookies show at once
+    await yt.search("nothing", 5)
+    await yt.search("nothing", 5)
+    assert calls[1:] == ["ytsearch5:nothing", "ytsearch5:nothing"]
 
 
 async def test_title_page_videos_are_about_the_title():
