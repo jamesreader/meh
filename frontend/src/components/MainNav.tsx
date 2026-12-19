@@ -75,9 +75,10 @@ function useShoulderTabs(dests: Dest[], current: string, itemKey: (dest: string)
   }, [nav, itemKey]);
 }
 
-/** A top tab opens its screen as soon as it's highlighted (James, 2026-12-18), once focus has
- * stopped on it for a moment, so passing over tabs on the way to another doesn't open each one. */
-const OPEN_ON_FOCUS_MS = 250;
+/** A top tab opens its screen the moment it's highlighted (James, 2026-12-18: "I'd like it
+ * instant"; a quarter-second wait to skip tabs passed over read as lag). Next tick, not inside
+ * the focus callback. */
+const OPEN_ON_FOCUS_MS = 0;
 
 export function Clock({ className = "clock" }: { className?: string }) {
   const [now, setNow] = useState(() => new Date());
