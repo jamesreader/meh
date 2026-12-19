@@ -171,3 +171,21 @@ def test_youtube_tab_without_cookies_has_his_channels_playlists_and_trailers(tmp
         assert [v["id"] for v in c.get("/api/youtube/lists").json()["rows"][0]["items"]][:2] == ["kH-ejqOMqeA", "PyME9McPhzI"]
         assert c.get("/api/youtube/video/aaaaaaaaaa1").json()["list"] is None  # not hand-picked: no Star
         assert c.post("/api/youtube/video/aaaaaaaaaa1/star", json={"on": True}).status_code == 404
+
+
+def test_a_seasonal_list_shows_only_in_its_season(tmp_path):
+    """Kara's Christmas fireplaces: mid-November to Epiphany, across New Year."""
+    import datetime as dt
+    import json
+
+    from mehd.youtube.lists import Lists
+    f = tmp_path / "lists.json"
+    vid = {"id": "kH-ejqOMqeA", "title": "Christmas fire", "channel": "c", "channel_id": "UCx", "duration": 3600}
+    f.write_text(json.dumps({"lists": [{"id": "xmas", "title": "Christmas", "season": ["11-15", "01-06"], "videos": [vid]},
+                                       {"id": "always", "title": "Always", "videos": [vid]}]}))
+    rows = lambda d: [r["title"] for r in Lists(f).rows("home", d)]
+    assert rows(dt.date(2026, 12, 19)) == ["Christmas", "Always"]
+    assert rows(dt.date(2027, 1, 6)) == ["Christmas", "Always"]
+    assert rows(dt.date(2027, 1, 7)) == ["Always"]
+    assert rows(dt.date(2027, 7, 4)) == ["Always"]
+    assert rows(dt.date(2027, 11, 15)) == ["Christmas", "Always"]

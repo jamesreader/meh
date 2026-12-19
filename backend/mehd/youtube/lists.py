@@ -9,7 +9,9 @@ call to YouTube and nothing to go stale but the view counts nobody needs for a f
                 "videos": [{"id": "PyME9McPhzI", "title": "...", "channel": "...",
                             "channel_id": "UC...", "duration": 42897}]}]}
 
-`show` says where the row goes (both when it's left out).
+`show` says where the row goes (both when it's left out). `season`, ["11-15", "01-06"] (month-day,
+first and last day, across New Year too), shows it only then: a Christmas row for the holidays
+(James, 2026-12-19: "a seasonal Christmas specific home row").
 
 Stars (James, 2026-12-19: "add a star ... and have them bumped up to the front of the row so Kara
 can find her favorites easily"): the player's Star button on a video from these lists. Starred
@@ -17,6 +19,7 @@ videos lead their row, the latest starred first, with a star on the card. They'r
 the lists, in MEH.'s state (youtube-stars.json), so rewriting a list keeps them.
 """
 
+import datetime as dt
 import json
 import logging
 import re
@@ -99,14 +102,14 @@ class Lists:
         self._lists = [x for x in lists or [] if isinstance(x, dict) and x.get("id") and isinstance(x.get("videos"), list)]
         self._stamp = stamp
 
-    def rows(self, place: str) -> list[dict[str, Any]]:
-        """The lists that show in `place` (home or youtube), each as a row; a list with no
-        playable videos is left out."""
+    def rows(self, place: str, today: dt.date | None = None) -> list[dict[str, Any]]:
+        """The lists that show in `place` (home or youtube) and are in season `today`, each as a
+        row; a list with no playable videos is left out."""
         self._load()
         out = []
         for x in self._lists:
             show = x.get("show") if isinstance(x.get("show"), list) else PLACES
-            if place not in show:
+            if place not in show or not in_season(x.get("season"), today or dt.date.today()):
                 continue
             items = [item(v) for v in x["videos"] if isinstance(v, dict) and VIDEO_ID.fullmatch(str(v.get("id", "")))]
             rank = {vid: i for i, vid in enumerate(self._stars)}
@@ -117,3 +120,14 @@ class Lists:
             if items:
                 out.append({"id": f"yt.list.{x['id']}", "title": str(x.get("title") or x["id"]), "items": items})
         return out
+
+
+def in_season(season: Any, today: dt.date) -> bool:
+    """A list's `season`, ["MM-DD", "MM-DD"] first and last day (wrapping past New Year): is
+    `today` in it? No season, or one that doesn't parse: always."""
+    try:
+        first, last = (tuple(int(n) for n in str(d).split("-")) for d in season)
+    except (TypeError, ValueError):
+        return True
+    day = (today.month, today.day)
+    return first <= day <= last if first <= last else (day >= first or day <= last)
