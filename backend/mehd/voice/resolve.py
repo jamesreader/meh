@@ -23,6 +23,15 @@ def norm(title: str) -> str:
 
 
 def score(spoken: str, title: str) -> float:
+    """How surely `spoken` names `title`. A library title's trailing note ("The Office (US)",
+    "Animal Kingdom (2016)") needn't be said."""
+    bare = re.sub(r"\s*\([^)]*\)\s*$", "", title)
+    if bare != title and bare:
+        return max(_score(spoken, title), _score(spoken, bare))
+    return _score(spoken, title)
+
+
+def _score(spoken: str, title: str) -> float:
     a, b = norm(spoken), norm(title)
     if not a or not b:
         return 0.0
