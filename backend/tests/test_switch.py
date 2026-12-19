@@ -274,12 +274,19 @@ def test_a_game_from_meh_goes_straight_in_and_closing_it_brings_meh_back(tmp_pat
     monkeypatch.setattr(steam_mod.Steam, "running", running)
     monkeypatch.setattr(steam_mod.Steam, "POLL_S", 0.02)
     monkeypatch.setattr(steam_mod.Steam, "GAME_GONE_S", 0.1)
+    monkeypatch.setattr(steam_mod.Steam, "SETTLE_S", 0.05)
     ws = FakeWindows(MEH)
     settings = Settings(state_dir=tmp_path / "state", ui_dir=None, mpv_socket=tmp_path / "mpv.sock",
                         mpv_bin=str(tmp_path / "no-such-mpv"), steam_cmd=("steam",))
     with TestClient(create_app(settings, switcher=Switcher(ws), listener_factory=NoListener)) as c:
         assert c.post("/api/steam/games/1245620").json() == {"launched": "starting"}
-        assert launched == [("-gamepadui", "steam://rungameid/1245620")]
+        # Steam first; the game once Big Picture is up and settled (asked for mid-logon, it was lost)
+        assert launched == [("-gamepadui",)]
+        for _ in range(50):
+            if len(launched) > 1:
+                break
+            time.sleep(0.02)
+        assert launched == [("-gamepadui",), ("steam://rungameid/1245620",)]
         time.sleep(0.1)
         assert c.get("/api/steam").json()["active"] is True  # Big Picture first: still waiting on the game
         native = Window(0xA00001, ("eldenring.exe", "eldenring.exe"), "ELDEN RING")  # a class Steam didn't name

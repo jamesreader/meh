@@ -65,6 +65,9 @@ class Steam:
     START_WAIT_S = 600.0  # Steam's first start updates itself before Big Picture shows
     GONE_AFTER_S = 30.0  # no Steam process this long after asking: it didn't start
     GAME_GONE_S = 5.0  # a game from MEH. with no window this long is over (a launcher may hand over to the game)
+    # Steam just started: the game asked for once Big Picture is up and this long on. A game on the
+    # command line that starts Steam ran mid-logon and was lost (2026-12-18: "only steam").
+    SETTLE_S = 5.0
 
     def __init__(self, switcher: Switcher, on_front: Callable[[str], Awaitable[None]],
                  command: list[str] | None = None):
@@ -73,6 +76,7 @@ class Steam:
         self.command = command
         self.watcher: asyncio.Task | None = None
         self.game: int | None = None  # the game MEH. started (its close brings MEH. back)
+        self._asking: asyncio.Task | None = None  # Steam starting: the game asked for once it's up
 
     @property
     def installed(self) -> bool:
@@ -155,17 +159,36 @@ class Steam:
         if not self.command:
             raise LookupError("Steam isn't installed")
         url = f"steam://rungameid/{appid}"
+        if self._asking:
+            self._asking.cancel()
         if await self.running():
             await self._launch(url)
             how = "launching"
         else:
-            await self._launch("-gamepadui", url)
+            await self._launch("-gamepadui")
+            self._asking = asyncio.create_task(self._when_up(url, appid), name="steam-ask")
             how = "starting"
         self.game = appid
         if not self.active:
             self.watcher = asyncio.create_task(self._watch(), name="steam-watch")
         await self.on_front("steam")
         return how
+
+    async def _when_up(self, url: str, appid: int) -> None:
+        """Steam starting: the game once Big Picture is on screen and settled (unless he left)."""
+        loop = asyncio.get_running_loop()
+        started = loop.time()
+        try:
+            while "steam" not in await self._windows():
+                if loop.time() - started > self.START_WAIT_S:
+                    return
+                await asyncio.sleep(self.POLL_S)
+            await asyncio.sleep(self.SETTLE_S)
+            if self.game == appid:
+                await self._launch(url)
+        finally:
+            if self._asking is asyncio.current_task():
+                self._asking = None
 
     async def _front(self) -> str | None:
         try:
@@ -177,6 +200,8 @@ class Steam:
         """MEH. takes the screen back (the switch button): Steam stays running behind it."""
         if self.watcher and not self.watcher.done():
             self.watcher.cancel()
+        if self._asking:
+            self._asking.cancel()
         self.watcher = None
         self.game = None
 
