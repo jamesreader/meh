@@ -13,7 +13,7 @@ import time
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-from .client import still
+from .client import small
 
 log = logging.getLogger(__name__)
 
@@ -151,10 +151,8 @@ class ParkThumbs:
                 trailers = [v for v in found if is_trailer(v) and v.get("still")]
                 if trailers:
                     v = trailers[0]
-                    # search often lists only a small frame grab; the full 1280×720 one is nearly always there
-                    big = still(v["id"])
-                    thumb = v["still"] if "hq720" in v["still"] or "maxres" in v["still"] else (
-                        big if await self.exists(big) else v["still"])
+                    # the 1280×720 picture nearly every trailer has; else the 320×180 one they all have
+                    thumb = v["still"] if await self.exists(v["still"]) else small(v["id"])
             except Exception as e:
                 log.warning("Trailer Park %s: no thumbnail: %s", cid, e)
         self.found[cid] = (time.monotonic(), thumb)

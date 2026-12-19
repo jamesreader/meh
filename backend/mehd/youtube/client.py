@@ -10,7 +10,6 @@ import asyncio
 import json
 import logging
 import os
-import re
 import shlex
 import shutil
 import sys
@@ -95,21 +94,26 @@ def still(video_id: str) -> str:
     return f"https://i.ytimg.com/vi/{video_id}/hq720.jpg"
 
 
+def small(video_id: str) -> str:
+    """The 320×180 picture every video has (the UI's fallback, ytpic.ts, picks the same)."""
+    return f"https://i.ytimg.com/vi/{video_id}/mqdefault.jpg"
+
+
 def _thumb(e: dict[str, Any]) -> str:
-    """The biggest 16:9 thumbnail (hq720 is 1280×720 for nearly every HD video)."""
-    wide = [t for t in e.get("thumbnails") or [] if t.get("width") and t.get("height")
-            and abs(t["width"] / t["height"] - 16 / 9) < 0.05]
-    url = max(wide, key=lambda t: t["width"])["url"].split("?")[0] if wide else ""
-    if not url or "no_thumbnail" in url:
-        return still(e["id"])
-    # A thumbnail YouTube is A/B testing (hq720_custom_2.jpg) loads only with its signed query,
-    # which expires: without it, YouTube's grey placeholder. The plain one is the video's own.
-    return CUSTOM.sub("", url)
+    """The video's own 16:9 picture: maxresdefault when yt-dlp lists it, else hq720 (still).
+
+    Only those two are 16:9 as plain URLs. yt-dlp's other "16:9" ones are crops of a 4:3 picture
+    (hqdefault.jpg?sqp=…) or ones YouTube is A/B testing (hq720_custom_2.jpg?…), and both load
+    only with a signed query that expires: without it, black bars or YouTube's grey placeholder.
+    """
+    names = {(t.get("url") or "").split("?")[0].rsplit("/", 1)[-1] for t in e.get("thumbnails") or []}
+    if "maxresdefault.jpg" in names:
+        return f"https://i.ytimg.com/vi/{e['id']}/maxresdefault.jpg"
+    return still(e["id"])
 
 
 # what Watch later and History keep for a video that's gone: nothing to play or show
 GONE = {"[Deleted video]", "[Private video]"}
-CUSTOM = re.compile(r"_custom_\d+(?=\.jpg$)")
 
 
 def _views(n: int | None) -> str | None:

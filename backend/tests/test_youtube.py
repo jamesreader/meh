@@ -32,12 +32,13 @@ def fake_extract(pages):
 def test_a_video_is_a_card():
     v = normalize_video(entry(1, "Dune: Part Three | Official Trailer", channel_id="UCabc", timestamp=None))
     assert v["source"] == "youtube" and v["type"] == "video" and v["duration_ms"] == 150_000
-    assert v["still"] == "https://i.ytimg.com/vi/x1/hq720.jpg"  # biggest 16:9, no signed query
-    # a thumbnail YouTube is testing needs its signed query: the plain one instead
-    custom = [{"url": "https://i.ytimg.com/vi/x2/hq720_custom_3.jpg?sqp=1&rs=2", "width": 1280, "height": 720}]
-    assert normalize_video(entry(2, "A", thumbnails=custom))["still"] == "https://i.ytimg.com/vi/x2/hq720.jpg"
-    none = [{"url": "https://i.ytimg.com/img/no_thumbnail.jpg", "width": 1280, "height": 720}]
-    assert normalize_video(entry(3, "B", thumbnails=none))["still"] == "https://i.ytimg.com/vi/vid00000003/hq720.jpg"
+    assert v["still"] == "https://i.ytimg.com/vi/vid00000001/hq720.jpg"  # its own 16:9, no signed query
+    # crops of the 4:3 one and ones YouTube is testing need their signed query: never those
+    for odd in ("hqdefault.jpg?sqp=-oaym&rs=AOn", "hq720_custom_3.jpg?sqp=1&rs=2", "../img/no_thumbnail.jpg"):
+        t = [{"url": f"https://i.ytimg.com/vi/vid00000002/{odd}", "width": 336, "height": 188}]
+        assert normalize_video(entry(2, "A", thumbnails=t))["still"] == "https://i.ytimg.com/vi/vid00000002/hq720.jpg"
+    big = [{"url": "https://i.ytimg.com/vi/vid00000003/maxresdefault.jpg", "width": 1920, "height": 1080}]
+    assert normalize_video(entry(3, "B", thumbnails=big))["still"] == "https://i.ytimg.com/vi/vid00000003/maxresdefault.jpg"
     assert v["subtitle"] == "Studio · 1.2M views"
 
 
@@ -116,9 +117,9 @@ async def test_park_tiles_show_a_trailer_from_their_own_search():
     thumbs = ParkThumbs(search)
     # the horror tile asked for twice at once: one search, and the first real trailer's picture
     got = await asyncio.gather(thumbs.find("horror"), thumbs.find("horror"))
-    assert got == ["https://i.ytimg.com/vi/x3/hq720.jpg"] * 2
+    assert got == ["https://i.ytimg.com/vi/vid00000003/hq720.jpg"] * 2
 
-    # search listed only a small frame grab: the full-size picture if YouTube has it, else the grab
+    # the 1280×720 picture if YouTube has it for the trailer, else the 320×180 one every video has
     grab = [normalize_video(entry(4, "Hush | Official Trailer", thumbnails=[{"url": "https://i.ytimg.com/vi/vid00000004/hq2.jpg", "width": 480, "height": 270}]))]
 
     async def grab_only(q, size, newest=False):
@@ -131,7 +132,7 @@ async def test_park_tiles_show_a_trailer_from_their_own_search():
         return False
 
     assert await ParkThumbs(grab_only, yes).find("horror") == "https://i.ytimg.com/vi/vid00000004/hq720.jpg"
-    assert await ParkThumbs(grab_only, no).find("horror") == "https://i.ytimg.com/vi/vid00000004/hq2.jpg"
+    assert await ParkThumbs(grab_only, no).find("horror") == "https://i.ytimg.com/vi/vid00000004/mqdefault.jpg"
     assert len([a for a in asked if "horror" in a[0]]) == 1
     # the same search Trailer Park plays, so starting the channel finds it in YouTube's cache
     park = TrailerPark("horror", search, lambda *a: asyncio.sleep(0))
