@@ -690,9 +690,9 @@ export const demoApi: Api = {
   related: () => later({ hubs: [{ id: "movie.similar", title: "More Like This", items: MOVIES.slice(4, 14) }] }),
   franchise: (id) => (id === DUNE_REF.id ? later(demoFranchise()) : Promise.reject(new Error("not found"))),
   franchises: () => later({ items: [{ ...movie("726871", "Dune", 1984), source: "reclinarr" as const, type: "franchise",
-    subtitle: "4 films · 1984–2026", backdrop: art("Dune Collection", 1920, 1080, false) },
+    subtitle: "4 films · 1984–2026", backdrop: art("Dune Collection", 1920, 1080, false), child_count: 4, leaf_count: 3 },
   ...["Alien", "Mad Max", "Star Wars", "The Matrix", "TRON"].map((t, i) => ({ ...movie(`fr${i}`, t, 1979 + i * 5), source: "reclinarr" as const,
-    type: "franchise", subtitle: `${3 + i} films · ${1979 + i * 5}–2024` }))] }),
+    type: "franchise", subtitle: `${3 + i} films · ${1979 + i * 5}–2024`, child_count: 3 + i, leaf_count: 3 + i - (i % 2) }))] }),
   person: (id, name): Promise<PersonPage> => later({
     id, name, photo: CAST.find((c) => c.id === id)?.photo ?? null,
     bio: id === "p1" ? "Demo bio. Real ones come from Plex's own people pages." : null,

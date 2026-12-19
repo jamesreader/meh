@@ -200,6 +200,7 @@ h1, h2, h3 { margin: 0; }
   position: absolute; top: 0.5rem; right: 0.5rem; min-width: 1.6rem; height: 1.6rem; border-radius: 0.8rem;
   display: grid; place-items: center; font-size: 1rem; background: rgb(0 0 0 / 0.7); color: var(--accent);
 }
+.card-films { color: #fff; font-weight: 750; padding: 0 0.5rem; box-sizing: border-box; font-variant-numeric: tabular-nums; }
 .card-count { background: var(--accent); color: var(--accent-ink); font-weight: 750; padding: 0 0.45rem; box-sizing: border-box; }
 .card-duration {
   position: absolute; right: 0.5rem; bottom: 0.5rem; padding: 0.1rem 0.45rem; border-radius: 0.35rem;

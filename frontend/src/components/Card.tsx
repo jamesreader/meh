@@ -35,6 +35,8 @@ export function Card({ item, focusKey, onPress, onFocusItem, onArrowPress, varia
   while (img && broken.includes(img)) img = youTubeFallback(img);
   const fail = (u: string) => setBroken((b) => (b.includes(u) ? b : [...b, u]));
   const unwatched = item.leaf_count && item.viewed_leaf_count != null ? item.leaf_count - item.viewed_leaf_count : 0;
+  // a franchise: how many films, "3/4" when one isn't in the library
+  const films = item.type === "franchise" && item.child_count ? { have: item.leaf_count ?? item.child_count, all: item.child_count } : null;
 
   return (
     <div className={`card-wrap card-${variant}${mark?.dim ? " card-dim" : ""}${mark?.ghost ? " card-ghost" : ""}`}
@@ -56,6 +58,11 @@ export function Card({ item, focusKey, onPress, onFocusItem, onArrowPress, varia
         {mark?.flag && <div className="card-flag">{mark.flag}</div>}
         {mark?.ghost && <div className="card-ghost-note">Not in your library</div>}
         {item.type === "video" && item.duration_ms > 0 && <div className="card-duration">{clock(item.duration_ms)}</div>}
+        {films && (
+          <div className="card-badge card-films" aria-label={`${films.have} of ${films.all} films in your library`}>
+            {films.have === films.all ? films.all : `${films.have}/${films.all}`}
+          </div>
+        )}
         {!item.watched && unwatched > 0 && (item.type === "show" || item.type === "season") && (
           <div className="card-badge card-count" aria-label={`${unwatched} unwatched`}>{unwatched}</div>
         )}

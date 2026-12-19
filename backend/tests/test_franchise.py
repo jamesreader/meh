@@ -115,3 +115,4 @@ def test_the_franchises_view_lists_series_plex_has_two_of():
     assert [x["title"] for x in items] == ["TRON"]  # "Lonely" has one film Plex has (none, here)
     assert items[0]["type"] == "franchise" and items[0]["id"] == "63043"
     assert items[0]["subtitle"] == "3 films · 1982–2025" and "grid.jpg" in items[0]["backdrop"]
+    assert (items[0]["leaf_count"], items[0]["child_count"]) == (2, 3)  # the badge: 2/3

@@ -16,9 +16,9 @@ export interface MediaItem {
   /** A game on another PC (Steam Remote Play): its hostname, and whether it's up right now. */
   host?: string;
   online?: boolean;
-  leaf_count?: number | null;
+  leaf_count?: number | null; // a show's episodes; a franchise's films in the library
   viewed_leaf_count?: number | null;
-  child_count?: number | null;
+  child_count?: number | null; // a show's seasons; a franchise's films in all
   index?: number | null;
   parent_index?: number | null;
   episode_title?: string | null;

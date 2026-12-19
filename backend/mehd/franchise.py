@@ -144,7 +144,8 @@ class Franchises:
                 "poster": _tmdb_image(c.get("images"), "poster", 300, 450),
                 "still": None, "backdrop": _tmdb_image(c.get("images"), "fanart", 1920, 1080),
                 "duration_ms": 0, "view_offset_ms": 0, "progress": 0, "watched": False,
-                "child_count": len(films), "leaf_count": None,
+                # the poster's badge: films in the series, and how many of them Plex has
+                "child_count": len(films), "leaf_count": len(have),
             })
         return sorted(out, key=lambda x: re.sub(r"^(the|a|an)\s+", "", x["title"].lower()))
 
