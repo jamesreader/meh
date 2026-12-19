@@ -12,12 +12,31 @@ from ..playback import Cancelled
 from ..player.mpv import MpvError
 from ..reclinarr.service import best_match
 from ..titles import TitleKey
+from .agent import clock, now_line
 from .intent import rules
 from .resolve import best_title, sounds_like, up_next
 
 log = logging.getLogger(__name__)
 
 VOLUME_GAP_S = 0.12
+
+
+def _at(i: dict[str, Any]) -> int | None:
+    """"from the 15-minute mark": the agent's start_at_seconds, as the player's at_ms."""
+    s = i.get("start_at_seconds")
+    return int(float(s) * 1000) if isinstance(s, (int, float, str)) and str(s).replace(".", "", 1).isdigit() else None
+
+
+def _from(i: dict[str, Any]) -> str:
+    ms = _at(i)
+    return f" from {clock(ms)}" if ms else ""
+
+
+def _span(s: float) -> str:
+    """90 -> "1 minute 30 seconds", 4500 -> "1 hour 15 minutes"."""
+    s = int(round(s))
+    parts = [(s // 3600, "hour"), (s % 3600 // 60, "minute"), (s % 60, "second")]
+    return " ".join(f"{n} {u}{'s' if n != 1 else ''}" for n, u in parts if n) or "0 seconds"
 
 
 def _name(t: dict[str, Any]) -> str:
@@ -27,6 +46,7 @@ def _name(t: dict[str, Any]) -> str:
 class VoiceActions:
     def __init__(self, d: Any):
         self.d = d  # the Daemon
+        self._videos: dict[str, dict[str, Any]] = {}  # YouTube videos the agent has looked at, by id
 
     async def __call__(self, intent: dict[str, Any], heard: str) -> dict[str, Any]:
         act = intent.get("action") or "unknown"
@@ -52,6 +72,80 @@ class VoiceActions:
         except Exception:
             return []
         return [f"{t['title']} ({t['kind']}{', ' + str(t['year']) if t.get('year') else ''})" for t in sounds_like(self.d.index.titles, name)]
+
+    # ---- for the voice agent: what's on, and looking things up ----------------------------------
+
+    def context(self) -> str:
+        """What's on now, in a line or two, so "this" and "the movie" mean something."""
+        s = self._session()
+        if s is None:
+            return f"{now_line()} Nothing is playing."
+        snap, it = s.snapshot(), s.item or {}
+        if it.get("source") == "youtube":
+            what = f"the YouTube video “{it.get('title')}” ({it.get('channel') or 'YouTube'})"
+        elif it.get("type") == "episode":
+            what = (f"{it.get('title')} season {it.get('parent_index')} episode {it.get('index')}, "
+                    f"“{it.get('episode_title')}”")
+        else:
+            what = f"the movie {it.get('title')}" + (f" ({it['year']})" if it.get("year") else "")
+        at = f" at {clock(snap['position_ms'])} of {clock(snap['duration_ms'])}" if snap.get("duration_ms") else ""
+        about = f" About it: {it['summary'][:300]}" if it.get("summary") else ""
+        return f"{now_line()} Playing {what}{at}{', paused' if snap.get('paused') else ''}.{about}"
+
+    async def look(self, name: str, a: dict[str, Any]) -> Any:
+        """The agent's looking tools: titles in the library, videos on YouTube."""
+        if name == "find_youtube":
+            found = await self.d.youtube.search(str(a.get("query") or ""), limit=8)
+            self._videos.update({v["id"]: v for v in found})
+            return [{"id": v["id"], "title": v.get("title"), "channel": v.get("channel"),
+                     "minutes": round((v.get("duration_ms") or 0) / 60000)} for v in found]
+        if name == "find_titles":
+            return await self._find_titles(a)
+        return {"error": f"no tool {name}"}
+
+    async def _find_titles(self, a: dict[str, Any]) -> Any:
+        server = self.d.server
+        if server is None:
+            return {"error": "Plex isn't linked"}
+        kind = a.get("kind") if a.get("kind") in ("movie", "show") else None
+        found: list[dict[str, Any]] = []
+        if a.get("query"):
+            res = await server.search(str(a["query"]), 20)
+            for hub in res.get("hubs", []):
+                if hub["id"] in ("movie", "show") and kind in (None, hub["id"]):
+                    found += hub["items"]
+            for p in res.get("people", [])[:2]:  # an actor or director: what the library has with them
+                found += [x for x in await server.person_items(p["id"]) if kind in (None, x.get("type"))]
+        else:
+            decade = int(a["decade"]) // 10 * 10 if str(a.get("decade") or "").isdigit() else None
+            for sec in await server.sections():
+                if kind not in (None, sec["type"]):
+                    continue
+                group = value = None
+                if a.get("genre"):
+                    want = str(a["genre"]).lower()
+                    genres = await server.section_groups(sec["id"], "genre")
+                    g = (next((g for g in genres if g["title"].lower() == want), None)
+                         or next((g for g in genres if want in g["title"].lower() or g["title"].lower() in want), None))
+                    if g is None:
+                        continue
+                    group, value = "genre", g["id"]
+                elif decade:
+                    group, value = "decade", str(decade)
+                page = await server.section_items(sec["id"], size=40, sort="random", unwatched=bool(a.get("unwatched")),
+                                                  group=group, value=value)
+                found += [x for x in page["items"] if not (decade and a.get("genre")) or decade <= (x.get("year") or 0) < decade + 10]
+        if a.get("unwatched"):
+            found = [x for x in found if not x.get("watched")]
+        seen: set[str] = set()
+        out = []
+        for x in found:
+            if x["id"] in seen:
+                continue
+            seen.add(x["id"])
+            out.append({"id": x["id"], "title": x.get("title"), "year": x.get("year"), "kind": x.get("type"),
+                        "watched": bool(x.get("watched")), "about": (x.get("summary") or "")[:160]})
+        return out[:15] or {"found": "nothing"}
 
     # ---- the player and the TV ---------------------------------------------------------------
 
@@ -80,10 +174,13 @@ class VoiceActions:
     async def do_seek(self, i, heard):
         if not self._session():
             return {"reply": "Nothing's playing.", "go": None}
+        if isinstance(i.get("to_seconds"), (int, float)):  # "go to the 45 minute mark", "start it over"
+            to = max(0.0, float(i["to_seconds"]))
+            await self.d.mpv.seek(to, "absolute")
+            return {"reply": "From the beginning." if to == 0 else f"To {clock(int(to * 1000))}.", "go": None}
         n = float(i.get("seconds") or 0)
         await self.d.mpv.seek(n)
-        span = f"{int(abs(n) // 60)} minute{'s' if abs(n) >= 120 else ''}" if abs(n) >= 60 and abs(n) % 60 == 0 else f"{int(abs(n))} seconds"
-        return {"reply": f"{'Ahead' if n > 0 else 'Back'} {span}.", "go": None}
+        return {"reply": f"{'Ahead' if n > 0 else 'Back'} {_span(abs(n))}.", "go": None}
 
     async def do_skip(self, i, heard):
         s = self._session()
@@ -220,13 +317,28 @@ class VoiceActions:
                 ep = up_next(await self.d.server.all_leaves(rk), i.get("season"), i.get("episode"))
             if ep is None:
                 return {"reply": f"Couldn't find that episode of {t['title']}.", "go": {"name": "title", "id": rk}}
-            await self.d.play(str(ep["ratingKey"]), resume=True)
+            await self.d.play(str(ep["ratingKey"]), resume=True, at_ms=_at(i))
             where = f", season {ep['parentIndex']} episode {ep['index']}" if ep.get("parentIndex") is not None and ep.get("index") is not None else ""
-            return {"reply": f"Playing {t['title']}{where}.", "go": None}
-        await self.d.play(rk, resume=True)
-        return {"reply": f"Playing {_name(t)}.", "go": None}
+            return {"reply": f"Playing {t['title']}{where}{_from(i)}.", "go": None}
+        await self.d.play(rk, resume=True, at_ms=_at(i))
+        return {"reply": f"Playing {_name(t)}{_from(i)}.", "go": None}
+
+    async def _by_id(self, rk: str) -> dict[str, Any] | None:
+        """A title the agent found (find_titles' id), as _play_title wants it."""
+        meta = await self.d.server.metadata(str(rk)) if self.d.server is not None else None
+        if not meta:
+            return None
+        return {"id": str(rk), "title": meta.get("title"), "year": meta.get("year"), "kind": meta.get("type")}
 
     async def do_play(self, i, heard):
+        if i.get("id"):
+            t = await self._by_id(i["id"])
+            if t is None:
+                return {"reply": "Couldn't find that one.", "go": None}
+            if t["kind"] == "episode":
+                await self.d.play(t["id"], resume=True, at_ms=_at(i))
+                return {"reply": f"Playing {t['title']}{_from(i)}.", "go": None}
+            return await self._play_title(t, i)
         if not i.get("title"):
             return await self.do_resume(i, heard)
         if self.d.server is None:
@@ -251,6 +363,8 @@ class VoiceActions:
         return {"reply": reply, "go": {"name": "title", "id": found["key"]}}
 
     async def do_open(self, i, heard):
+        if i.get("id") and (t := await self._by_id(i["id"])):
+            return {"reply": _name(t) + ".", "go": {"name": "title", "id": t["id"]}}
         if not i.get("title"):
             return {"reply": "Open what?", "go": None}
         if t := await self._library(i):
@@ -280,10 +394,14 @@ class VoiceActions:
         return {"reply": f"Searching for “{q}”.", "go": {"name": "search", "query": q}}
 
     async def do_youtube(self, i, heard):
+        if i.get("id"):  # one the agent chose from find_youtube
+            v = self._videos.get(str(i["id"]))
+            await self.d.play_youtube(str(i["id"]), v, at_ms=_at(i))
+            return {"reply": f"Playing {(v or {}).get('title') or 'that'}{_from(i)}.", "go": None}
         q = i.get("query") or i.get("title") or ""
         if not q:
             return {"reply": "YouTube.", "go": {"name": "youtube"}}
-        if heard.lower().lstrip().startswith(("play", "put on", "watch", "start")):
+        if i.get("play") or heard.lower().lstrip().startswith(("play", "put on", "watch", "start")):
             try:
                 found = await self.d.youtube.search(q, limit=1)
             except Exception as e:

@@ -57,6 +57,20 @@ def level(chunk: bytes) -> float:
     return math.sqrt(sum(x * x for x in a) / len(a)) / 32768
 
 
+def boost(pcm: bytes, peak: float = 0.7, most: float = 8.0) -> bytes:
+    """Louder, for speech-to-text: the W3 remote's mic is quiet even at full capture volume (normal
+    speech peaks around 5% of full scale), and Granite mishears short quiet words ("pause" as
+    "paz"). Scales the clip so its loudest sample reaches `peak`, by at most `most` times."""
+    a = array.array("h", pcm[: len(pcm) // 2 * 2])
+    top = max((abs(x) for x in a), default=0)
+    if not top:
+        return pcm
+    g = min(most, peak * 32767 / top)
+    if g <= 1.05:
+        return pcm
+    return array.array("h", (max(-32768, min(32767, int(x * g))) for x in a)).tobytes()
+
+
 def wav_bytes(pcm: bytes, rate: int = RATE) -> bytes:
     buf = io.BytesIO()
     with wave.open(buf, "wb") as w:

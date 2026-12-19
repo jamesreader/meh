@@ -268,7 +268,8 @@ class Daemon:
         self.switch_button = SwitchButton(self.flip, self._learned, settings.remote_name,
                                           **({"listener_factory": listener_factory} if listener_factory else {}))
         self.voice = Voice(self.http, settings.stt_url, VoiceActions(self), self.events.broadcast,
-                           llm_url=settings.llm_url, llm_model=settings.llm_model, mic=settings.voice_mic)
+                           llm_url=settings.llm_url, llm_model=settings.llm_model, mic=settings.voice_mic,
+                           household=settings.voice_household)
         self.talk_button = TalkButton(lambda: self.voice.press(), self.voice.release, self._talk_learned, settings.remote_name,
                                       taken=lambda: {self.prefs.get("switch_key")} - {None},
                                       **({"listener_factory": listener_factory} if listener_factory else {}))

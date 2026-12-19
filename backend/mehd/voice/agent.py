@@ -1,0 +1,184 @@
+"""The voice agent: a whole sentence, understood and done (James, 2026-12-19: "fully intelligent
+voice commands, not ... a preset list ... if I speak a whole damn sentence at it, I want it to
+understand and do it").
+
+The local LLM gets what was said, what's on now, and MEH.'s controls as tools (OpenAI tool
+calling). It calls as many as the sentence needs, in order: doing tools are the voice actions
+themselves (each becomes an intent for VoiceActions, the one way MEH. plays, pauses, opens...);
+looking tools (find_titles, find_youtube) answer it with data, so it can choose ("a funny 90s
+movie we haven't seen"), and it goes round again. It ends with one short line for the bubble.
+
+Everyday commands ("pause", "louder") never get here: intent.quick matches them on the spot.
+"""
+
+import datetime as dt
+import json
+import logging
+from collections.abc import Awaitable, Callable
+from typing import Any
+
+import httpx
+
+from ..youtube.trailers import CHANNELS as TRAILER_CHANNELS
+
+log = logging.getLogger(__name__)
+
+MAX_ROUNDS = 4
+
+SYSTEM = """You are the voice of MEH., the TV media center in {household}'s living room: their Plex library of movies and shows, YouTube, and Radarr/Sonarr for getting what they don't have. Someone pressed the remote's mic and said something. It comes from speech-to-text, so fix obvious mishearings of names ("doon" is Dune).
+Do what they asked with the tools: call as many as it takes, in the order it should happen. Use what's on now (below) for "this", "it", "the movie".
+- Named a title: play / open / get it by title (keep every part of it: sequel numbers, "Part Three", subtitles); a show's season and episode if said ("the next episode of X" is just play X: it picks up where they are). Never decide yourself that something isn't in their library: the tools know, so call them.
+- "play", "put on", "watch", "start" mean play it; "find", "show me", "pull up" mean open it.
+- Want something without naming it ("a funny 90s movie", "something scary we haven't seen", "that Jim Carrey movie about the TV show"): find_titles first, choose the best match for what they asked, then play it by its id. Don't ask back: choose.
+- Cozy background videos (fireplaces, rain and thunderstorms, snow, cozy jazz, Christmas ambience; the household's hand-picked lists): ambience with the mood.
+- Anything else on YouTube: youtube (play it if they asked to play or watch; or find_youtube to choose).
+- get never downloads by itself: it opens the title's page with Get It one press away.
+- search only puts results on screen for them to browse. To play something, play it (by title, or find_titles then its id): don't search first.
+- Not something the TV can do: do nothing and say so.
+When you're done, answer with one short sentence for the TV's speech bubble: what you did, or the answer to a question they asked (name a few titles when that's the answer). They can't answer back, so never ask a question. No markdown, no lists."""
+
+TOOLS: list[dict[str, Any]] = [
+    {"name": "control", "description": "Player, TV and screen commands.",
+     "parameters": {"type": "object", "properties": {"command": {"type": "string", "enum": [
+         "pause", "resume", "stop", "next", "skip", "mute", "tv_off", "screensaver", "home", "back"],
+         "description": "next = next episode; skip = skip the intro or credits; home = MEH.'s home screen; back = the screen before"}},
+      "required": ["command"]}},
+    {"name": "seek", "description": "Move in what's playing: seconds ahead (positive) or back (negative), or to_seconds to jump to a time (\"the 45 minute mark\" = 2700; 0 = from the beginning).",
+     "parameters": {"type": "object", "properties": {"seconds": {"type": "integer"}, "to_seconds": {"type": "integer"}}}},
+    {"name": "volume", "description": "The TV's volume, in steps: positive louder, negative quieter (a bit 2, a lot 8).",
+     "parameters": {"type": "object", "properties": {"steps": {"type": "integer"}}, "required": ["steps"]}},
+    {"name": "picture", "description": "The TV's picture: backlight or brightness to a value (0-100) or by a delta; a preset (night = dim, day = bright, or one they saved); save_as remembers the current picture under a name.",
+     "parameters": {"type": "object", "properties": {"setting": {"type": "string", "enum": ["backlight", "brightness"]},
+                                                     "value": {"type": "integer"}, "delta": {"type": "integer"},
+                                                     "preset": {"type": "string"}, "save_as": {"type": "string"}}}},
+    {"name": "play", "description": "Play a movie or show from their library: by id (from find_titles) or by title. A show plays where they are in it, or the season/episode given.",
+     "parameters": {"type": "object", "properties": {"id": {"type": "string"}, "title": {"type": "string"},
+                                                     "kind": {"type": "string", "enum": ["movie", "show"]}, "year": {"type": "integer"},
+                                                     "season": {"type": "integer"}, "episode": {"type": "integer"},
+                                                     "start_at_seconds": {"type": "integer", "description": "start here instead of where they left off (\"from the 15-minute mark\" = 900; \"from the beginning\" = 0)"}}}},
+    {"name": "open", "description": "Show a title's page without playing it.",
+     "parameters": {"type": "object", "properties": {"id": {"type": "string"}, "title": {"type": "string"},
+                                                     "kind": {"type": "string", "enum": ["movie", "show"]}, "year": {"type": "integer"}}}},
+    {"name": "get", "description": "Something they want to download or add: opens its page with Get It ready (never downloads by itself).",
+     "parameters": {"type": "object", "properties": {"title": {"type": "string"}, "kind": {"type": "string", "enum": ["movie", "show"]},
+                                                     "year": {"type": "integer"}}, "required": ["title"]}},
+    {"name": "search", "description": "Show search results on screen for them to browse.",
+     "parameters": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]}},
+    {"name": "find_titles", "description": "Look through their library. Returns titles with ids. Use query for names, actors or words; or genre / decade / unwatched to browse (random picks).",
+     "parameters": {"type": "object", "properties": {"query": {"type": "string"}, "kind": {"type": "string", "enum": ["movie", "show"]},
+                                                     "genre": {"type": "string", "description": "e.g. Comedy, Horror, Science Fiction, Animation"},
+                                                     "decade": {"type": "integer", "description": "e.g. 1990"},
+                                                     "unwatched": {"type": "boolean"}}}},
+    {"name": "youtube", "description": "YouTube: play the top result for the query (play true), or show the search on screen.",
+     "parameters": {"type": "object", "properties": {"query": {"type": "string"}, "id": {"type": "string", "description": "a video id from find_youtube"},
+                                                     "play": {"type": "boolean"}, "start_at_seconds": {"type": "integer"}}}},
+    {"name": "find_youtube", "description": "Search YouTube. Returns videos with ids, to choose one to play with youtube.",
+     "parameters": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]}},
+    {"name": "ambience", "description": "Play a cozy background video from the household's hand-picked lists, at random, matching the mood (rain, thunderstorm, snow, fireplace, jazz, christmas, ocean...; empty for any).",
+     "parameters": {"type": "object", "properties": {"mood": {"type": "string"}}}},
+    {"name": "trailers", "description": "Trailer Park: a run of movie trailers.",
+     "parameters": {"type": "object", "properties": {"channel": {"type": "string", "enum": [c["id"] for c in TRAILER_CHANNELS]}}}},
+]
+LOOKING = {"find_titles", "find_youtube"}
+PLAYING = {"play", "youtube", "ambience", "trailers"}  # once something plays, the screen stays on it
+
+
+async def _ask(http: httpx.AsyncClient, url: str, body: dict[str, Any]) -> dict[str, Any]:
+    """One LLM turn; a second try if the first fails (the proxy drops one now and then)."""
+    for attempt in (1, 2):
+        try:
+            r = await http.post(f"{url.rstrip('/')}/chat/completions", timeout=20, json=body)
+            r.raise_for_status()
+            return r.json()["choices"][0]["message"]
+        except (httpx.HTTPError, KeyError, IndexError, ValueError) as e:
+            if attempt == 2:
+                raise
+            log.info("voice agent: the LLM failed (%s), asking again", e)
+    raise AssertionError("unreachable")
+
+
+def intent_for(name: str, args: dict[str, Any]) -> dict[str, Any]:
+    """A doing tool's call as the intent VoiceActions acts on."""
+    if name == "control":
+        return {"action": args.get("command") or "unknown"}
+    if name == "ambience":
+        return {"action": "ambience", "query": args.get("mood")}
+    return {"action": name, **args}
+
+
+Act = Callable[[dict[str, Any], str], Awaitable[dict[str, Any]]]
+
+
+async def run(http: httpx.AsyncClient, url: str, model: str, text: str, act: Act,
+              context: str = "", hints: list[str] | None = None, household: str | None = None) -> dict[str, Any]:
+    """Understand `text` and do it. {"reply", "go", "intent": {"action": "agent", "steps": [...]}}.
+    Raises when the LLM can't be reached, so the caller can fall back to simple rules."""
+    said = f"{context}\n\nThey said: “{text}”" if context else f"They said: “{text}”"
+    if hints:
+        said += ("\n(Titles in their library that sound close to what they said: " + "; ".join(hints)
+                 + ". If one is clearly what they meant, use it exactly.)")
+    messages: list[dict[str, Any]] = [{"role": "system", "content": SYSTEM.format(household=household or "the household")},
+                                      {"role": "user", "content": said}]
+    tools = [{"type": "function", "function": t} for t in TOOLS]
+    look = getattr(act, "look", None)
+    steps: list[dict[str, Any]] = []
+    replies: list[str] = []
+    go: dict[str, Any] | None = None
+    for _ in range(MAX_ROUNDS):
+        try:
+            msg = await _ask(http, url, {"model": model, "temperature": 0, "max_tokens": 400, "tools": tools,
+                                         "messages": messages})
+        except Exception:
+            if not steps:
+                raise  # nothing done yet: the caller falls back to simple rules
+            log.warning("voice agent: the LLM stopped answering after %s", steps, exc_info=True)
+            return {"reply": " ".join(replies) or "That didn't work.", "go": go, "intent": {"action": "agent", "steps": steps}}
+        calls = msg.get("tool_calls") or []
+        if not calls:
+            reply = (msg.get("content") or "").strip()
+            return {"reply": reply or " ".join(replies) or "Done.", "go": go, "intent": {"action": "agent", "steps": steps}}
+        messages.append({"role": "assistant", "content": msg.get("content") or "", "tool_calls": calls})
+        looked = False
+        for c in calls:
+            name = c.get("function", {}).get("name", "")
+            try:
+                args = json.loads(c["function"].get("arguments") or "{}") or {}
+            except ValueError:
+                args = {}
+            steps.append({"tool": name, **args})
+            if name in LOOKING and look is not None:
+                looked = True
+                try:
+                    result: Any = await look(name, args)
+                except Exception as e:
+                    log.warning("voice agent: %s failed: %s", name, e)
+                    result = {"error": "that didn't work"}
+            elif any(t["name"] == name for t in TOOLS):
+                try:
+                    out = await act(intent_for(name, args), text)
+                except Exception:
+                    log.exception("voice agent: %s %s failed", name, args)
+                    out = {"reply": "That didn't work.", "go": None}
+                if out.get("reply"):
+                    replies.append(out["reply"])
+                go = out["go"] if out.get("go") else None if name in PLAYING else go
+                result = {"done": out.get("reply") or "done"}
+            else:
+                result = {"error": f"no tool {name}"}
+            messages.append({"role": "tool", "tool_call_id": c.get("id") or name,
+                             "content": json.dumps(result, ensure_ascii=False)[:6000]})
+        if not looked:  # it only did things: what they did is the answer, no round trip to say so
+            return {"reply": " ".join(replies) or (msg.get("content") or "").strip() or "Done.", "go": go,
+                    "intent": {"action": "agent", "steps": steps}}
+    return {"reply": " ".join(replies) or "I couldn't work that out.", "go": go, "intent": {"action": "agent", "steps": steps}}
+
+
+def now_line(now: dt.datetime | None = None) -> str:
+    n = now or dt.datetime.now()
+    return n.strftime("It's %A, %-I:%M %p.")
+
+
+def clock(ms: int) -> str:
+    s = max(0, int(ms // 1000))
+    return f"{s // 3600}:{s % 3600 // 60:02d}:{s % 60:02d}" if s >= 3600 else f"{s // 60}:{s % 60:02d}"
+

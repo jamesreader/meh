@@ -1,22 +1,20 @@
 """What was meant. Everyday commands (pause, louder, skip ahead five minutes) are matched here
-with no round trip; anything that names a title goes to the local LLM, which also fixes misheard
-names ("doon part 3" -> "Dune: Part Three"). Without an LLM, simple patterns cover play / get /
-search / YouTube / trailers.
+with no round trip; anything else goes to the voice agent (agent.py: the local LLM with MEH.'s
+tools, for whole sentences), which also fixes misheard names ("doon part 3" -> "Dune: Part
+Three"). Without an LLM, simple patterns cover play / get / search / YouTube / trailers / ambience.
 
 An intent is a dict: {"action": ..., plus what that action needs}:
   pause, resume, stop, next, skip, home, back, mute, tv_off, screensaver
-  seek {seconds}         volume {steps} (+ up, - down)
+  seek {seconds | to_seconds}       volume {steps} (+ up, - down)
   picture {setting, value} | {setting, delta} | {preset} | {save_as} | {screen}   (the TV's picture)
   play / open / get {title, year, kind, season, episode}
   search / youtube {query}        trailers {channel}       unknown
   ambience {query}       a random video from the hand-picked lists ("pick a rainstorm ambience video")
 """
 
-import json
 import re
 from typing import Any
 
-import httpx
 
 NUMBERS = {
     "a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8,
@@ -60,6 +58,57 @@ def whole(words: str) -> int | None:
     return None
 
 
+TIME_UNIT = {"second": 1, "seconds": 1, "sec": 1, "secs": 1, "minute": 60, "minutes": 60, "min": 60, "mins": 60,
+             "hour": 3600, "hours": 3600, "hr": 3600, "hrs": 3600}
+COUNT = (r"(?:\d+(?:\.\d+)?|a couple(?: of)?|couple(?: of)?|a few|an|a|"
+         + "|".join(sorted([rf"{t}(?:[ -](?:{'|'.join(k for k in UNITS if 0 < UNITS[k] < 10)}))?" for t in TENS]
+                           + [k for k in UNITS], key=len, reverse=True)) + ")")
+SPAN_PART = re.compile(rf"(?P<n>{COUNT})(?P<h1> and a half)? (?P<u>{'|'.join(sorted(TIME_UNIT, key=len, reverse=True))})\b(?P<h2> and a half)?")
+
+
+def span(t: str) -> float | None:
+    """A spoken length of time in seconds: "37 seconds", "a half hour", "half an hour", "an hour and
+    15 minutes", "a minute and a half", "two and a half minutes", "a couple of minutes". None if
+    there's anything else in it."""
+    t = re.sub(r"\b(?:a |one )?half (?:an |a )?(hour|minute)\b", r"0.5 \1", t.strip())
+    total, rest, at = 0.0, [], 0
+    for m in SPAN_PART.finditer(t):
+        rest.append(t[at:m.start()])
+        at = m.end()
+        w = m.group("n")
+        n = (float(w) if w[0].isdigit() else 1 if w in ("a", "an") else 2 if "couple" in w else 3 if w == "a few"
+             else whole(w))
+        if n is None:
+            return None
+        total += (n + (0.5 if m.group("h1") or m.group("h2") else 0)) * TIME_UNIT[m.group("u")]
+    rest.append(t[at:])
+    if at == 0 or re.sub(r"\b(and|plus)\b|[ ,]", "", "".join(rest)):
+        return None
+    return total
+
+
+def seek_words(t: str) -> dict[str, Any] | None:
+    """Rewind or fast-forward by any amount ("rewind 37 seconds", "fast forward a half hour", "back
+    up a minute and a half"), or jump to a time ("go to the 45 minute mark", "start it over")."""
+    if re.fullmatch(r"(?:start (?:it |this |the (?:movie|show|episode|video) )?(?:over|from the (?:beginning|start|top))|"
+                    r"restart(?: it| this)?|go (?:back )?to the (?:beginning|start)|from the (?:top|beginning))", t):
+        return {"action": "seek", "to_seconds": 0}
+    if m := re.fullmatch(r"(?:go|skip|jump|seek|start|play|pick it up)(?: it| this)?(?: (?:back|ahead|forward))? (?:to|at|from) "
+                         r"(?:the )?(?P<s>.+?)(?: (?:mark|point|spot|in))?", t):
+        s = span(re.sub(r"\b(minute|hour|second)\b$", r"\1s", m.group("s")))
+        if s is not None:
+            return {"action": "seek", "to_seconds": s}
+    if m := re.fullmatch(r"(?:(?:skip|jump|go|move|zip|scoot)(?: it)? (?:ahead|forward|forwards)|fast ?forward(?: it)?|skip(?: it)?|"
+                         r"jump(?: it)? ahead|forward)(?: by)? (?P<s>.+)", t):
+        if (s := span(m.group("s"))) is not None:
+            return {"action": "seek", "seconds": s}
+    if m := re.fullmatch(r"(?:(?:go|skip|jump|move|scoot|take it|bring it)(?: it)? (?:back|backward|backwards)|rewind(?: it)?|"
+                         r"back(?: it)? up)(?: by)? (?P<s>.+)", t):
+        if (s := span(m.group("s"))) is not None:
+            return {"action": "seek", "seconds": -s}
+    return None
+
+
 PIC = r"(?P<s>back ?light|brightness)"
 AMOUNT = r"(?P<n>\d{1,3}|(?:a |one )?hundred|[a-z]+(?: [a-z]+)?)"
 
@@ -94,23 +143,15 @@ def quick(text: str) -> dict[str, Any] | None:
     t = clean(text)
     if p := picture(t):
         return p
-    if re.search(r"\b(ambiance|ambience|ambient|fireplace)\b", t) and not re.search(r"\b(youtube|trailers?)\b", t):
-        return {"action": "ambience", "query": t}
-    if re.fullmatch(r"(pause|pause it|pause (this|that|the (movie|show|video))|hold on|wait|freeze)", t):
+    if re.fullmatch(r"(pause|paws|paz|pas|pawz|pause it|pause (this|that|the (movie|show|video))|hold on|wait|freeze)", t):
         return {"action": "pause"}
     if re.fullmatch(r"(play|resume|unpause|continue|keep (going|playing)|go on|carry on|play it)", t):
         return {"action": "resume"}
     if re.fullmatch(r"(stop|stop (it|this|that|playing|watching|the (movie|show|video))|quit|exit|i'm done|we're done)", t):
         return {"action": "stop"}
-    if m := re.fullmatch(rf"(skip|jump|go|fast forward|move) ?(ahead|forward|forwards)? (by )?{NUM} (second|seconds|minute|minutes|min|mins)", t):
-        if m.group(2) or m.group(1) in ("fast forward", "skip", "jump"):
-            n = number(m.group(4)) * (60 if m.group(5).startswith("min") else 1)
-            return {"action": "seek", "seconds": n}
-    if m := re.fullmatch(rf"(go|skip|jump|rewind|move) ?(back|backward|backwards)? (by )?{NUM} (second|seconds|minute|minutes|min|mins)", t):
-        if m.group(2) or m.group(1) == "rewind":
-            n = number(m.group(4)) * (60 if m.group(5).startswith("min") else 1)
-            return {"action": "seek", "seconds": -n}
-    if re.fullmatch(r"(rewind|rewind (a bit|a little)|go back a (bit|little)|what did (he|she|they) say)", t):
+    if s := seek_words(t):
+        return s
+    if re.fullmatch(r"(rewind|rewind (it )?(a bit|a little)|go back a (bit|little)|back it up( a bit)?|what did (he|she|they) say)", t):
         return {"action": "seek", "seconds": -10}
     if re.fullmatch(r"(skip (the )?(intro|credits|opening|recap|this)|skip it)", t):
         return {"action": "skip"}
@@ -142,6 +183,8 @@ def _steps(num: str | None, how: str | None, sign: int) -> int:
 def rules(text: str) -> dict[str, Any]:
     """Without an LLM: the common shapes of play / get / search / YouTube / trailers."""
     t = clean(text)
+    if re.search(r"\b(ambiance|ambience|ambient|fireplace)\b", t) and not re.search(r"\b(youtube|trailers?)\b", t):
+        return {"action": "ambience", "query": t}
     for word, era in (("eighties", "80s"), ("nineties", "90s"), ("two thousands", "00s"), ("noughties", "00s"), ("science fiction", "sci-fi")):
         t = t.replace(word, era)
     if m := re.search(r"\b(" + "|".join(c.replace("-", "[- ]?") for c in CHANNELS[1:]) + r"|new|upcoming|coming soon)\b.*\btrailers?\b|\btrailer park\b", t):
@@ -175,42 +218,4 @@ def _title(words: str) -> dict[str, Any]:
     elif m := re.search(r"\s+s(\d+) ?e(\d+)$", words):
         out.update(season=int(m.group(1)), episode=int(m.group(2)), kind="show", title=words[: m.start()])
     out["title"] = re.sub(r"^(the movie|the show|the film)\s+", "", out["title"]).strip()
-    return out
-
-
-SYSTEM = """You turn what someone said to their TV into one command for MEH., a media center (their Plex library, YouTube, and Radarr/Sonarr for getting things they don't have).
-The words come from speech-to-text and may be misheard: fix obvious mishearings of movie, show, person and channel names ("doon" -> "Dune"), and keep every part of the title they said (sequel numbers, "Part Three", subtitles).
-Answer with one JSON object and nothing else:
-{"action": "play"|"open"|"get"|"search"|"youtube"|"trailers"|"ambience"|"picture"|"unknown",
- "title": "<movie or show name, properly spelled>" or null, "year": <int or null>, "kind": "movie"|"show"|null,
- "season": <int or null>, "episode": <int or null>, "query": "<search words>" or null, "channel": "<trailer channel>" or null,
- "setting": "backlight"|"brightness"|null, "value": <0-100 or null>, "delta": <int or null>, "preset": "night"|"day"|null}
-- play: watch a movie or show ("play", "put on", "watch", "I want to see")
-- open: show a title's page without playing ("show me Dune", "go to Severance", "what's Dune about")
-- get: download or add something they don't have ("get me", "download", "add")
-- search: find things in general ("find", "search for", "something with Tom Hanks", "movies about sharks"): query = what to search for
-- youtube: anything on YouTube ("search YouTube for", "play MrBeast on YouTube"): query = what to search for
-- picture: the TV's picture: setting + value for "backlight to 50", setting + delta for "brightness up a bit" (10; a lot 25), preset "night" to dim the screen or "day" to brighten it
-- ambience: a cozy background video from their own hand-picked lists (fireplaces, rain and thunderstorms, snowy cabins, cozy jazz, Christmas): "put on something cozy", "play a thunderstorm", "pick a random ambience video": query = the mood words ("rainstorm", "christmas fireplace") or null for any
-- trailers: Trailer Park, a run of trailers; channel is one of coming-soon, horror, sci-fi, action, comedy, thriller, animation, 80s, 90s, 00s
-- unknown: anything else
-kind: "movie" or "show" from what you know about the title (Severance and The Bear are shows), null if you don't know"""
-
-
-async def understand(http: httpx.AsyncClient, url: str, model: str, text: str, hints: list[str] | None = None) -> dict[str, Any]:
-    said = text
-    if hints:
-        said += ("\n\n(Titles in their library that sound close: " + "; ".join(hints)
-                 + ". If one of these is clearly what they said, use it exactly; otherwise ignore them.)")
-    r = await http.post(f"{url.rstrip('/')}/chat/completions", timeout=15, json={
-        "model": model, "temperature": 0, "max_tokens": 200,
-        "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": said}]})
-    r.raise_for_status()
-    content = r.json()["choices"][0]["message"]["content"] or ""
-    m = re.search(r"\{.*\}", content, re.S)
-    if not m:
-        return {"action": "unknown"}
-    out = json.loads(m.group(0))
-    if out.get("action") == "trailers" and out.get("channel") not in CHANNELS:
-        out["channel"] = "coming-soon"
     return out

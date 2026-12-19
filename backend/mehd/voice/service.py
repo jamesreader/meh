@@ -13,8 +13,9 @@ from typing import Any
 
 import httpx
 
+from . import agent
 from . import intent as intents
-from .audio import Utterance, mic_chunks, wav_bytes
+from .audio import Utterance, boost, mic_chunks, wav_bytes
 from .stt import transcribe
 
 log = logging.getLogger(__name__)
@@ -29,10 +30,11 @@ Emit = Callable[[dict[str, Any]], Awaitable[None]]
 class Voice:
     def __init__(self, http: httpx.AsyncClient, stt_url: str | None, act: Act, emit: Emit,
                  llm_url: str | None = None, llm_model: str = "default", mic: str | None = None,
-                 chunks: Callable[[], AsyncIterator[bytes]] | None = None):
+                 chunks: Callable[[], AsyncIterator[bytes]] | None = None, household: str | None = None):
         self.http = http
         self.stt_url = stt_url
         self.llm_url, self.llm_model = llm_url, llm_model
+        self.household = household
         self.act = act
         self.emit = emit
         self.chunks = chunks or (lambda: mic_chunks(mic))
@@ -100,7 +102,7 @@ class Voice:
             if not u.heard_speech or len(pcm) < MIN_SPEECH_S * 32000:
                 await self.emit({"type": "voice", "state": "error", "reply": "Didn't hear anything."})
                 return
-            await self.hear(wav_bytes(pcm))
+            await self.hear(wav_bytes(boost(pcm)))
         except Exception:
             log.exception("voice failed")
             await self.emit({"type": "voice", "state": "error", "reply": "Something went wrong. Try again."})
@@ -128,13 +130,21 @@ class Voice:
         await self.emit({"type": "voice", "state": "thinking", "heard": text})
         t0 = time.monotonic()
         meant = intents.quick(text)
-        if meant is None and self.llm_url:
+        if meant is None and self.llm_url:  # a whole sentence: the agent, with MEH.'s tools
             try:
                 hints_for = getattr(self.act, "hints", None)
-                hints = await hints_for(text) if hints_for else []
-                meant = await intents.understand(self.http, self.llm_url, self.llm_model, text, hints)
+                context_for = getattr(self.act, "context", None)
+                done = await agent.run(self.http, self.llm_url, self.llm_model, text, self.act,
+                                       context_for() if context_for else "",
+                                       await hints_for(text) if hints_for else [], self.household)
             except Exception as e:
                 log.warning("voice: the LLM didn't answer (%s); using simple rules", e)
+            else:
+                meant = done.pop("intent")
+                log.info("voice: %r -> %s -> %s (%.2fs)", text, meant, done.get("reply"), time.monotonic() - t0)
+                out = {"type": "voice", "state": "done", "heard": text, "intent": meant, **done}
+                await self.emit(out)
+                return out
         if meant is None:
             meant = intents.rules(text)
         try:
