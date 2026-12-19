@@ -393,7 +393,7 @@ def test_hand_picked_youtube_lists(tmp_path, plex_transport, monkeypatch):
         assert [(r["id"], r["title"]) for r in rows] == [("yt.list.cozy", "Cozy fireplaces")]
         first, second = rows[0]["items"]
         assert first["subtitle"] == "Winter Hideaway" and first["duration_ms"] == 42_897_000
-        assert first["still"] == "https://i.ytimg.com/vi/PyME9McPhzI/hqdefault.jpg" and first["source"] == "youtube"
+        assert first["still"] == "https://i.ytimg.com/vi/PyME9McPhzI/hq720.jpg" and first["source"] == "youtube"
         assert second["subtitle"] == "" and second["duration_ms"] == 10_800_000
         there = c.get("/api/youtube/lists", params={"place": "youtube"}).json()["rows"]
         assert [r["id"] for r in there] == ["yt.list.cozy", "yt.list.james"]

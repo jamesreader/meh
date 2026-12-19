@@ -3,6 +3,7 @@ import { useState } from "react";
 import type { MediaItem } from "../api/types";
 import { holdFocusedItem, scrollToFocus } from "../nav/focus";
 import { clock } from "../util";
+import { isYouTubePlaceholder, youTubeFallback } from "./ytpic";
 
 export type CardVariant = "poster" | "landscape";
 
@@ -30,8 +31,11 @@ export function Card({ item, focusKey, onPress, onFocusItem, variant = "poster",
     },
   });
   const pic = variant === "landscape" ? item.still ?? item.poster : item.poster;
-  const [broken, setBroken] = useState<string | null>(null); // a picture that didn't load: the title instead
-  const img = pic && pic !== broken ? pic : null;
+  // pictures that didn't load: YouTube's next size, then the title instead
+  const [broken, setBroken] = useState<string[]>([]);
+  let img: string | null = pic ?? null;
+  while (img && broken.includes(img)) img = youTubeFallback(img);
+  const fail = (u: string) => setBroken((b) => (b.includes(u) ? b : [...b, u]));
   const unwatched = item.leaf_count && item.viewed_leaf_count != null ? item.leaf_count - item.viewed_leaf_count : 0;
 
   return (
@@ -39,7 +43,8 @@ export function Card({ item, focusKey, onPress, onFocusItem, variant = "poster",
       onClick={() => onPress(item)}>
       <div ref={ref} className={`card${focused ? " focused" : ""}${mark?.flag ? " card-flagged" : ""}`} aria-label={item.title}>
         {img ? (
-          <img src={img} alt="" loading="lazy" decoding="async" onError={() => setBroken(img)} />
+          <img src={img} alt="" loading="lazy" decoding="async" onError={() => fail(img)}
+            onLoad={(e) => isYouTubePlaceholder(e.currentTarget) && fail(img)} />
         ) : (
           <div className="card-placeholder">{item.title}</div>
         )}

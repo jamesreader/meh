@@ -33,6 +33,11 @@ def test_a_video_is_a_card():
     v = normalize_video(entry(1, "Dune: Part Three | Official Trailer", channel_id="UCabc", timestamp=None))
     assert v["source"] == "youtube" and v["type"] == "video" and v["duration_ms"] == 150_000
     assert v["still"] == "https://i.ytimg.com/vi/x1/hq720.jpg"  # biggest 16:9, no signed query
+    # a thumbnail YouTube is testing needs its signed query: the plain one instead
+    custom = [{"url": "https://i.ytimg.com/vi/x2/hq720_custom_3.jpg?sqp=1&rs=2", "width": 1280, "height": 720}]
+    assert normalize_video(entry(2, "A", thumbnails=custom))["still"] == "https://i.ytimg.com/vi/x2/hq720.jpg"
+    none = [{"url": "https://i.ytimg.com/img/no_thumbnail.jpg", "width": 1280, "height": 720}]
+    assert normalize_video(entry(3, "B", thumbnails=none))["still"] == "https://i.ytimg.com/vi/vid00000003/hqdefault.jpg"
     assert v["subtitle"] == "Studio · 1.2M views"
 
 
@@ -41,6 +46,8 @@ async def test_search_skips_live_and_shorts_ids_and_caches():
                                                 {"id": "UCnotavideo", "title": "a channel", "ie_key": "YoutubeTab"}]})
     yt = YouTube(extract)
     assert [v["title"] for v in await yt.search("x", 5)] == ["A trailer"]
+    gone, _ = fake_extract({":ytwatchlater": [entry(5, "[Deleted video]"), entry(6, "[Private video]"), entry(7, "Kept")]})
+    assert [v["title"] for v in await YouTube(gone)._list(":ytwatchlater", 5)] == ["Kept"]
     await yt.search("x", 5)
     assert calls == ["ytsearch5:x"]  # cached
     # nothing found (his feeds with stale cookies come back empty) isn't kept: fresh cookies show at once

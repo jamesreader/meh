@@ -10,6 +10,7 @@ import asyncio
 import json
 import logging
 import os
+import re
 import shlex
 import shutil
 import sys
@@ -88,9 +89,17 @@ def _thumb(e: dict[str, Any]) -> str:
     """The biggest 16:9 thumbnail (hq720 is 1280×720 for nearly every HD video)."""
     wide = [t for t in e.get("thumbnails") or [] if t.get("width") and t.get("height")
             and abs(t["width"] / t["height"] - 16 / 9) < 0.05]
-    if wide:
-        return max(wide, key=lambda t: t["width"])["url"].split("?")[0]
-    return f"https://i.ytimg.com/vi/{e['id']}/hqdefault.jpg"
+    url = max(wide, key=lambda t: t["width"])["url"].split("?")[0] if wide else ""
+    if not url or "no_thumbnail" in url:
+        return f"https://i.ytimg.com/vi/{e['id']}/hqdefault.jpg"
+    # A thumbnail YouTube is A/B testing (hq720_custom_2.jpg) loads only with its signed query,
+    # which expires: without it, YouTube's grey placeholder. The plain one is the video's own.
+    return CUSTOM.sub("", url)
+
+
+# what Watch later and History keep for a video that's gone: nothing to play or show
+GONE = {"[Deleted video]", "[Private video]"}
+CUSTOM = re.compile(r"_custom_\d+(?=\.jpg$)")
 
 
 def _views(n: int | None) -> str | None:
@@ -155,7 +164,8 @@ class YouTube:
         data = await self.extract(url, limit)
         items = [normalize_video(e) for e in data.get("entries") or []
                  if e.get("id") and e.get("live_status") not in ("is_live", "is_upcoming")
-                 and (e.get("ie_key") in (None, "Youtube") and len(str(e["id"])) == 11)]
+                 and (e.get("ie_key") in (None, "Youtube") and len(str(e["id"])) == 11)
+                 and e.get("title") not in GONE]
         if items:  # an empty list is usually his feeds with stale cookies: ask again next time, not in CACHE_S
             self._cache[key] = (time.monotonic(), items)
         return items

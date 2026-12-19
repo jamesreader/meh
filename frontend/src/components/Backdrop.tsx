@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { isYouTubePlaceholder, youTubeFallback } from "./ytpic";
 
 const SETTLE_MS = 220; // focus flicking along a row doesn't load every picture on the way
 
@@ -13,9 +14,20 @@ export function Backdrop({ url, dim = false }: { url: string | null | undefined;
     if (!url) return;
     let alive = true;
     const t = setTimeout(() => {
-      const img = new Image();
-      img.onload = () => alive && setLayers((ls) => (ls[ls.length - 1] === url ? ls : [...ls.slice(-1), url]));
-      img.src = url;
+      const load = (u: string) => {
+        const img = new Image();
+        img.onload = () => {
+          if (!alive) return;
+          if (isYouTubePlaceholder(img)) { // YouTube has no picture that size: its smaller one
+            const next = youTubeFallback(u);
+            if (next) load(next);
+            return;
+          }
+          setLayers((ls) => (ls[ls.length - 1] === u ? ls : [...ls.slice(-1), u]));
+        };
+        img.src = u;
+      };
+      load(url);
     }, SETTLE_MS);
     return () => {
       alive = false;

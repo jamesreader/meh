@@ -28,7 +28,7 @@ VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}")
 def item(v: dict[str, Any]) -> dict[str, Any]:
     """A list's video as a MEH. item (the shape of client.normalize_video)."""
     vid = str(v["id"])
-    still = f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg"
+    still = f"https://i.ytimg.com/vi/{vid}/hq720.jpg"  # 1280×720; the UI falls back if a video has none
     channel = str(v.get("channel") or "")
     secs = v.get("duration") if isinstance(v.get("duration"), (int, float)) else None
     return {
