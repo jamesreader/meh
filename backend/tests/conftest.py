@@ -384,8 +384,11 @@ def no_real_lan(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def no_real_youtube_lists(monkeypatch, tmp_path):
-    """Never read the test machine's own hand-picked YouTube lists."""
+def no_real_box_files(monkeypatch, tmp_path):
+    """Never read the test machine's own MEH. files: a dev machine can be a box too (lostandfound,
+    2026-12-19), with hand-picked YouTube lists and YouTube cookies of its own."""
+    import mehd.youtube.client
     import mehd.youtube.lists
 
     monkeypatch.setattr(mehd.youtube.lists, "FILE", tmp_path / "no-youtube-lists.json")
+    monkeypatch.setattr(mehd.youtube.client, "COOKIES", tmp_path / "no-youtube-cookies.txt")

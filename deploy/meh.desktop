@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=MEH.
+GenericName=Media center
+Comment=Movies, shows, YouTube and games, full screen
+Exec=sh -c "\\$HOME/meh/deploy/meh-desktop.sh"
+Icon=video-television
+Terminal=false
+Categories=AudioVideo;Video;Player;
+StartupWMClass=meh-ui

@@ -53,11 +53,11 @@ Configuration is through environment variables (see [deploy/env.example](deploy/
 ## Deploy to the TV box
 
 ```bash
-echo DEPLOY_HOST=tvbox > deploy.local   # gitignored; any ssh host name
+echo DEPLOY_HOSTS=tvbox > deploy.local   # gitignored; ssh host names, and "local" for this machine
 make deploy
 ```
 
-`make deploy` builds the UI, builds the Python dependencies here (the box needs only `python3` of the same minor version, `mpv` and `rsync`; no venv), copies everything to `~/meh` on the box, and installs and starts the `mehd` user service. It also installs `meh-ui.service`, the kiosk browser for the UI, but **doesn't start it**, so whatever is on the TV stays there. To show MEH. on the TV:
+`make deploy` builds the UI, builds the Python dependencies here (the box needs only `python3` of the same minor version, `mpv` and `rsync`; no venv), waits until nobody is using MEH. on any of the boxes, then copies everything to `~/meh` on each, and installs and starts the `mehd` user service. It also installs `meh-ui.service`, the kiosk browser for the UI, but **doesn't start it**, so whatever is on the TV stays there. To show MEH. on the TV:
 
 ```bash
 systemctl --user start meh-ui     # needs chromium, firefox or cog on the box
