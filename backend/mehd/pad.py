@@ -29,9 +29,12 @@ ABS_X, ABS_Y, ABS_HAT0X, ABS_HAT0Y = 0x00, 0x01, 0x10, 0x11
 BTN_SOUTH, BTN_EAST, BTN_NORTH, BTN_WEST = 0x130, 0x131, 0x133, 0x134
 BTN_TL, BTN_TR, BTN_SELECT, BTN_START, BTN_MODE = 0x136, 0x137, 0x13A, 0x13B, 0x13C
 KEY_ESC, KEY_ENTER, KEY_UP, KEY_LEFT, KEY_RIGHT, KEY_DOWN, KEY_PLAYPAUSE = 1, 28, 103, 105, 106, 108, 164
+KEY_PAGEUP, KEY_PAGEDOWN = 104, 109
 
 # controller button -> remote key
-BUTTONS = {BTN_SOUTH: KEY_ENTER, BTN_EAST: KEY_ESC, BTN_START: KEY_PLAYPAUSE}
+# the shoulder buttons: the menu's previous and next tab (James, 2026-12-18: "use the shoulder buttons
+# to slide between tabs"); PageUp/PageDown, which nothing else in MEH. uses
+BUTTONS = {BTN_SOUTH: KEY_ENTER, BTN_EAST: KEY_ESC, BTN_START: KEY_PLAYPAUSE, BTN_TL: KEY_PAGEUP, BTN_TR: KEY_PAGEDOWN}
 SWITCH = BTN_MODE  # the Xbox button: over to Steam
 HAT = {(ABS_HAT0X, -1): KEY_LEFT, (ABS_HAT0X, 1): KEY_RIGHT, (ABS_HAT0Y, -1): KEY_UP, (ABS_HAT0Y, 1): KEY_DOWN}
 STICK_ON, STICK_OFF = 0.6, 0.35  # of full tilt: press past this, let go under that
@@ -73,7 +76,7 @@ def pads(proc: Path = Path("/proc/bus/input/devices")) -> dict[str, str]:
 class Keyboard:
     """A virtual keyboard that presses the remote's keys."""
 
-    KEYS = (KEY_ESC, KEY_ENTER, KEY_UP, KEY_LEFT, KEY_RIGHT, KEY_DOWN, KEY_PLAYPAUSE)
+    KEYS = (KEY_ESC, KEY_ENTER, KEY_UP, KEY_LEFT, KEY_RIGHT, KEY_DOWN, KEY_PLAYPAUSE, KEY_PAGEUP, KEY_PAGEDOWN)
 
     def __init__(self, path: str = "/dev/uinput"):
         self.fd = os.open(path, os.O_WRONLY | os.O_NONBLOCK)

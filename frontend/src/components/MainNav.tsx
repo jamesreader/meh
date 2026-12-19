@@ -1,4 +1,4 @@
-import { FocusContext, doesFocusableExist, setFocus, useFocusable } from "@noriginmedia/norigin-spatial-navigation";
+import { FocusContext, doesFocusableExist, getCurrentFocusKey, setFocus, useFocusable } from "@noriginmedia/norigin-spatial-navigation";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import type { Section } from "../api/types";
 import { isMenuKey } from "../nav/focus";
@@ -50,6 +50,35 @@ function destinations(sections: Section[], games: boolean): Dest[] {
   ];
 }
 
+/**
+ * A game controller's shoulder buttons (PageUp / PageDown from mehd/pad.py): the menu's previous
+ * and next screen (James, 2026-12-18). Focus on the menu stays on the menu; anywhere else, the new
+ * screen puts it where it always does.
+ */
+function useShoulderTabs(dests: Dest[], current: string, itemKey: (dest: string) => string): void {
+  const nav = useNav();
+  const ref = useRef({ dests, current });
+  ref.current = { dests, current };
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => {
+      if (e.key !== "PageUp" && e.key !== "PageDown") return;
+      e.preventDefault();
+      if (e.repeat) return;
+      const { dests: ds, current: cur } = ref.current;
+      const at = ds.findIndex((d) => d.key === cur);
+      const to = ds[at + (e.key === "PageUp" ? -1 : 1)];
+      if (at < 0 || !to) return; // the first or last tab: nowhere further
+      nav.root(to.route, isMenuKey(getCurrentFocusKey()) ? itemKey(to.key) : undefined);
+    };
+    window.addEventListener("keydown", on);
+    return () => window.removeEventListener("keydown", on);
+  }, [nav, itemKey]);
+}
+
+/** A top tab opens its screen as soon as it's highlighted (James, 2026-12-18), once focus has
+ * stopped on it for a moment, so passing over tabs on the way to another doesn't open each one. */
+const OPEN_ON_FOCUS_MS = 250;
+
 export function Clock({ className = "clock" }: { className?: string }) {
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
@@ -79,15 +108,17 @@ export function MainNav(props: { sections: Section[]; current: string; rightOf?:
 const notUp = (direction: string) => direction !== "up";
 const notLeft = (direction: string) => direction !== "left";
 
-function Tab({ label, icon, active, focusKey, onPress, onArrowPress = notUp }: {
+function Tab({ label, icon, active, focusKey, onPress, onArrowPress = notUp, onFocus, onBlur }: {
   label: string;
   icon?: IconName; // an icon-only tab (Search, Settings): the label opens out only while focused
   active: boolean;
   focusKey: string;
   onPress: () => void;
   onArrowPress?: (direction: string) => boolean;
+  onFocus?: () => void;
+  onBlur?: () => void;
 }) {
-  const { ref, focused } = useFocusable<HTMLButtonElement>({ focusKey, onEnterPress: onPress, onArrowPress });
+  const { ref, focused } = useFocusable<HTMLButtonElement>({ focusKey, onEnterPress: onPress, onArrowPress, onFocus, onBlur });
   return (
     <button ref={ref} type="button" tabIndex={-1} onClick={onPress} aria-label={label}
       className={`tab${icon ? " tab-iconic" : ""}${active ? " active" : ""}${focused ? " focused" : ""}`}>
@@ -95,6 +126,9 @@ function Tab({ label, icon, active, focusKey, onPress, onArrowPress = notUp }: {
     </button>
   );
 }
+
+const topKey = (dest: string) => `tab:${dest}`;
+const sideKey = (dest: string) => `side:${dest}`;
 
 /** Search and Settings sit at the right of the top bar as icons, like Plex. */
 const ICON_TABS = new Set(["search", "settings"]);
@@ -108,6 +142,14 @@ function TopNav({ sections, current, rightOf, below }: {
 }) {
   const nav = useNav();
   const dests = destinations(sections, useContext(GamesContext));
+  useShoulderTabs(dests, current, topKey);
+  const pending = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(pending.current), []);
+  const open = (d: Dest) => {
+    clearTimeout(pending.current);
+    if (d.key === current) return;
+    pending.current = setTimeout(() => nav.root(d.route, `tab:${d.key}`), OPEN_ON_FOCUS_MS);
+  };
   // Down: straight into the screen (`below`), not whatever geometry finds while it's still
   // scrolling. Right from the last tab: the screen's own controls row (a library's Sort/Group).
   const arrow = (last: boolean) => (d: string) => {
@@ -128,7 +170,12 @@ function TopNav({ sections, current, rightOf, below }: {
           {dests.map((t, i) => (
             <Tab key={t.key} label={t.label} icon={ICON_TABS.has(t.key) ? t.icon : undefined} active={current === t.key}
               focusKey={`tab:${t.key}`} onArrowPress={arrow(i === dests.length - 1)}
-              onPress={() => (current === t.key ? reselect(t.key) : nav.root(t.route, `tab:${t.key}`))} />
+              onFocus={() => open(t)} onBlur={() => clearTimeout(pending.current)}
+              onPress={() => {
+                clearTimeout(pending.current);
+                if (current === t.key) reselect(t.key);
+                else nav.root(t.route, `tab:${t.key}`);
+              }} />
           ))}
         </div>
         <Clock />
@@ -157,7 +204,9 @@ function SideNav({ sections, current }: { sections: Section[]; current: string }
   const { ref, focusKey, hasFocusedChild } = useFocusable<HTMLElement>({ focusKey: "sidenav", trackChildren: true,
     saveLastFocusedChild: false, preferredChildFocusKey: `side:${current}` });
   const dests = destinations(sections, useContext(GamesContext));
-  const settings = dests.pop()!;
+  useShoulderTabs(dests, current, sideKey);
+  const settings = dests[dests.length - 1];
+  const rail = dests.slice(0, -1);
   const item = (d: Dest) => (
     <SideItem key={d.key} dest={d} active={current === d.key} focusKey={`side:${d.key}`}
       onPress={() => (current === d.key ? reselect(d.key) : nav.root(d.route, `side:${d.key}`))} />
@@ -166,7 +215,7 @@ function SideNav({ sections, current }: { sections: Section[]; current: string }
     <FocusContext.Provider value={focusKey}>
       <nav ref={ref} className={`sidenav${hasFocusedChild ? " open" : ""}`}>
         <div className="logo side-logo">MEH.</div>
-        <div className="side-items">{dests.map(item)}</div>
+        <div className="side-items">{rail.map(item)}</div>
         <div className="side-items side-bottom">{item(settings)}</div>
       </nav>
       <Clock className="clock clock-corner" />
