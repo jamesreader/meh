@@ -18,6 +18,8 @@ import re
 from pathlib import Path
 from typing import Any
 
+from .client import still
+
 log = logging.getLogger(__name__)
 
 FILE = Path.home() / ".config" / "meh" / "youtube-lists.json"
@@ -28,13 +30,13 @@ VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}")
 def item(v: dict[str, Any]) -> dict[str, Any]:
     """A list's video as a MEH. item (the shape of client.normalize_video)."""
     vid = str(v["id"])
-    still = f"https://i.ytimg.com/vi/{vid}/hq720.jpg"  # 1280×720; the UI falls back if a video has none
+    pic = still(vid)
     channel = str(v.get("channel") or "")
     secs = v.get("duration") if isinstance(v.get("duration"), (int, float)) else None
     return {
         "source": "youtube", "id": vid, "type": "video", "title": str(v.get("title") or ""),
         "subtitle": channel,  # the card and the hero say how long it runs
-        "summary": "", "poster": None, "still": still, "backdrop": still,
+        "summary": "", "poster": None, "still": pic, "backdrop": pic,
         "duration_ms": int(secs * 1000) if secs else 0, "view_offset_ms": 0, "progress": 0, "watched": False,
         "channel": channel, "channel_id": v.get("channel_id"), "verified": False, "timestamp": None,
     }

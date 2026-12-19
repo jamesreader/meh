@@ -13,6 +13,8 @@ import time
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+from .client import still
+
 log = logging.getLogger(__name__)
 
 CHANNELS: list[dict[str, Any]] = [
@@ -150,7 +152,7 @@ class ParkThumbs:
                 if trailers:
                     v = trailers[0]
                     # search often lists only a small frame grab; the full 1280×720 one is nearly always there
-                    big = f"https://i.ytimg.com/vi/{v['id']}/hq720.jpg"
+                    big = still(v["id"])
                     thumb = v["still"] if "hq720" in v["still"] or "maxres" in v["still"] else (
                         big if await self.exists(big) else v["still"])
             except Exception as e:

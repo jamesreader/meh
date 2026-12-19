@@ -35,6 +35,9 @@ KEY_NAMES = {
     582: "Voice assistant", 0x18e: "Red", 0x18f: "Green", 0x190: "Yellow", 0x191: "Blue",
     59: "F1", 60: "F2", 61: "F3", 62: "F4", 63: "F5", 64: "F6", 65: "F7", 66: "F8",
     67: "F9", 68: "F10", 87: "F11", 88: "F12",
+    # the odd buttons air mice have (2026-12-19: Settings said "Key 150" for the globe button)
+    140: "Calculator", 148: "Prog 1", 149: "Prog 2", 150: "Browser", 152: "Screen lock", 155: "Mail",
+    156: "Bookmarks", 157: "Computer", 171: "Settings",
 }
 
 # Buttons that already do something (navigation, the TV's power and volume via tvkeys, mouse
@@ -45,7 +48,7 @@ RESERVED = {1, 14, 28, 57, 96, 103, 105, 106, 108, 113, 114, 115, 116, 142, 158,
 def key_label(code: int | None) -> str | None:
     if code is None:
         return None
-    return KEY_NAMES.get(code, f"Key {code}")
+    return KEY_NAMES.get(code, f"Button {code}")
 
 
 def is_reserved(code: int) -> bool:

@@ -37,7 +37,7 @@ def test_a_video_is_a_card():
     custom = [{"url": "https://i.ytimg.com/vi/x2/hq720_custom_3.jpg?sqp=1&rs=2", "width": 1280, "height": 720}]
     assert normalize_video(entry(2, "A", thumbnails=custom))["still"] == "https://i.ytimg.com/vi/x2/hq720.jpg"
     none = [{"url": "https://i.ytimg.com/img/no_thumbnail.jpg", "width": 1280, "height": 720}]
-    assert normalize_video(entry(3, "B", thumbnails=none))["still"] == "https://i.ytimg.com/vi/vid00000003/hqdefault.jpg"
+    assert normalize_video(entry(3, "B", thumbnails=none))["still"] == "https://i.ytimg.com/vi/vid00000003/hq720.jpg"
     assert v["subtitle"] == "Studio · 1.2M views"
 
 
@@ -48,6 +48,18 @@ async def test_search_skips_live_and_shorts_ids_and_caches():
     assert [v["title"] for v in await yt.search("x", 5)] == ["A trailer"]
     gone, _ = fake_extract({":ytwatchlater": [entry(5, "[Deleted video]"), entry(6, "[Private video]"), entry(7, "Kept")]})
     assert [v["title"] for v in await YouTube(gone)._list(":ytwatchlater", 5)] == ["Kept"]
+    # History has no channel names from yt-dlp: looked up once per video, then remembered
+    asked = []
+    async def owners(ids):
+        asked.append(ids)
+        return {"vid00000008": "Lex Fridman"}
+    hist, _ = fake_extract({":ythistory": [entry(8, "Talk", channel=None, view_count=None), entry(9, "Other", channel=None, view_count=None)]})
+    hy = YouTube(hist, owners)
+    got = await hy._list(":ythistory", 5)
+    assert [(v["channel"], v["subtitle"]) for v in got] == [("Lex Fridman", "Lex Fridman"), ("", "")]
+    hy._cache.clear()
+    await hy._list(":ythistory", 5)
+    assert asked == [["vid00000008", "vid00000009"], ["vid00000009"]]  # Lex's is remembered
     await yt.search("x", 5)
     assert calls == ["ytsearch5:x"]  # cached
     # nothing found (his feeds with stale cookies come back empty) isn't kept: fresh cookies show at once

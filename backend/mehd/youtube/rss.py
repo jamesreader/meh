@@ -17,7 +17,7 @@ from typing import Any
 
 import httpx
 
-from .client import _age, _views
+from .client import _age, _views, still
 
 log = logging.getLogger(__name__)
 
@@ -44,13 +44,13 @@ def parse(xml: str | bytes) -> list[dict[str, Any]]:
         ts = datetime.fromisoformat(published).timestamp() if published else None
         stats = e.find("media:group/media:community/media:statistics", NS)
         views = int(stats.get("views", 0)) if stats is not None else None
-        still = f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg"
+        pic = still(vid)
         out.append({
             "source": "youtube", "id": vid, "type": "video",
             "title": e.findtext("a:title", default="", namespaces=NS),
             "subtitle": " · ".join(x for x in (channel, _views(views), _age(ts)) if x),
             "summary": (e.findtext("media:group/media:description", default="", namespaces=NS) or "")[:400],
-            "poster": None, "still": still, "backdrop": still,
+            "poster": None, "still": pic, "backdrop": pic,
             "duration_ms": 0, "view_offset_ms": 0, "progress": 0, "watched": False,
             "channel": channel, "channel_id": cid, "verified": False, "timestamp": ts,
         })

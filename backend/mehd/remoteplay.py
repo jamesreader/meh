@@ -214,16 +214,10 @@ class Names:
 
 def item(appid: int, name: str, host: str, online: bool, last: int = 0, now: float | None = None) -> dict[str, Any]:
     """A game on another PC as one of MEH.'s cards."""
-    art = f"/api/steam/art/{appid}"
     sub = f"Stream from {host}" if online else f"{host} is off"
     if online and last:
         sub += f" · {steamlib.played_text(last, now)}"
-    return {
-        "source": "steam", "id": f"steam:{appid}", "type": "game", "title": name, "subtitle": sub, "summary": "",
-        "year": None, "poster": f"{art}/portrait", "still": f"{art}/header", "backdrop": f"{art}/hero",
-        "duration_ms": 0, "view_offset_ms": 0, "progress": 0, "watched": False,
-        "host": host, "online": online,
-    }
+    return steamlib.card(appid, name, sub, host=host, online=online)
 
 
 async def hosts(root: Path, http: httpx.AsyncClient, names: Names, local: set[int],

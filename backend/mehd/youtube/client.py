@@ -19,6 +19,8 @@ import time
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
+
+import httpx
 from urllib.parse import quote_plus
 
 log = logging.getLogger(__name__)
@@ -39,6 +41,7 @@ COOKIES = Path.home() / ".config" / "meh" / "youtube-cookies.txt"
 FEEDS = {"home": ":ytrec", "subscriptions": ":ytsubs", "later": ":ytwatchlater", "history": ":ythistory"}
 
 Extract = Callable[[str, int], Awaitable[dict[str, Any]]]
+Owners = Callable[[list[str]], Awaitable[dict[str, str]]]  # video ids -> their channels' names
 
 
 def _wrapper_dir() -> Path:
@@ -85,13 +88,20 @@ async def _extract(url: str, limit: int) -> dict[str, Any]:
     return json.loads(out)
 
 
+def still(video_id: str) -> str:
+    """A video's 16:9 picture, 1280×720: every video MEH. shows gets this one (2026-12-19: the 4:3
+    hqdefault put black bars in the backdrop). The few with nothing that big fall back to the
+    320×180 one in the UI (ytpic.ts)."""
+    return f"https://i.ytimg.com/vi/{video_id}/hq720.jpg"
+
+
 def _thumb(e: dict[str, Any]) -> str:
     """The biggest 16:9 thumbnail (hq720 is 1280×720 for nearly every HD video)."""
     wide = [t for t in e.get("thumbnails") or [] if t.get("width") and t.get("height")
             and abs(t["width"] / t["height"] - 16 / 9) < 0.05]
     url = max(wide, key=lambda t: t["width"])["url"].split("?")[0] if wide else ""
     if not url or "no_thumbnail" in url:
-        return f"https://i.ytimg.com/vi/{e['id']}/hqdefault.jpg"
+        return still(e["id"])
     # A thumbnail YouTube is A/B testing (hq720_custom_2.jpg) loads only with its signed query,
     # which expires: without it, YouTube's grey placeholder. The plain one is the video's own.
     return CUSTOM.sub("", url)
@@ -151,10 +161,37 @@ def watch_url(video_id: str) -> str:
     return f"https://www.youtube.com/watch?v={video_id}"
 
 
+async def _oembed(ids: list[str]) -> dict[str, str]:
+    """Who posted each video, from YouTube's oEmbed (no key, no quota): {video id: channel name}."""
+    async def one(c: httpx.AsyncClient, vid: str) -> tuple[str, str]:
+        try:
+            r = await c.get("https://www.youtube.com/oembed", params={"url": watch_url(vid), "format": "json"})
+            return vid, (r.json().get("author_name") or "") if r.status_code == 200 else ""
+        except (httpx.HTTPError, ValueError):
+            return vid, ""
+    async with httpx.AsyncClient(timeout=6, limits=httpx.Limits(max_connections=8)) as c:
+        return {vid: name for vid, name in await asyncio.gather(*(one(c, v) for v in ids)) if name}
+
+
 class YouTube:
-    def __init__(self, extract: Extract = _extract):
+    def __init__(self, extract: Extract = _extract, owners: Owners = _oembed):
         self.extract = extract
+        self.owners = owners
         self._cache: dict[str, tuple[float, list[dict[str, Any]]]] = {}
+        self._owner: dict[str, str] = {}  # video id -> channel name; a video's channel never changes
+
+    async def _with_channels(self, items: list[dict[str, Any]]) -> None:
+        """His History comes without channel names (yt-dlp has none for it): look them up."""
+        missing = [it for it in items if not it["channel"]]
+        if not missing:
+            return
+        ask = [it["id"] for it in missing if it["id"] not in self._owner]
+        if ask:
+            self._owner.update(await self.owners(ask))
+        for it in missing:
+            if name := self._owner.get(it["id"]):
+                it["channel"] = name
+                it["subtitle"] = " · ".join(x for x in (name, it["subtitle"]) if x)
 
     async def _list(self, url: str, limit: int) -> list[dict[str, Any]]:
         key = f"{url}|{limit}"
@@ -166,6 +203,7 @@ class YouTube:
                  if e.get("id") and e.get("live_status") not in ("is_live", "is_upcoming")
                  and (e.get("ie_key") in (None, "Youtube") and len(str(e["id"])) == 11)
                  and e.get("title") not in GONE]
+        await self._with_channels(items)
         if items:  # an empty list is usually his feeds with stale cookies: ask again next time, not in CACHE_S
             self._cache[key] = (time.monotonic(), items)
         return items

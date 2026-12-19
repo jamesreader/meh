@@ -67,6 +67,7 @@ def test_installed_games_played_last_first_without_steams_tools(tmp_path):
     it = steamlib.item(games[1], now=1_700_000_000 + 3 * 86400)
     assert it["id"] == "steam:1245620" and it["type"] == "game" and it["source"] == "steam"
     assert it["subtitle"] == "Played 3 days ago · 60 GB"
+    assert steamlib.plain_name("Street Fighter™ 6") == "Street Fighter 6" and steamlib.plain_name("DOOM®") == "DOOM"
     assert it["poster"] == "/api/steam/art/1245620/portrait"
     assert steamlib.item(hades)["subtitle"] == "Downloading · 25%" and steamlib.item(hades)["progress"] == 0.25
     assert steamlib.signed_in(tmp_path / "Steam") is False

@@ -149,7 +149,7 @@ async def test_switch_button_learns_rejects_taken_keys_and_debounces():
     await b._on_key(172)
     assert flips == [1]
     await b.close()
-    assert key_label(172) == "Home page" and key_label(999) == "Key 999"
+    assert key_label(172) == "Home page" and key_label(999) == "Button 999" and key_label(150) == "Browser"
 
 
 async def test_key_listener_reads_evdev_events(tmp_path):

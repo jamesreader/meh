@@ -19,6 +19,8 @@ from typing import Any
 
 import httpx
 
+from .client import still
+
 log = logging.getLogger(__name__)
 
 DEVICE_URL = "https://oauth2.googleapis.com/device/code"
@@ -184,11 +186,11 @@ class GoogleAccount:
             if not vid or not thumbs:  # no thumbnails: "Private video" / "Deleted video"
                 continue
             channel = sn.get("videoOwnerChannelTitle") or ""
-            still = f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg"
+            pic = still(vid)
             out.append({
                 "source": "youtube", "id": vid, "type": "video", "title": sn.get("title") or "",
                 "subtitle": channel, "summary": (sn.get("description") or "")[:400],
-                "poster": None, "still": still, "backdrop": still,
+                "poster": None, "still": pic, "backdrop": pic,
                 "duration_ms": 0, "view_offset_ms": 0, "progress": 0, "watched": False,
                 "channel": channel, "channel_id": sn.get("videoOwnerChannelId"), "verified": False, "timestamp": None,
             })

@@ -157,6 +157,21 @@ def played_text(ts: int, now: float | None = None) -> str:
     return f"Played in {day:%B}" if day.year == today.year else f"Played {day:%b %Y}"
 
 
+def plain_name(name: str) -> str:
+    """A store name without its ™ and ® ("Street Fighter™ 6" is "Street Fighter 6" on a TV)."""
+    return " ".join(name.replace("™", " ").replace("®", " ").split())
+
+
+def card(appid: int, name: str, subtitle: str, progress: float = 0, **extra: Any) -> dict[str, Any]:
+    """A game as one of MEH.'s cards, installed here or on another PC (remoteplay)."""
+    art = f"/api/steam/art/{appid}"
+    return {
+        "source": "steam", "id": f"steam:{appid}", "type": "game", "title": plain_name(name), "subtitle": subtitle,
+        "summary": "", "year": None, "poster": f"{art}/portrait", "still": f"{art}/header", "backdrop": f"{art}/hero",
+        "duration_ms": 0, "view_offset_ms": 0, "progress": progress, "watched": False, **extra,
+    }
+
+
 def item(g: dict[str, Any], now: float | None = None) -> dict[str, Any]:
     """A game as one of MEH.'s cards (a download in progress shows as the card's bar)."""
     a = g["appid"]
@@ -168,12 +183,7 @@ def item(g: dict[str, Any], now: float | None = None) -> dict[str, Any]:
         sub = played_text(g["last_played"], now)
     if g["size"] >= 1e9:
         sub += f" · {g['size'] / 1e9:.0f} GB"
-    art = f"/api/steam/art/{a}"
-    return {
-        "source": "steam", "id": f"steam:{a}", "type": "game", "title": g["name"], "subtitle": sub, "summary": "",
-        "year": None, "poster": f"{art}/portrait", "still": f"{art}/header", "backdrop": f"{art}/hero",
-        "duration_ms": 0, "view_offset_ms": 0, "progress": g["progress"] or 0, "watched": False,
-    }
+    return card(a, g["name"], sub, progress=g["progress"] or 0)
 
 
 def local_art(root: Path, appid: int, kind: str) -> Path | None:
