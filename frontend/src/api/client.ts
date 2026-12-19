@@ -2,7 +2,7 @@ import { useEffect, useRef, useSyncExternalStore } from "react";
 import { demoApi, isDemo } from "./demo";
 import { report } from "../nav/idle";
 import type {
-  ArtKind, Artwork, DaemonEvent, Franchise, GroupAttr, GroupValue, Health, Hub, Letter, LibraryView, LinkState, MatchReport, MatchResults, MediaItem, PersonPage, PictureChange, PlayerTracks, Playing, ReclinarrSettings, SearchResults, Section, SectionPage, Settings, SettingsPatch, Slide, SortOption, SteamGames, SwitchStatus, TitleDetail, TitleState, TvMonitor, TvPicture, VideoState, VoiceStatus, YouTubeHome, YouTubePlaylist, YouTubeStatus,
+  ArtKind, Artwork, DaemonEvent, Franchise, GroupAttr, GroupValue, Health, Hub, Letter, LibraryView, LinkState, MatchReport, MatchResults, MediaItem, PersonPage, PictureChange, PlayerTracks, Playing, ReclinarrSettings, SearchResults, Section, SectionPage, Settings, SettingsPatch, Slide, SortOption, SteamGames, SwitchStatus, TitleDetail, TitleState, TvMonitor, TvPicture, VideoState, VoiceStatus, YouTubeHome, YouTubePlaylist, YouTubeRow, YouTubeStatus,
 } from "./types";
 
 export class ApiError extends Error {
@@ -112,7 +112,8 @@ export const liveApi = {
     }
     return cached<SectionPage>(`/api/plex/sections/${enc(id)}/items?${q}`);
   },
-  search: (q: string) => cached<SearchResults>(`/api/search?q=${enc(q)}`),
+  search: (q: string, section?: { id: string; type: "movie" | "show" }) => cached<SearchResults>(
+    `/api/search?q=${enc(q)}${section ? `&section=${enc(section.id)}&kind=${section.type}` : ""}`),
   titleState: (key: string) => call<TitleState>(`/api/titles/${enc(key)}`),
   getIt: async (key: string, monitor?: TvMonitor) => {
     const r = await call<TitleState>(`/api/titles/${enc(key)}/get`, json("POST", monitor ? { monitor } : {}));
@@ -163,7 +164,8 @@ export const liveApi = {
   playing: () => call<{ playing: Playing | null }>("/api/player"),
   youtube: () => call<YouTubeStatus>("/api/youtube"),
   youtubeHome: () => cached<YouTubeHome>("/api/youtube/home"),
-  youtubeSearch: (q: string) => cached<{ items: MediaItem[] }>(`/api/youtube/search?q=${enc(q)}`),
+  youtubeSearch: (q: string, newest = false) => cached<{ items: MediaItem[] }>(`/api/youtube/search?q=${enc(q)}${newest ? "&newest=true" : ""}`),
+  youtubeLists: (place: "home" | "youtube" = "home") => cached<{ rows: YouTubeRow[] }>(`/api/youtube/lists?place=${place}`),
   youtubeAbout: (title: string, year: number | null | undefined, kind: "movie" | "show") =>
     cached<{ items: MediaItem[] }>(`/api/youtube/about?title=${enc(title)}&kind=${kind}${year ? `&year=${year}` : ""}`),
   youtubePerson: (name: string) => cached<{ items: MediaItem[] }>(`/api/youtube/person?name=${enc(name)}`),

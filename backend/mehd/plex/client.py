@@ -399,15 +399,20 @@ class PlexServer:
         items = [normalize_item(m) for m in mc.get("Metadata", []) if m.get("type") in VIDEO_TYPES]
         return sorted(items, key=lambda i: i.get("year") or 0, reverse=True)
 
-    async def search(self, query: str, limit: int = 12) -> dict[str, Any]:
+    async def search(self, query: str, limit: int = 12, section: str | None = None) -> dict[str, Any]:
         """Movies, shows and episodes as rows, plus the people whose names match (each a person page).
-        Music and photos are left out: not MEH.'s job."""
+        Music and photos are left out: not MEH.'s job. `section`: only what's in that library (a
+        library's own Search, 2026-12-19). Plex's search ignores its sectionId, so the results are
+        filtered here, by the library each one is in."""
         mc = await self._get("/hubs/search", query=query, limit=limit)
         hubs, people, seen = [], [], set()
         for h in mc.get("Hub", []):
             kind = h.get("type") or h.get("hubIdentifier")
-            if kind in ("movie", "show", "episode") and h.get("Metadata"):
-                hubs.append(normalize_hub(h))
+            found = h.get("Metadata") or []
+            if section is not None:
+                found = [m for m in found if str(m.get("librarySectionID")) == str(section)]
+            if kind in ("movie", "show", "episode") and found:
+                hubs.append(normalize_hub({**h, "Metadata": found}))
             elif kind in ("actor", "director"):
                 for d in h.get("Directory", []):
                     if d.get("tag") and d.get("id") is not None and d["id"] not in seen:

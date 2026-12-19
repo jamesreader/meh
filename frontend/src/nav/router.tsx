@@ -1,13 +1,13 @@
 import { getCurrentFocusKey } from "@noriginmedia/norigin-spatial-navigation";
 import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react";
-import type { MediaItem } from "../api/types";
+import type { MediaItem, SearchScope } from "../api/types";
 
 /** Every screen MEH. can show. Tabs (home, library, settings) are roots; the rest stack on top. */
 export type Route =
   | { name: "home" }
   | { name: "library"; sectionId: string; title: string; kind: "movie" | "show" }
   | { name: "settings" }
-  | { name: "search"; query?: string }
+  | { name: "search"; query?: string; scope?: SearchScope } // scope: a screen's own Search, stacked on it
   | { name: "title"; id: string }
   | { name: "franchise"; id: string; title: string }
   | { name: "season"; id: string; showId: string | null; showTitle: string }

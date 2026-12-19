@@ -173,6 +173,12 @@ export interface LibraryView {
   group: GroupAttr | null;
 }
 
+/** What a screen's own Search looks in (2026-12-19): one library, YouTube, or his games. */
+export type SearchScope =
+  | { kind: "section"; id: string; title: string; type: "movie" | "show" }
+  | { kind: "youtube" }
+  | { kind: "games" };
+
 export interface SearchResults {
   hubs: Hub[]; // Movies, Shows, Episodes
   people: Person[];

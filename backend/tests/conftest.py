@@ -381,3 +381,11 @@ def no_real_lan(monkeypatch):
     import mehd.remoteplay
 
     monkeypatch.setattr(mehd.remoteplay, "discover", lambda *a, **k: {})
+
+
+@pytest.fixture(autouse=True)
+def no_real_youtube_lists(monkeypatch, tmp_path):
+    """Never read the test machine's own hand-picked YouTube lists."""
+    import mehd.youtube.lists
+
+    monkeypatch.setattr(mehd.youtube.lists, "FILE", tmp_path / "no-youtube-lists.json")

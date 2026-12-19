@@ -80,7 +80,8 @@ export function Library({ sectionId, title, kind, sections }: {
   const [sorts, setSorts] = useState<SortOption[]>([{ key: "titleSort", title: "Title" }]);
   const [picker, setPicker] = useState<"sort" | "group" | null>(null);
   const [focused, setFocused] = useState<MediaItem | undefined>();
-  const groupChoices = GROUPS[kind ?? sections.find((s) => s.id === sectionId)?.type ?? "movie"];
+  const type = kind ?? sections.find((s) => s.id === sectionId)?.type ?? "movie";
+  const groupChoices = GROUPS[type];
   const gridKey = `lib-${sectionId}`;
   // Grouped by franchise is still a poster grid (of the series); every other grouping is rows
   const series = view.group === "franchise";
@@ -286,6 +287,11 @@ export function Library({ sectionId, title, kind, sections }: {
                   {view.unwatched ? "Unwatched only" : "All titles"}
                 </Button>
               )}
+              {/* this library's own Search (2026-12-19) */}
+              <Button focusKey="lib-search" icon="search"
+                onPress={() => nav.push({ name: "search", scope: { kind: "section", id: sectionId, title, type } })}>
+                {`Search ${title}`}
+              </Button>
             </Controls>
           </header>
           {failed && <p className="row-empty">{copy("error")}</p>}

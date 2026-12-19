@@ -1,0 +1,78 @@
+"""Hand-picked YouTube lists, each a row on Home and on YouTube's tab (James, 2026-12-19: "a
+curated list of videos ... Put it on the homepage, and on the youtube page").
+
+They live on the box, not in the repo: ~/.config/meh/youtube-lists.json, read again whenever it
+changes. Titles, channels and lengths are kept in the file, so the rows come up at once, with no
+call to YouTube and nothing to go stale but the view counts nobody needs for a fireplace.
+
+    {"lists": [{"id": "cozy", "title": "Cozy fireplaces", "show": ["home", "youtube"],
+                "videos": [{"id": "PyME9McPhzI", "title": "...", "channel": "...",
+                            "channel_id": "UC...", "duration": 42897}]}]}
+
+`show` says where the row goes (both when it's left out).
+"""
+
+import json
+import logging
+import re
+from pathlib import Path
+from typing import Any
+
+log = logging.getLogger(__name__)
+
+FILE = Path.home() / ".config" / "meh" / "youtube-lists.json"
+PLACES = ("home", "youtube")
+VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}")
+
+
+def item(v: dict[str, Any]) -> dict[str, Any]:
+    """A list's video as a MEH. item (the shape of client.normalize_video)."""
+    vid = str(v["id"])
+    still = f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg"
+    channel = str(v.get("channel") or "")
+    secs = v.get("duration") if isinstance(v.get("duration"), (int, float)) else None
+    return {
+        "source": "youtube", "id": vid, "type": "video", "title": str(v.get("title") or ""),
+        "subtitle": channel,  # the card and the hero say how long it runs
+        "summary": "", "poster": None, "still": still, "backdrop": still,
+        "duration_ms": int(secs * 1000) if secs else 0, "view_offset_ms": 0, "progress": 0, "watched": False,
+        "channel": channel, "channel_id": v.get("channel_id"), "verified": False, "timestamp": None,
+    }
+
+
+class Lists:
+    def __init__(self, path: Path | None = None) -> None:
+        self.path = path or FILE
+        self._stamp: int | None = None
+        self._lists: list[dict[str, Any]] = []
+
+    def _load(self) -> None:
+        try:
+            stamp = self.path.stat().st_mtime_ns
+        except FileNotFoundError:
+            self._stamp, self._lists = None, []
+            return
+        if stamp == self._stamp:
+            return
+        try:
+            data = json.loads(self.path.read_text())
+        except (OSError, ValueError) as e:
+            log.warning("YouTube lists: couldn't read %s (%s); keeping what was there", self.path, e)
+            return
+        lists = data.get("lists") if isinstance(data, dict) else None
+        self._lists = [x for x in lists or [] if isinstance(x, dict) and x.get("id") and isinstance(x.get("videos"), list)]
+        self._stamp = stamp
+
+    def rows(self, place: str) -> list[dict[str, Any]]:
+        """The lists that show in `place` (home or youtube), each as a row; a list with no
+        playable videos is left out."""
+        self._load()
+        out = []
+        for x in self._lists:
+            show = x.get("show") if isinstance(x.get("show"), list) else PLACES
+            if place not in show:
+                continue
+            items = [item(v) for v in x["videos"] if isinstance(v, dict) and VIDEO_ID.fullmatch(str(v.get("id", "")))]
+            if items:
+                out.append({"id": f"yt.list.{x['id']}", "title": str(x.get("title") or x["id"]), "items": items})
+        return out

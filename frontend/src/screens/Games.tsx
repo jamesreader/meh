@@ -9,6 +9,7 @@ import { Row, cardKey } from "../components/Row";
 import { Slide } from "../components/Slide";
 import { useCopy } from "../copy";
 import { scrollToFocus, useBackToMenu, useInitialFocus } from "../nav/focus";
+import { SearchButton } from "../components/SearchButton";
 
 const BIG_PICTURE = "steam:bigpicture";
 
@@ -29,6 +30,19 @@ function BigPictureTile({ onPress }: { onPress: () => void }) {
         <div className="card-caption-sub">Store, library, friends</div>
       </div>
     </div>
+  );
+}
+
+/** OK on a game: start it here, or stream it from the PC it's on (Games, and its Search). */
+export function playGame(it: MediaItem, toast: (m: string) => void): void {
+  if (it.host && !it.online) {
+    toast(`${it.host} is off, or Steam isn't running on it. Turn it on, then try again.`);
+    return;
+  }
+  const what = it.host ? `streaming ${it.title} from ${it.host}` : it.title;
+  api.playGame(it.id.replace("steam:", "")).then(
+    (r) => toast(r.launched === "starting" ? `Starting Steam, then ${what}…` : it.host ? `Streaming ${it.title} from ${it.host}…` : `Starting ${it.title}…`),
+    () => toast(`${it.title} didn't start.`),
   );
 }
 
@@ -59,17 +73,7 @@ export function Games({ sections, openSteam, toast }: { sections: Section[]; ope
     if (e.type === "switch" && e.front === "meh") load();
   });
 
-  const play = (it: MediaItem) => {
-    if (it.host && !it.online) {
-      toast(`${it.host} is off, or Steam isn't running on it. Turn it on, then try again.`);
-      return;
-    }
-    const what = it.host ? `streaming ${it.title} from ${it.host}` : it.title;
-    api.playGame(it.id.replace("steam:", "")).then(
-      (r) => toast(r.launched === "starting" ? `Starting Steam, then ${what}…` : it.host ? `Streaming ${it.title} from ${it.host}…` : `Starting ${it.title}…`),
-      () => toast(`${it.title} didn't start.`),
-    );
-  };
+  const play = (it: MediaItem) => playGame(it, toast);
 
   const items = games?.items ?? [];
   const hosts = games?.hosts ?? [];
@@ -82,7 +86,8 @@ export function Games({ sections, openSteam, toast }: { sections: Section[]; ope
     <FocusContext.Provider value={focusKey}>
       <div className="home games">
         <Backdrop url={hero?.backdrop} dim />
-        <MainNav sections={sections} current="games" />
+        <MainNav sections={sections} current="games" below={first} />
+        <SearchButton scope={{ kind: "games" }} label="Search games" />
         <Hero item={hero} />
         <Slide ref={ref} className="rows" axis="y">
           {failed && <p className="row-empty">{copy("error")}</p>}

@@ -333,3 +333,72 @@ def test_plex_library_change_reaches_the_ui_and_arrivals(tmp_path, plex_transpor
             assert checked == [1]
         finally:
             d.reclinarr = real
+
+
+def test_a_library_search_finds_only_that_library(tmp_path, plex_transport):
+    """A library's own Search (2026-12-19): Plex's search ignores sectionId, so MEH. keeps only
+    what's in that library; the people still come along."""
+    import httpx
+
+    transport, _ = plex_transport
+    inner = transport.handler
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        if req.url.path == "/hubs/search":
+            return httpx.Response(200, json={"MediaContainer": {"Hub": [
+                {"type": "movie", "hubIdentifier": "movie", "title": "Movies", "Metadata": [
+                    {"ratingKey": "1", "type": "movie", "title": "Star Wars", "librarySectionID": 1},
+                    {"ratingKey": "2", "type": "movie", "title": "Star Kids", "librarySectionID": 7}]},
+                {"type": "episode", "hubIdentifier": "episode", "title": "Episodes", "Metadata": [
+                    {"ratingKey": "3", "type": "episode", "title": "Starlight", "grandparentTitle": "The Boys",
+                     "librarySectionID": 2}]},
+                {"type": "actor", "hubIdentifier": "actor", "title": "Actors", "Directory": [{"id": 9, "tag": "Ringo Starr"}]},
+            ]}})
+        return inner(req)
+
+    with linked_client(tmp_path, httpx.MockTransport(handler)) as c:
+        everything = c.get("/api/search", params={"q": "star"}).json()
+        assert [h["id"] for h in everything["hubs"]] == ["movie", "episode"]
+        movies = c.get("/api/search", params={"q": "star", "section": "1", "kind": "movie"}).json()
+        assert [(h["id"], [it["title"] for it in h["items"]]) for h in movies["hubs"]] == [("movie", ["Star Wars"])]
+        assert [p["name"] for p in movies["people"]] == ["Ringo Starr"]
+        tv = c.get("/api/search", params={"q": "star", "section": "2", "kind": "show"}).json()
+        assert [h["id"] for h in tv["hubs"]] == ["episode"]
+        assert c.get("/api/search", params={"q": "star", "kind": "album"}).status_code == 422
+
+
+def test_hand_picked_youtube_lists(tmp_path, plex_transport, monkeypatch):
+    """The lists in ~/.config/meh/youtube-lists.json are rows on Home and YouTube's tab, read again
+    when the file changes; a broken file keeps what was there."""
+    import json
+    import os
+
+    from mehd.youtube import lists
+
+    path = tmp_path / "youtube-lists.json"
+    monkeypatch.setattr(lists, "FILE", path)
+    transport, _ = plex_transport
+    with linked_client(tmp_path, transport) as c:
+        assert c.get("/api/youtube/lists").json() == {"rows": []}  # no file: no rows
+        path.write_text(json.dumps({"lists": [
+            {"id": "cozy", "title": "Cozy fireplaces", "videos": [
+                {"id": "PyME9McPhzI", "title": "Snowstorm & Fireplace", "channel": "Winter Hideaway",
+                 "channel_id": "UCmuxoHKLUdF9c8u_xudhgPw", "duration": 42897},
+                {"id": "not an id", "title": "skipped"},
+                {"id": "kH-ejqOMqeA", "title": "Snowy Cabin", "duration": 10800}]},
+            {"id": "james", "title": "Only on YouTube", "show": ["youtube"], "videos": [{"id": "1ewFMhiJVYQ"}]},
+            {"id": "empty", "videos": []},
+        ]}))
+        rows = c.get("/api/youtube/lists").json()["rows"]
+        assert [(r["id"], r["title"]) for r in rows] == [("yt.list.cozy", "Cozy fireplaces")]
+        first, second = rows[0]["items"]
+        assert first["subtitle"] == "Winter Hideaway" and first["duration_ms"] == 42_897_000
+        assert first["still"] == "https://i.ytimg.com/vi/PyME9McPhzI/hqdefault.jpg" and first["source"] == "youtube"
+        assert second["subtitle"] == "" and second["duration_ms"] == 10_800_000
+        there = c.get("/api/youtube/lists", params={"place": "youtube"}).json()["rows"]
+        assert [r["id"] for r in there] == ["yt.list.cozy", "yt.list.james"]
+        # a half-written file: the rows stay as they were
+        path.write_text("{")
+        os.utime(path, ns=(1, 1))
+        assert [r["id"] for r in c.get("/api/youtube/lists").json()["rows"]] == ["yt.list.cozy"]
+        assert c.get("/api/youtube/lists", params={"place": "nowhere"}).status_code == 422

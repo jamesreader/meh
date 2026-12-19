@@ -147,3 +147,10 @@ def test_youtube_tab_without_cookies_has_his_channels_playlists_and_trailers(tmp
         assert rows["yt.subs"]["items"][0]["duration_ms"] == 900_000
         assert rows["yt.ch.UCa"]["title"] == "Level1Techs" and rows["yt.pl.PL1"]["title"] == "Favorites"
         assert len(body["channels"]) == 3 and len(body["playlists"]) == 2
+        # a hand-picked list comes second, under his first row
+        from mehd.youtube.lists import Lists
+        picked = tmp_path / "lists.json"
+        picked.write_text('{"lists": [{"id": "cozy", "title": "Cozy", "videos": [{"id": "PyME9McPhzI"}]}]}')
+        d.yt_lists = Lists(picked)
+        ids = [r["id"] for r in c.get("/api/youtube/home").json()["rows"]]
+        assert ids[:2] == ["yt.subs", "yt.list.cozy"]

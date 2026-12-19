@@ -211,6 +211,16 @@ function video(n: number, title: string, channel: string, mins: number): MediaIt
     view_offset_ms: 0, progress: 0, watched: false,
   };
 }
+/** A hand-picked list (~/.config/meh/youtube-lists.json on the box): long fireplace videos. */
+const COZY = [
+  video(60, "Cozy Cabin in a Blizzard: Fireplace & Wind", "Cozy Winter Corner", 360),
+  video(61, "Oceanfront Fireplace Retreat: Crackling Fire & Waves", "Your Cozy Corner", 232),
+  video(62, "Rainy Reading Nook with Fireplace", "Your Cozy Corner", 715),
+  video(63, "Mountain Fjord Cabin Fireplace", "Cozy Fireplace Ambience", 180),
+  video(64, "Thunderstorm Haven: Fireplace & Rain", "Cozy Timez", 480),
+].map((v) => ({ ...v, subtitle: v.channel ?? "" }));
+const LISTS = [{ id: "yt.list.cozy", title: "Cozy fireplaces", items: COZY }];
+
 const VIDEOS = [
   video(1, "How a Film Score Gets Recorded", "Studio Notes", 18), video(2, "The Best Knife Steels, Ranked", "Edge Lab", 24),
   video(3, "Desert Lawns That Actually Work", "Yard Science", 12), video(4, "Building a Quiet Media PC", "Small Form Factor", 31),
@@ -474,6 +484,7 @@ export const demoApi: Api = {
     ...yt,
     rows: [
       { id: "yt.home", title: yt.feeds ? "Recommended" : "New trailers", items: yt.feeds ? VIDEOS : TRAILERS.map((t) => t.v) },
+      ...LISTS,
       ...(savedForLater.length ? [{ id: "yt.meh-later", title: "Saved for later", items: savedForLater }] : []),
       ...(yt.signed_in ? [
         { id: "yt.subs", title: "Subscriptions", items: [...VIDEOS].reverse() },
@@ -491,7 +502,11 @@ export const demoApi: Api = {
   }, 400),
   youtubePlaylists: () => later({ items: DEMO_PLAYLISTS }, 150),
   saveToPlaylist: () => later({ ok: true }, 150),
-  youtubeSearch: (q) => later({ items: VIDEOS.filter((v) => v.title.toLowerCase().includes(q.toLowerCase().slice(0, 3))).concat(VIDEOS.slice(0, 3)) }, 700),
+  youtubeSearch: (q, newest) => {
+    const found = [...VIDEOS, ...COZY].filter((v) => v.title.toLowerCase().includes(q.toLowerCase().slice(0, 3))).concat(VIDEOS.slice(0, 3));
+    return later({ items: newest ? [...found].reverse() : found }, 700);
+  },
+  youtubeLists: () => later({ rows: LISTS }, 80),
   youtubeAbout: (title) => later({ items: [video(30, `${title} | Official Trailer`, "Studio", 2.5), video(31, `${title} | Teaser`, "Studio", 1.2),
     video(32, `${title} Review`, "Critics Corner", 14)] }, 600),
   youtubePerson: (name) => later({ items: [video(40, `${name} on the Late Show`, "Late Show", 8), video(41, `${name} Breaks Down Their Career`, "Vanity", 24)] }, 600),
@@ -597,14 +612,15 @@ export const demoApi: Api = {
     const all = demoLibrary(id, view, group);
     return later({ total: all.length, items: all.slice(start, start + size) });
   },
-  search: (typed) => {
+  search: (typed, section) => {
     const find = (q: string) => {
       const has = (s: string) => s.toLowerCase().includes(q.toLowerCase());
       const hubs = [
         { id: "movie", title: "Movies", items: MOVIES.filter((m) => has(m.title)).slice(0, 12) },
         { id: "show", title: "Shows", items: SHOWS.filter((m) => has(m.title)).slice(0, 12) },
-      ].filter((h) => h.items.length);
-      const get = Object.values(REMOTE).filter((t) => has(t.meta!.title)).map(getResult);
+      ].filter((h) => h.items.length && (!section || h.id === section.type));
+      const get = Object.values(REMOTE).filter((t) => has(t.meta!.title)).map(getResult)
+        .filter((g) => !section || g.kind === section.type);
       return { hubs, people: CAST.filter((p) => has(p.name)).map(({ role: _r, ...p }) => p), get };
     };
     let found = find(typed);

@@ -243,7 +243,7 @@ function Shell() {
     const key = `${nav.stack.length}:${JSON.stringify(r)}`;
     if (r.name === "home") screen = <Home key={key} sections={sections} />;
     else if (r.name === "library") screen = <Library key={key} sectionId={r.sectionId} title={r.title} sections={sections} />;
-    else if (r.name === "search") screen = <Search key={key} sections={sections} />;
+    else if (r.name === "search") screen = <Search key={key} sections={sections} toast={setToast} />;
     else if (r.name === "settings") screen = <Settings key={key} sections={sections} settings={settings} onChange={setSettings} server={server} toast={setToast} />;
     else if (r.name === "title" && r.id.includes(":")) screen = <RemoteTitle key={key} id={r.id} onPlay={onPlay} toast={setToast} />;
     else if (r.name === "title") screen = <Title key={key} id={r.id} onPlay={onPlay} toast={setToast} />;

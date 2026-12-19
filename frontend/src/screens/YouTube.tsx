@@ -10,6 +10,7 @@ import { useCopy } from "../copy";
 import { scrollToFocus, useBackToMenu, useInitialFocus } from "../nav/focus";
 import { openItem, useNav } from "../nav/router";
 import { Slide } from "../components/Slide";
+import { SearchButton } from "../components/SearchButton";
 
 /** A Trailer Park channel: OK starts the trailers rolling. */
 export function ParkTile({ channel, focusKey, onPress }: { channel: TrailerChannel; focusKey: string; onPress: (c: TrailerChannel) => void }) {
@@ -71,6 +72,9 @@ export function YouTube({ sections, startPark }: { sections: Section[]; startPar
   }, [version]);
 
   const rows = home?.rows.filter((r) => r.items.length) ?? [];
+  // his first row, then the hand-picked lists (2026-12-19), then Trailer Park, then the rest
+  let lead = rows.length ? 1 : 0;
+  while (rows[lead]?.id.startsWith("yt.list.")) lead++;
   const first = rows[0];
   const firstKey = first ? cardKey(first.id, first.items[0]) : home?.trailer_park[0] ? `park:${home.trailer_park[0].id}` : "topnav";
   useInitialFocus(home !== null || failed, firstKey);
@@ -85,12 +89,13 @@ export function YouTube({ sections, startPark }: { sections: Section[]; startPar
     <FocusContext.Provider value={focusKey}>
       <div className="home youtube">
         <Backdrop url={hero?.backdrop} dim />
-        <MainNav sections={sections} current="youtube" />
+        <MainNav sections={sections} current="youtube" below={first ? firstKey : undefined} />
+        <SearchButton scope={{ kind: "youtube" }} label="Search YouTube" />
         <Hero item={hero} />
         <Slide ref={ref} className="rows" axis="y">
           {failed && <p className="row-empty">{copy("error")}</p>}
           {home === null && !failed && <p className="row-empty">{copy("loading")}</p>}
-          {rows.slice(0, 1).map((r) => (
+          {rows.slice(0, lead).map((r) => (
             <Row key={r.id} rowKey={r.id} title={r.title} items={r.items} variant="landscape"
               onPress={(it) => openItem(nav, it)} onFocusItem={setHero} />
           ))}
@@ -99,7 +104,7 @@ export function YouTube({ sections, startPark }: { sections: Section[]; startPar
               {home.trailer_park.map((c) => <ParkTile key={c.id} channel={c} focusKey={`park:${c.id}`} onPress={startPark} />)}
             </Row>
           )}
-          {rows.slice(1).map((r) => (
+          {rows.slice(lead).map((r) => (
             <Row key={r.id} rowKey={r.id} title={r.title} items={r.items} variant="landscape"
               onPress={(it) => openItem(nav, it)} onFocusItem={setHero} />
           ))}

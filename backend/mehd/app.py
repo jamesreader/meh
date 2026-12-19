@@ -49,6 +49,7 @@ from .tv import NotOnInput, RokuTV, TvAuto, TvPicture
 from .windows import Switcher
 from .youtube import (TRAILER_CHANNELS, GoogleAccount, NotSignedIn, ParkThumbs, TrailerPark, WatchLater, YouTube,
                       YouTubeSession, is_trailer)
+from .youtube.lists import Lists
 from .youtube.rss import ChannelFeeds, channel_rows
 from .youtube.rss import warm as youtube_warm
 
@@ -249,6 +250,7 @@ class Daemon:
         self.google = GoogleAccount(self.http, settings.google_client_id, settings.google_client_secret,
                                     load=lambda: self.state.get("google"), save=lambda t: self.state.update(google=t))
         self.channel_feeds = ChannelFeeds(self.http)
+        self.yt_lists = Lists()
         self.google_link: asyncio.Task | None = None
         self.park: TrailerPark | None = None  # Trailer Park, while it's on
         self.later = WatchLater(self.state)
@@ -928,15 +930,18 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
         return r
 
     @app.get("/api/search")
-    async def search_all(q: str = Query(..., min_length=1)) -> dict[str, Any]:
+    async def search_all(q: str = Query(..., min_length=1), section: str | None = Query(None, max_length=20),
+                         kind: Literal["movie", "show"] | None = None) -> dict[str, Any]:
         """One box for everything: what Plex has, and what Radarr/Sonarr could get. Nothing in
         Plex for what was typed: the closest title MEH. knows is searched too ("spacdball" finds
-        Spaceballs), and `corrected` says which."""
+        Spaceballs), and `corrected` says which. `section` and `kind`: a library's own Search
+        (2026-12-19), only that library and only movies (Radarr) or shows (Sonarr) to get."""
         r = reclinarr()
 
         async def both(term: str) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-            plex, get = await asyncio.gather(server().search(term), r.search(term) if r.enabled else asyncio.sleep(0, []))
-            return plex, get or []
+            plex, get = await asyncio.gather(server().search(term, 20 if section else 12, section=section),
+                                             r.search(term) if r.enabled else asyncio.sleep(0, []))
+            return plex, [g for g in get or [] if kind is None or g.get("kind") == kind]
 
         plex, get = await both(q)
         corrected = None
@@ -1102,9 +1107,17 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
         saved = d.later.items()
         if saved:
             rows.insert(1 if rows else 0, {"id": "yt.meh-later", "title": "Saved for later", "items": saved})
+        # the hand-picked lists come second, under his first row (2026-12-19)
+        at = 1 if rows else 0
+        rows[at:at] = d.yt_lists.rows("youtube")
         d.spawn(d.park_thumbs.warm(), "park-thumbs")  # the tiles' pictures, found while he looks
         park = [{"id": c["id"], "title": c["title"], "thumb": f"/api/youtube/park/{c['id']}/thumb"} for c in TRAILER_CHANNELS]
         return {**yt_view(), "rows": rows, "trailer_park": park, "channels": channels, "playlists": playlists}
+
+    @app.get("/api/youtube/lists")
+    async def youtube_lists(place: Literal["home", "youtube"] = "home") -> dict[str, Any]:
+        """The hand-picked lists for Home (or YouTube's tab): read from the box, no YouTube call."""
+        return {"rows": daemon().yt_lists.rows(place)}
 
     @app.get("/api/youtube/park/{cid}/thumb")
     async def park_thumb(cid: str) -> Response:
@@ -1124,8 +1137,8 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
         return RedirectResponse(thumb, status_code=302, headers={"Cache-Control": f"max-age={keep}"})
 
     @app.get("/api/youtube/search")
-    async def youtube_search(q: str = Query(..., min_length=2, max_length=200)) -> dict[str, Any]:
-        return {"items": await yt(daemon().youtube.search(q, 20))}
+    async def youtube_search(q: str = Query(..., min_length=2, max_length=200), newest: bool = False) -> dict[str, Any]:
+        return {"items": await yt(daemon().youtube.search(q, 20, newest=newest))}
 
     @app.get("/api/youtube/about")
     async def youtube_about(title: str = Query(..., max_length=300), year: int | None = None,

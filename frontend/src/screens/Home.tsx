@@ -1,5 +1,5 @@
 import { FocusContext, useFocusable } from "@noriginmedia/norigin-spatial-navigation";
-import { useContext, useEffect, useRef, useState } from "react";
+import { Fragment, useContext, useEffect, useRef, useState } from "react";
 import { api, lastDataChange, useDataVersion } from "../api/client";
 import type { Hub, MediaItem, Section } from "../api/types";
 import { Hero } from "../components/Hero";
@@ -47,6 +47,13 @@ export function Home({ sections }: { sections: Section[] }) {
     }, () => setFailed(true));
   }, [version]); // reload after playback (Continue Watching moves), and quietly when Plex gets something
 
+  // The hand-picked YouTube lists (2026-12-19), second, under Plex's first row: read from the box,
+  // so they're up at once
+  const [lists, setLists] = useState<Hub[]>([]);
+  useEffect(() => {
+    api.youtubeLists("home").then((r) => setLists(r.rows.map((x) => ({ ...x, more: false }) as Hub)), () => undefined);
+  }, [version]);
+
   // One row from YouTube's tab under Plex's (his Recommended, or new trailers), once Plex's are up
   const [yt, setYt] = useState<Hub | null>(null);
   useEffect(() => {
@@ -83,7 +90,7 @@ export function Home({ sections }: { sections: Section[] }) {
   // Back: to the start of the row, then up to Home in the menu.
   const menu = useContext(MenuContext);
   useBackToMenu((key) => {
-    const hub = hubs?.find((h) => h.items.some((it) => cardKey(h.id, it) === key));
+    const hub = [...(hubs ?? []), ...lists].find((h) => h.items.some((it) => cardKey(h.id, it) === key));
     return hub ? cardKey(hub.id, hub.items[0]) : null;
   }, menuItemKey(menu, "home"));
 
@@ -97,11 +104,17 @@ export function Home({ sections }: { sections: Section[] }) {
           {failed && <p className="row-empty">{copy("error")}</p>}
           {hubs === null && !failed && <p className="row-empty">{copy("loading")}</p>}
           {hubs?.length === 0 && <p className="row-empty">{copy("emptyHome")}</p>}
-          {hubs?.map((hub) => (
-            <Row key={hub.id} rowKey={hub.id} title={hub.title} items={hub.items} onPress={open}
-              onFocusItem={(it) => onFocusItem(hub, it)}
-              variant={hub.id === "meh.continue" || hub.id === "meh.ondeck" ? "landscape" : "poster"}
-              empty={copy("emptyRow")} />
+          {hubs?.map((hub, i) => (
+            <Fragment key={hub.id}>
+              <Row rowKey={hub.id} title={hub.title} items={hub.items} onPress={open}
+                onFocusItem={(it) => onFocusItem(hub, it)}
+                variant={hub.id === "meh.continue" || hub.id === "meh.ondeck" ? "landscape" : "poster"}
+                empty={copy("emptyRow")} />
+              {i === 0 && lists.map((l) => (
+                <Row key={l.id} rowKey={l.id} title={l.title} items={l.items} variant="landscape"
+                  onPress={(it) => openItem(nav, it)} onFocusItem={setHero} />
+              ))}
+            </Fragment>
           ))}
           {yt && <Row rowKey={yt.id} title={yt.title} items={yt.items} variant="landscape" onPress={(it) => openItem(nav, it)}
             onFocusItem={setHero} />}

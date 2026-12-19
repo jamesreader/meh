@@ -110,6 +110,12 @@ h1, h2, h3 { margin: 0; }
 .backdrop-dim::after { background: rgb(10 12 17 / 0.82); }
 .home > :not(.backdrop, .sidenav, .clock-corner), .library > :not(.backdrop, .sidenav, .clock-corner, .jumpbar, .picker-scrim) { position: relative; z-index: 1; }
 .home > .topnav { position: absolute; z-index: 2; }
+/* a browse screen's own Search, top right under the menu; it opens leftward when focused */
+.home > .screen-search {
+  position: absolute; top: 6.4rem; left: 0; right: 0; z-index: 2; display: flex; justify-content: flex-end;
+  padding-right: var(--gutter); pointer-events: none; /* the strip is for Up from any card; only the button takes clicks */
+}
+.screen-search > .btn { pointer-events: auto; }
 
 /* hero */
 .hero { position: relative; flex: 0 0 46vh; overflow: hidden; }
@@ -255,6 +261,9 @@ h1, h2, h3 { margin: 0; }
 .key-primary .key-icon { width: 1.3rem; height: 1.3rem; }
 .key-primary.focused { background: var(--accent); color: var(--accent-ink); transform: scale(1.03); }
 .search-results { flex: 1; min-width: 0; overflow: clip; padding: 0.6rem 0 30vh; scroll-padding-block: 2rem; }
+/* a screen's own Search: no menu above it, so it starts a little lower, under what it searches */
+.search.scoped .search-body { padding-top: 3.2rem; }
+.search.scoped .title-kicker { margin-bottom: 0.4rem; }
 
 /* A-Z jump bar, down the right of a title-sorted library */
 .jumpbar {
