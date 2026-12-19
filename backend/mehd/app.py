@@ -49,6 +49,8 @@ from .tv import NotOnInput, RokuTV, TvAuto, TvPicture
 from .windows import Switcher
 from .youtube import (TRAILER_CHANNELS, GoogleAccount, NotSignedIn, ParkThumbs, TrailerPark, WatchLater, YouTube,
                       YouTubeSession, is_trailer)
+from .youtube.rss import ChannelFeeds, channel_rows
+from .youtube.rss import warm as youtube_warm
 
 log = logging.getLogger(__name__)
 
@@ -246,6 +248,7 @@ class Daemon:
         self.park_thumbs = ParkThumbs(self.youtube.search, self._url_exists)
         self.google = GoogleAccount(self.http, settings.google_client_id, settings.google_client_secret,
                                     load=lambda: self.state.get("google"), save=lambda t: self.state.update(google=t))
+        self.channel_feeds = ChannelFeeds(self.http)
         self.google_link: asyncio.Task | None = None
         self.park: TrailerPark | None = None  # Trailer Park, while it's on
         self.later = WatchLater(self.state)
@@ -282,6 +285,7 @@ class Daemon:
             self.tv_auto.start()
             if self.prefs.get("pad_remote"):
                 self.pad.start()
+            self.spawn(youtube_warm(self.google, self.channel_feeds), "youtube-warm")
         with contextlib.suppress(Exception):
             if await self.display.recover():
                 log.info("display put back to its rate from before the last run stopped mid-play")
@@ -1042,36 +1046,62 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
 
     @app.get("/api/youtube/home")
     async def youtube_home() -> dict[str, Any]:
-        """YouTube's tab: his own feeds when the cookies are there, else what anyone gets; then
-        Watch later and the Trailer Park channels."""
+        """YouTube's tab, a row deep in Plex's style: his own feeds when the cookies work; what's
+        new on his channels (their public feeds, so it never needs the cookies); Saved for later;
+        a row each for his favourite channels and his playlists; new trailers; then the Trailer
+        Park, channel and playlist tiles (James, 2026-12-18: "We can do better than that")."""
         d = daemon()
-        rows: list[dict[str, Any]] = []
-        if d.youtube.signed_in:
+
+        async def cookie_feeds() -> list[dict[str, Any]]:
+            if not d.youtube.signed_in:
+                return []
             names = [("home", "Recommended"), ("subscriptions", "Subscriptions"), ("later", "Watch later"), ("history", "History")]
             got = await asyncio.gather(*(d.youtube.feed(n, 30) for n, _ in names), return_exceptions=True)
+            out = []
             for (n, title), items in zip(names, got):
                 if isinstance(items, BaseException):
                     log.warning("YouTube %s feed failed: %s", n, items)
                 elif items:
-                    rows.append({"id": f"yt.{n}", "title": title, "items": items})
-            if not rows:
+                    out.append({"id": f"yt.{n}", "title": title, "items": items})
+            if not out:
                 log.warning("YouTube: none of his feeds came back; the cookies may have gone stale "
                             "(~/.config/meh/youtube-cookies.txt)")
-        if not rows:  # signed out, or every feed failed: what anyone gets, never an empty tab
-            new = await asyncio.gather(d.youtube.search("official trailer", 30, newest=True), return_exceptions=True)
-            if isinstance(new[0], BaseException):
-                log.warning("YouTube new trailers failed: %s", new[0])
-            else:
-                rows.append({"id": "yt.trailers", "title": "New trailers", "items": [v for v in new[0] if is_trailer(v)]})
+            return out
+
+        async def account() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+            """His subscriptions (most watched first) and playlists, from Google sign-in."""
+            if not d.google.signed_in:
+                return [], []
+            got = await asyncio.gather(d.google.subscriptions(), d.google.playlists(), return_exceptions=True)
+            for what, g in zip(("subscriptions", "playlists"), got):
+                if isinstance(g, BaseException):
+                    log.warning("Google %s failed: %s", what, g)
+            return ([] if isinstance(got[0], BaseException) else got[0][:60],
+                    [] if isinstance(got[1], BaseException) else got[1])
+
+        async def trailers() -> list[dict[str, Any]] | BaseException:
+            try:
+                return await d.youtube.search("official trailer", 30, newest=True)
+            except Exception as e:  # noqa: BLE001 - one row missing, not the tab
+                return e
+
+        # yt-dlp is the slow part: his channels' rows are made while it runs
+        slow = asyncio.gather(cookie_feeds(), trailers())
+        try:
+            channels, playlists = await account()
+            mine = await channel_rows(d.google, d.channel_feeds, channels, playlists)
+        finally:
+            rows, new = await slow
+        if any(r["id"] == "yt.subscriptions" for r in rows):  # the cookie Subscriptions came back: it's better
+            mine = [r for r in mine if r["id"] != "yt.subs"]
+        rows += mine
+        if isinstance(new, BaseException):
+            log.warning("YouTube new trailers failed: %s", new)
+        elif found := [v for v in new if is_trailer(v)]:
+            rows.append({"id": "yt.trailers", "title": "New trailers", "items": found})
         saved = d.later.items()
         if saved:
             rows.insert(1 if rows else 0, {"id": "yt.meh-later", "title": "Saved for later", "items": saved})
-        channels: list[dict[str, Any]] = []
-        playlists: list[dict[str, Any]] = []
-        if d.google.signed_in:  # his subscriptions and playlists, from Google sign-in
-            got = await asyncio.gather(d.google.subscriptions(), d.google.playlists(), return_exceptions=True)
-            channels = [] if isinstance(got[0], BaseException) else got[0][:60]
-            playlists = [] if isinstance(got[1], BaseException) else got[1]
         d.spawn(d.park_thumbs.warm(), "park-thumbs")  # the tiles' pictures, found while he looks
         park = [{"id": c["id"], "title": c["title"], "thumb": f"/api/youtube/park/{c['id']}/thumb"} for c in TRAILER_CHANNELS]
         return {**yt_view(), "rows": rows, "trailer_park": park, "channels": channels, "playlists": playlists}

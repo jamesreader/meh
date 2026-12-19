@@ -12,6 +12,7 @@ from yt-dlp with his browser cookies instead; see client.py.
 
 import asyncio
 import logging
+import re
 import time
 from collections.abc import Awaitable, Callable
 from typing import Any
@@ -171,6 +172,47 @@ class GoogleAccount:
         return [{"id": p["id"], "title": p["snippet"]["title"], "count": p["contentDetails"]["itemCount"]}
                 for p in d.get("items") or []]
 
+    async def playlist_items(self, playlist_id: str, limit: int = 30) -> list[dict[str, Any]]:
+        """A playlist's videos as MEH. items, in his order. Private and deleted ones are left out."""
+        d = await self.api("GET", "/playlistItems", params={"part": "snippet", "playlistId": playlist_id,
+                                                            "maxResults": min(limit, 50)})
+        out = []
+        for it in d.get("items") or []:
+            sn = it["snippet"]
+            vid = (sn.get("resourceId") or {}).get("videoId")
+            thumbs = sn.get("thumbnails") or {}
+            if not vid or not thumbs:  # no thumbnails: "Private video" / "Deleted video"
+                continue
+            channel = sn.get("videoOwnerChannelTitle") or ""
+            still = f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg"
+            out.append({
+                "source": "youtube", "id": vid, "type": "video", "title": sn.get("title") or "",
+                "subtitle": channel, "summary": (sn.get("description") or "")[:400],
+                "poster": None, "still": still, "backdrop": still,
+                "duration_ms": 0, "view_offset_ms": 0, "progress": 0, "watched": False,
+                "channel": channel, "channel_id": sn.get("videoOwnerChannelId"), "verified": False, "timestamp": None,
+            })
+        return out
+
+    async def durations(self, video_ids: list[str]) -> dict[str, int]:
+        """Each video's length in seconds (one API unit per 50)."""
+        out: dict[str, int] = {}
+        for i in range(0, len(video_ids), 50):
+            d = await self.api("GET", "/videos", params={"part": "contentDetails", "id": ",".join(video_ids[i:i + 50]),
+                                                         "maxResults": 50})
+            for it in d.get("items") or []:
+                out[it["id"]] = iso_seconds((it.get("contentDetails") or {}).get("duration") or "")
+        return out
+
     async def save_to(self, playlist_id: str, video_id: str) -> None:
         await self.api("POST", "/playlistItems", params={"part": "snippet"}, json={
             "snippet": {"playlistId": playlist_id, "resourceId": {"kind": "youtube#video", "videoId": video_id}}})
+
+
+def iso_seconds(d: str) -> int:
+    """An ISO 8601 duration ("PT1H2M3S", "P1DT2H") in seconds; 0 if it isn't one."""
+    m = re.fullmatch(r"P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?", d)
+    if not m:
+        return 0
+    days, h, mins, sec = (int(x or 0) for x in m.groups())
+    return ((days * 24 + h) * 60 + mins) * 60 + sec

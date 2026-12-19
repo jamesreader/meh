@@ -475,7 +475,14 @@ export const demoApi: Api = {
     rows: [
       { id: "yt.home", title: yt.feeds ? "Recommended" : "New trailers", items: yt.feeds ? VIDEOS : TRAILERS.map((t) => t.v) },
       ...(savedForLater.length ? [{ id: "yt.meh-later", title: "Saved for later", items: savedForLater }] : []),
-      { id: "yt.more", title: "Because you watch Studio Notes", items: [...VIDEOS].reverse() },
+      ...(yt.signed_in ? [
+        { id: "yt.subs", title: "Subscriptions", items: [...VIDEOS].reverse() },
+        { id: "yt.ch.UCdemo1", title: "Studio Notes", items: VIDEOS.slice(2) },
+        { id: "yt.ch.UCdemo2", title: "Edge Lab", items: VIDEOS.slice(0, 6) },
+        { id: "yt.pl.PLdemo00001", title: "Knife sharpening", items: VIDEOS.slice(1, 7) },
+        { id: "yt.pl.PLdemo00002", title: "Lawn stuff", items: VIDEOS.slice(3) },
+      ] : []),
+      ...(yt.feeds ? [{ id: "yt.trailers", title: "New trailers", items: TRAILERS.map((t) => t.v) }] : []),
     ],
     trailer_park: PARK_CHANNELS,
     channels: yt.signed_in ? [{ id: "UCdemo1", title: "Studio Notes", thumb: art("Studio Notes", 240, 240) },
