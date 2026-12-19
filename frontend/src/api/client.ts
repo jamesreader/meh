@@ -59,9 +59,9 @@ const json = (method: string, body: unknown): RequestInit => ({
 const cache = new Map<string, { at: number; value: Promise<unknown> }>();
 const TTL_MS = 60_000;
 
-function cached<T>(path: string): Promise<T> {
+function cached<T>(path: string, fresh = false): Promise<T> {
   const hit = cache.get(path);
-  if (hit && Date.now() - hit.at < TTL_MS) return hit.value as Promise<T>;
+  if (!fresh && hit && Date.now() - hit.at < TTL_MS) return hit.value as Promise<T>;
   const value = call<T>(path);
   cache.set(path, { at: Date.now(), value });
   value.catch(() => cache.delete(path));
@@ -143,7 +143,8 @@ export const liveApi = {
   sectionLetters: (id: string, unwatched: boolean) =>
     cached<{ letters: Letter[] }>(`/api/plex/sections/${enc(id)}/letters${unwatched ? "?unwatched=true" : ""}`),
   sectionGroups: (id: string, attr: GroupAttr) => cached<{ groups: GroupValue[] }>(`/api/plex/sections/${enc(id)}/groups/${attr}`),
-  item: (id: string) => cached<TitleDetail>(`/api/plex/items/${enc(id)}`),
+  /** fresh: skip the cache (the title page watching an upgrade download) */
+  item: (id: string, fresh = false) => cached<TitleDetail>(`/api/plex/items/${enc(id)}`, fresh),
   children: (id: string) => cached<{ items: MediaItem[] }>(`/api/plex/items/${enc(id)}/children`),
   related: (id: string) => cached<{ hubs: Hub[] }>(`/api/plex/items/${enc(id)}/related`),
   franchise: (id: string) => cached<Franchise>(`/api/franchises/${enc(id)}`),

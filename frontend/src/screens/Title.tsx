@@ -88,6 +88,17 @@ export function Title({ id, onPlay, toast }: Props) {
     };
   }, [id, version]); // reload after playback: Resume picks up where Back stopped it
 
+  // a better copy on its way: its progress, and the note gone once it's in
+  const watching = upgradeAsked || d?.quality?.downloading != null;
+  useEffect(() => {
+    if (!watching) return;
+    const t = window.setInterval(() => api.item(id, true).then((x) => {
+      setD(x);
+      if (!x.quality) setUpgradeAsked(false);
+    }, () => undefined), 10_000);
+    return () => window.clearInterval(t);
+  }, [id, watching]);
+
   useInitialFocus(d !== null, "act:primary");
   useKeepFocus(d, "act:primary");
   // the remote's Play key, anywhere on the page that isn't a card: what the primary button plays
