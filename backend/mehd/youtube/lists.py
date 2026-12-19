@@ -10,6 +10,11 @@ call to YouTube and nothing to go stale but the view counts nobody needs for a f
                             "channel_id": "UC...", "duration": 42897}]}]}
 
 `show` says where the row goes (both when it's left out).
+
+Stars (James, 2026-12-19: "add a star ... and have them bumped up to the front of the row so Kara
+can find her favorites easily"): the player's Star button on a video from these lists. Starred
+videos lead their row, the latest starred first, with a star on the card. They're kept apart from
+the lists, in MEH.'s state (youtube-stars.json), so rewriting a list keeps them.
 """
 
 import json
@@ -43,10 +48,39 @@ def item(v: dict[str, Any]) -> dict[str, Any]:
 
 
 class Lists:
-    def __init__(self, path: Path | None = None) -> None:
+    def __init__(self, path: Path | None = None, stars: Path | None = None) -> None:
         self.path = path or FILE
         self._stamp: int | None = None
         self._lists: list[dict[str, Any]] = []
+        self.stars_path = stars  # None: stars last as long as mehd runs (tests)
+        self._stars: list[str] = self._read_stars()  # newest first
+
+    # ---- stars --------------------------------------------------------------------------------
+
+    def _read_stars(self) -> list[str]:
+        if not self.stars_path:
+            return []
+        try:
+            ids = json.loads(self.stars_path.read_text()).get("starred")
+        except (OSError, ValueError, AttributeError):
+            return []
+        return [str(x) for x in ids if VIDEO_ID.fullmatch(str(x))] if isinstance(ids, list) else []
+
+    def starred(self, vid: str) -> bool:
+        return vid in self._stars
+
+    def list_of(self, vid: str) -> dict[str, Any] | None:
+        """The hand-picked list a video is in (the first, if it's in more than one)."""
+        self._load()
+        return next((x for x in self._lists if any(isinstance(v, dict) and v.get("id") == vid for v in x["videos"])), None)
+
+    def star(self, vid: str, on: bool) -> None:
+        self._stars = ([vid] if on else []) + [x for x in self._stars if x != vid]
+        if self.stars_path:
+            self.stars_path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self.stars_path.with_suffix(".tmp")
+            tmp.write_text(json.dumps({"starred": self._stars}))
+            tmp.replace(self.stars_path)
 
     def _load(self) -> None:
         try:
@@ -75,6 +109,11 @@ class Lists:
             if place not in show:
                 continue
             items = [item(v) for v in x["videos"] if isinstance(v, dict) and VIDEO_ID.fullmatch(str(v.get("id", "")))]
+            rank = {vid: i for i, vid in enumerate(self._stars)}
+            for it in items:
+                it["starred"] = it["id"] in rank
+            # starred first, the latest starred leading; the rest as the list has them
+            items.sort(key=lambda it: rank.get(it["id"], len(rank)))
             if items:
                 out.append({"id": f"yt.list.{x['id']}", "title": str(x.get("title") or x["id"]), "items": items})
         return out

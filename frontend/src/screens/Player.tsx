@@ -163,7 +163,8 @@ function ParkBar({ p, toast, onPlayMovie, got, setGot }: {
   );
 }
 
-/** A YouTube video's own buttons: Watch later, and with Google sign-in, Like and Subscribe. */
+/** A YouTube video's own buttons: Star (in a hand-picked row), Watch later, and with Google sign-in,
+ * Like and Subscribe. */
 function VideoButtons({ p, toast, onChannel }: { p: Playing; toast: (m: string) => void; onChannel: () => void }) {
   const v = p.item;
   const [st, setSt] = useState<VideoState | null>(null);
@@ -175,6 +176,16 @@ function VideoButtons({ p, toast, onChannel }: { p: Playing; toast: (m: string) 
     await api.saveForLater(v, on).catch(() => undefined);
     setSt((x) => x && { ...x, saved: on });
     toast(on ? "Saved for later." : "Off the list.");
+  };
+  const star = async () => {
+    const on = !st?.starred;
+    try {
+      const r = await api.starVideo(v.id, on);
+      setSt((x) => x && { ...x, starred: on });
+      toast(on ? `Starred. It's first in ${r.list} now.` : `Unstarred.`);
+    } catch {
+      toast("That didn't take.");
+    }
   };
   const like = async () => {
     const r = st?.rating === "like" ? "none" : "like";
@@ -218,6 +229,7 @@ function VideoButtons({ p, toast, onChannel }: { p: Playing; toast: (m: string) 
   };
   return (
     <>
+      {st?.list && <Button focusKey="yt:star" icon={st.starred ? "starred" : "star"} onPress={() => void star()}>{st.starred ? "Starred" : "Star"}</Button>}
       <Button focusKey="yt:later" icon={st?.saved ? "check" : "clock"} onPress={() => void later()}>{st?.saved ? "Saved" : "Watch later"}</Button>
       {st?.signed_in && <Button focusKey="yt:like" icon={st.rating === "like" ? "check" : "like"} onPress={() => void like()}>{st.rating === "like" ? "Liked" : "Like"}</Button>}
       {st?.signed_in && v.channel_id && (

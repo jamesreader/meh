@@ -226,7 +226,10 @@ const COZY = [
   video(63, "Mountain Fjord Cabin Fireplace", "Cozy Fireplace Ambience", 180),
   video(64, "Thunderstorm Haven: Fireplace & Rain", "Cozy Timez", 480),
 ].map((v) => ({ ...v, subtitle: v.channel ?? "" }));
-const LISTS = [{ id: "yt.list.cozy", title: "Cozy fireplaces", items: COZY }];
+const starred: string[] = []; // newest first, as mehd keeps them
+const LISTS = () => [{ id: "yt.list.cozy", title: "Cozy fireplaces",
+  items: COZY.map((v) => ({ ...v, starred: starred.includes(v.id) }))
+    .sort((a, b) => (a.starred ? starred.indexOf(a.id) : 1e9) - (b.starred ? starred.indexOf(b.id) : 1e9)) }];
 
 const VIDEOS = [
   video(1, "How a Film Score Gets Recorded", "Studio Notes", 18), video(2, "The Best Knife Steels, Ranked", "Edge Lab", 24),
@@ -491,7 +494,7 @@ export const demoApi: Api = {
     ...yt,
     rows: [
       { id: "yt.home", title: yt.feeds ? "Recommended" : "New trailers", items: yt.feeds ? VIDEOS : TRAILERS.map((t) => t.v) },
-      ...LISTS,
+      ...LISTS(),
       ...(savedForLater.length ? [{ id: "yt.meh-later", title: "Saved for later", items: savedForLater }] : []),
       ...(yt.signed_in ? [
         { id: "yt.subs", title: "Subscriptions", items: [...VIDEOS].reverse() },
@@ -513,7 +516,7 @@ export const demoApi: Api = {
     const found = [...VIDEOS, ...COZY].filter((v) => v.title.toLowerCase().includes(q.toLowerCase().slice(0, 3))).concat(VIDEOS.slice(0, 3));
     return later({ items: newest ? [...found].reverse() : found }, 700);
   },
-  youtubeLists: () => later({ rows: LISTS }, 80),
+  youtubeLists: () => later({ rows: LISTS() }, 80),
   youtubeAbout: (title) => later({ items: [video(30, `${title} | Official Trailer`, "Studio", 2.5), video(31, `${title} | Teaser`, "Studio", 1.2),
     video(32, `${title} Review`, "Critics Corner", 14)] }, 600),
   youtubePerson: (name) => later({ items: [video(40, `${name} on the Late Show`, "Late Show", 8), video(41, `${name} Breaks Down Their Career`, "Vanity", 24)] }, 600),
@@ -523,10 +526,17 @@ export const demoApi: Api = {
     return later({ ok: true, playing: playDemoVideo(v) });
   },
   videoState: (id): Promise<VideoState> => later({ saved: savedForLater.some((v) => v.id === id), signed_in: yt.signed_in,
+    list: COZY.some((v) => v.id === id) ? "Cozy fireplaces" : null, starred: starred.includes(id),
     ...(yt.signed_in ? { rating: liked.has(id) ? "like" as const : "none" as const, subscribed: subscribed.has(playing?.item.channel_id ?? "") } : {}) }, 80),
   saveForLater: (v, on) => {
     savedForLater = on ? [v, ...savedForLater.filter((x) => x.id !== v.id)] : savedForLater.filter((x) => x.id !== v.id);
     return later({ saved: on }, 100);
+  },
+  starVideo: (id, on) => {
+    const i = starred.indexOf(id);
+    if (i >= 0) starred.splice(i, 1);
+    if (on) starred.unshift(id);
+    return later({ starred: on, list: "Cozy fireplaces" }, 120);
   },
   rateVideo: (id, rating) => {
     if (rating === "like") liked.add(id); else liked.delete(id);

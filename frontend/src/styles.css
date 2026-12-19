@@ -680,6 +680,9 @@ html.meh-video #root, html.meh-video .app { background: transparent !important; 
   box-sizing: border-box; border-radius: 0.95rem; display: grid; place-items: center;
   font-size: 1.05rem; font-weight: 750; background: rgb(0 0 0 / 0.75); color: #fff; font-variant-numeric: tabular-nums;
 }
+/* a starred video in a hand-picked row (Kara's favorites lead the row) */
+.card-star { position: absolute; left: 0.5rem; top: 0.5rem; width: 1.9rem; height: 1.9rem; border-radius: 0.95rem;
+  display: grid; place-items: center; font-size: 1.2rem; line-height: 1; background: rgb(0 0 0 / 0.72); color: #ffcc4d; }
 .card-flag { position: absolute; left: 0.5rem; top: 0.5rem; padding: 0.15rem 0.6rem; border-radius: 0.35rem;
   background: var(--accent); color: var(--accent-ink); font-size: 0.9rem; font-weight: 750; letter-spacing: 0.02em; }
 .card-dim .card img, .card-dim .card-caption { opacity: 0.42; transition: opacity 180ms ease; }

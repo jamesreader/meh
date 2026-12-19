@@ -54,6 +54,7 @@ export function Card({ item, focusKey, onPress, onFocusItem, onArrowPress, varia
           </div>
         )}
         {item.watched && !(item.progress > 0) && <div className="card-badge" aria-label="watched">✓</div>}
+        {item.starred && <div className="card-star" aria-label="starred">★</div>}
         {mark?.n != null && <div className="card-order">{mark.n}</div>}
         {mark?.flag && <div className="card-flag">{mark.flag}</div>}
         {mark?.ghost && <div className="card-ghost-note">Not in your library</div>}

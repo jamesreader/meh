@@ -154,3 +154,20 @@ def test_youtube_tab_without_cookies_has_his_channels_playlists_and_trailers(tmp
         d.yt_lists = Lists(picked)
         ids = [r["id"] for r in c.get("/api/youtube/home").json()["rows"]]
         assert ids[:2] == ["yt.subs", "yt.list.cozy"]
+
+        # Star (Kara's favorites, 2026-12-19): starred videos lead their row, the latest first
+        picked.write_text('{"lists": [{"id": "cozy", "title": "Cozy", "videos": [{"id": "PyME9McPhzI"}, '
+                          '{"id": "p-b7fFVQtNE"}, {"id": "kH-ejqOMqeA"}]}]}')
+        d.yt_lists = Lists(picked, stars=tmp_path / "stars.json")
+        d.google = type("SignedOut", (), {"signed_in": False})()  # the player's other buttons aren't the point here
+        st = c.get("/api/youtube/video/kH-ejqOMqeA").json()
+        assert st["list"] == "Cozy" and st["starred"] is False
+        assert c.post("/api/youtube/video/kH-ejqOMqeA/star", json={"on": True}).json()["list"] == "Cozy"
+        assert c.post("/api/youtube/video/p-b7fFVQtNE/star", json={"on": True}).status_code == 200
+        row = c.get("/api/youtube/lists?place=home").json()["rows"][0]["items"]
+        assert [(v["id"], v["starred"]) for v in row] == [("p-b7fFVQtNE", True), ("kH-ejqOMqeA", True), ("PyME9McPhzI", False)]
+        c.post("/api/youtube/video/p-b7fFVQtNE/star", json={"on": False})
+        assert Lists(picked, stars=tmp_path / "stars.json").starred("kH-ejqOMqeA")  # kept on the box
+        assert [v["id"] for v in c.get("/api/youtube/lists").json()["rows"][0]["items"]][:2] == ["kH-ejqOMqeA", "PyME9McPhzI"]
+        assert c.get("/api/youtube/video/aaaaaaaaaa1").json()["list"] is None  # not hand-picked: no Star
+        assert c.post("/api/youtube/video/aaaaaaaaaa1/star", json={"on": True}).status_code == 404

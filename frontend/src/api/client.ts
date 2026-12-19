@@ -193,6 +193,12 @@ export const liveApi = {
     invalidate();
     return r;
   },
+  /** a hand-picked row's video: starred ones lead the row */
+  starVideo: async (id: string, on: boolean) => {
+    const r = await call<{ starred: boolean; list: string }>(`/api/youtube/video/${enc(id)}/star`, json("POST", { on }));
+    invalidate();
+    return r;
+  },
   rateVideo: (id: string, rating: "like" | "none") => call<{ rating: string }>(`/api/youtube/video/${enc(id)}/rate`, json("POST", { rating })),
   subscribe: (channelId: string, on: boolean) =>
     call<{ subscribed: boolean }>(`/api/youtube/channel/${enc(channelId)}/subscribe`, json("POST", { on })),

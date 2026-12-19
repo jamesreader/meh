@@ -131,6 +131,10 @@ class YouTubeRate(BaseModel):
     rating: Literal["like", "dislike", "none"]
 
 
+class YouTubeStar(BaseModel):
+    on: bool
+
+
 class YouTubeSubscribe(BaseModel):
     on: bool
 
@@ -251,7 +255,7 @@ class Daemon:
         self.google = GoogleAccount(self.http, settings.google_client_id, settings.google_client_secret,
                                     load=lambda: self.state.get("google"), save=lambda t: self.state.update(google=t))
         self.channel_feeds = ChannelFeeds(self.http)
-        self.yt_lists = Lists()
+        self.yt_lists = Lists(stars=settings.state_dir / "youtube-stars.json")
         self.google_link: asyncio.Task | None = None
         self.park: TrailerPark | None = None  # Trailer Park, while it's on
         self.later = WatchLater(self.state)
@@ -1223,6 +1227,9 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
         """The player's YouTube buttons: liked? subscribed? saved?"""
         d = daemon()
         out: dict[str, Any] = {"saved": d.later.has(video_id), "signed_in": d.google.signed_in}
+        picked = d.yt_lists.list_of(video_id)  # in a hand-picked row: the Star button
+        out["list"] = str(picked.get("title") or picked["id"]) if picked else None
+        out["starred"] = d.yt_lists.starred(video_id)
         s = d.session
         channel = (s.item.get("channel_id") if s and s.rating_key == video_id else None)
         if d.google.signed_in:
@@ -1231,6 +1238,17 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
                 if channel:
                     out["subscribed"] = await d.google.subscription(channel) is not None
         return out
+
+    @app.post("/api/youtube/video/{video_id}/star")
+    async def youtube_star(video_id: str, req: YouTubeStar) -> dict[str, Any]:
+        """Star a video in a hand-picked row: it leads that row (the latest starred first)."""
+        d = daemon()
+        picked = d.yt_lists.list_of(video_id)
+        if not picked:
+            raise HTTPException(404, "not in a hand-picked list")
+        d.yt_lists.star(video_id, req.on)
+        await d.events.broadcast({"type": "library"})  # Home and YouTube's tab show the new order
+        return {"ok": True, "starred": req.on, "list": str(picked.get("title") or picked["id"])}
 
     @app.post("/api/youtube/video/{video_id}/rate")
     async def youtube_rate(video_id: str, req: YouTubeRate) -> dict[str, Any]:
