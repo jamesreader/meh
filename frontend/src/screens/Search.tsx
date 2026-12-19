@@ -6,8 +6,9 @@ import { Icon } from "../components/Icon";
 import { Keyboard, useTyping } from "../components/Keyboard";
 import { MainNav, MenuContext, menuItemKey } from "../components/MainNav";
 import { PersonCard } from "../components/PersonCard";
-import { Row, cardKey } from "../components/Row";
+import { Row } from "../components/Row";
 import { useCopy } from "../copy";
+import { itemOf } from "../nav/browse";
 import { useBackToMenu, useInitialFocus } from "../nav/focus";
 import { openItem, routeFor, useNav } from "../nav/router";
 import { OnYouTube } from "../components/OnYouTube";
@@ -127,22 +128,12 @@ export function Search({ sections, toast }: { sections: Section[]; toast: (m: st
   useTyping(query, update);
 
   useInitialFocus(true, "kb:a");
-  const firsts: Record<string, string> = {};
-  results?.hubs.forEach((h) => h.items[0] && (firsts[`search-${h.id}`] = cardKey(`search-${h.id}`, h.items[0])));
-  rows?.forEach((r) => (firsts[`search-${r.id}`] = cardKey(`search-${r.id}`, r.items[0])));
-  if (results?.people[0]) firsts["search-people"] = `search-people:${results.people[0].id}`;
-  // Back: to the start of the row, then to Search in the menu; a screen's own Search has no menu,
-  // so Back from its keyboard goes back to the screen
-  useBackToMenu((key) => {
-    for (const [row, first] of Object.entries(firsts)) if (key.startsWith(`${row}:`)) return first;
-    return null;
-  }, menuItemKey(menu, "search"));
+  // Back: to the start of the row, then the keyboard, then Search in the menu; a screen's own
+  // Search has no menu, so Back from its keyboard goes back to the screen
+  useBackToMenu(menuItemKey(menu, "search"), { top: "keyboard" });
 
-  const canGet: MediaItem[] = (results?.get ?? []).map((g) => ({
-    source: "reclinarr", id: g.key, type: g.kind, title: g.title, subtitle: g.year ? String(g.year) : "", summary: "",
-    year: g.year, poster: g.poster, still: null, backdrop: null, duration_ms: 0, view_offset_ms: 0, progress: 0, watched: false,
-  }));
-  if (canGet[0]) firsts["search-get"] = cardKey("search-get", canGet[0]);
+  const canGet: MediaItem[] = (results?.get ?? []).map((g) =>
+    itemOf({ source: "reclinarr", id: g.key, type: g.kind, title: g.title, subtitle: g.year ? String(g.year) : "", year: g.year, poster: g.poster }));
   const inPlex = !!results && (results.hubs.length > 0 || results.people.length > 0);
   const found = inPlex || canGet.length > 0 || !!rows?.length;
   const nothing = (results || rows) && !found;

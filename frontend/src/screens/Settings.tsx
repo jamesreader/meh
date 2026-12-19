@@ -45,12 +45,19 @@ const nextRoot = (k: ReclinarrKindSettings): string | null => {
   const paths: (string | null)[] = [null, ...k.roots.map((r) => r.path)];
   return next(paths, k.pinned_root ? k.root : null);
 };
-const profileName = (k: ReclinarrKindSettings) => k.profiles.find((p) => p.id === k.profile)?.name ?? "—";
+// a Radarr/Sonarr profile as named there, its <= and >= read as ≤ and ≥ ("4K (≤10GB)")
+const profileName = (k: ReclinarrKindSettings) =>
+  (k.profiles.find((p) => p.id === k.profile)?.name ?? "—").replace(/<=/g, "≤").replace(/>=/g, "≥");
 const rootLine = (k: ReclinarrKindSettings) => {
   const free = tb(k.roots.find((r) => r.path === k.root)?.free_bytes);
   return `${short(k.root)}${free ? ` (${free})` : ""}`;
 };
 const auto = (pinned: boolean | undefined) => (pinned === false ? " (automatic)" : "");
+/** Quality · folder, with "(automatic)" once when MEH. picked both, not after each. */
+const choiceLine = (k: ReclinarrKindSettings) =>
+  k.pinned_profile === false && k.pinned_root === false
+    ? `${profileName(k)} · ${rootLine(k)} (both automatic)`
+    : `${profileName(k)}${auto(k.pinned_profile)} · ${rootLine(k)}${auto(k.pinned_root)}`;
 const cycle = <K extends string>(opts: Record<K, string>, cur: K): K => {
   const ks = Object.keys(opts) as K[];
   return ks[(ks.indexOf(cur) + 1) % ks.length];
@@ -435,7 +442,7 @@ export function Settings({ sections, settings, onChange, server, toast }: Props)
           {rec?.movie && (
             <section className="setting">
               <div className="setting-text">
-                <h2>Movies <span className="setting-now">{profileName(rec.movie)}{auto(rec.movie.pinned_profile)} · {rootLine(rec.movie)}{auto(rec.movie.pinned_root)}</span></h2>
+                <h2>Movies <span className="setting-now">{choiceLine(rec.movie)}</span></h2>
                 <p>The quality Radarr looks for, and the folder it puts them in.</p>
               </div>
               <div className="setting-actions">
@@ -447,7 +454,7 @@ export function Settings({ sections, settings, onChange, server, toast }: Props)
           {rec?.show && (
             <section className="setting">
               <div className="setting-text">
-                <h2>Shows <span className="setting-now">{profileName(rec.show)}{auto(rec.show.pinned_profile)} · {rootLine(rec.show)}{auto(rec.show.pinned_root)} · {TV_MONITOR[rec.tv_monitor]}</span></h2>
+                <h2>Shows <span className="setting-now">{choiceLine(rec.show)} · {TV_MONITOR[rec.tv_monitor]}</span></h2>
                 <p>Sonarr's quality and folder, and which episodes Get It asks for unless you choose.</p>
               </div>
               <div className="setting-actions">

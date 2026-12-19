@@ -3,10 +3,11 @@ import { useEffect, useRef, useState } from "react";
 import { api, useDataVersion } from "../api/client";
 import type { MediaItem } from "../api/types";
 import { useCopy } from "../copy";
-import { holdFocusedItem, scrollToFocus } from "../nav/focus";
 import { useNav } from "../nav/router";
 import { SeasonTab, firstUp } from "../screens/Season";
 import { duration } from "../util";
+import { Card } from "./Card";
+import { useScrollAnchor } from "./Row";
 import { Slide } from "./Slide";
 
 const SWITCH_MS = 250; // moving along the tabs doesn't load every season on the way
@@ -21,37 +22,12 @@ function EpisodeCard({ ep, focusKey, upNext, onPlay, onFocusEp, onUp }: {
   onFocusEp: (e: MediaItem) => void;
   onUp: () => void;
 }) {
-  const { ref, focused } = useFocusable<HTMLDivElement>({
-    focusKey,
-    onEnterPress: () => onPlay(ep),
-    onFocus: (l) => {
-      holdFocusedItem(ep, focusKey);
-      scrollToFocus(l.node, "center");
-      onFocusEp(ep);
-    },
-    onArrowPress: (d) => {
-      if (d === "up") {
-        onUp();
-        return false;
-      }
-      return true;
-    },
-  });
+  // watched ones dimmed, like a franchise's films (James), unless it's the one up or half-rewatched
   return (
-    // watched ones dimmed, like a franchise's films (James), unless it's the one up or half-rewatched
-    <div className={`card-wrap card-landscape show-ep${ep.watched && !upNext && !(ep.progress > 0) ? " card-dim" : ""}`}
-      onClick={() => onPlay(ep)}>
-      <div ref={ref} className={`card${focused ? " focused" : ""}`} aria-label={ep.episode_title || ep.title}>
-        {ep.still ? <img src={ep.still} alt="" loading="lazy" decoding="async" /> : <div className="card-placeholder">{ep.index}</div>}
-        {upNext && <div className="show-ep-next">Up next</div>}
-        {ep.progress > 0 && <div className="card-progress"><div style={{ width: `${Math.round(ep.progress * 100)}%` }} /></div>}
-        {ep.watched && <div className="card-badge" aria-label="watched">✓</div>}
-      </div>
-      <div className="card-caption">
-        <div className="card-caption-title">{ep.index}. {ep.episode_title}</div>
-        <div className="card-caption-sub">{ep.duration_ms > 0 ? left(ep) : " "}</div>
-      </div>
-    </div>
+    <Card item={ep} focusKey={focusKey} variant="landscape" onPress={onPlay} onFocusItem={onFocusEp}
+      onArrowPress={(d) => (d === "up" ? (onUp(), false) : true)}
+      mark={{ dim: ep.watched && !upNext && !(ep.progress > 0), flag: upNext ? "Up next" : null }}
+      caption={{ title: `${ep.index}. ${ep.episode_title}`, sub: ep.duration_ms > 0 ? left(ep) : " " }} />
   );
 }
 
@@ -109,6 +85,8 @@ export function ShowEpisodes({ showId, upNext, upTo, onPlay }: {
   const items = ready ? eps.items : [];
   const nextIdx = upNext ? items.findIndex((e) => e.id === upNext.id) : -1;
   const landing = nextIdx >= 0 ? nextIdx : firstUp(items);
+  const track = useRef<HTMLDivElement>(null);
+  useScrollAnchor(track, items, landing); // another season: its row shows the episode told about below
   const [wantDown, setWantDown] = useState(false);
   const goDown = (sid: string) => {
     window.clearTimeout(timer.current);
@@ -146,7 +124,7 @@ export function ShowEpisodes({ showId, upNext, upTo, onPlay }: {
               onFocus={() => onTabFocus(s.id)} onDown={() => goDown(s.id)} onPress={() => goDown(s.id)} />
           ))}
         </Slide>
-        <Slide className="row-track row-landscape" axis="x">
+        <Slide ref={track} className="row-track row-landscape" axis="x">
           {!ready && <p className="row-empty">{copy("loading")}</p>}
           {ready && !items.length && <p className="row-empty">{copy("emptyRow")}</p>}
           {items.map((ep, i) => (

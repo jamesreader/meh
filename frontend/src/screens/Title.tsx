@@ -135,6 +135,7 @@ export function Title({ id, onPlay, toast }: Props) {
               <h1>{d.type === "episode" ? d.episode_title : d.title}</h1>
               <div className="title-meta">
                 {metaLine(d).map((x) => <span key={x}>{x}</span>)}
+                {watched && d.type !== "show" && <span className="title-watched">✓ Watched</span>}
                 {d.content_rating && <span className="pill">{d.content_rating}</span>}
                 {d.rating ? <span>★ {d.rating.toFixed(1)}</span> : null}
               </div>
@@ -165,7 +166,7 @@ export function Title({ id, onPlay, toast }: Props) {
                   <Button focusKey="act:show" icon="show" onPress={() => nav.push({ name: "title", id: d.grandparent_id! })}>Show</Button>
                 )}
                 {d.type !== "clip" && (
-                  <Button focusKey="act:watched" icon={watched ? "unwatched" : "check"} onPress={markWatched}>
+                  <Button focusKey="act:watched" icon={watched ? "check" : "unwatched"} onPress={markWatched}>
                     {watched ? "Mark as unwatched" : "Mark as watched"}
                   </Button>
                 )}

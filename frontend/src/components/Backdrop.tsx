@@ -11,9 +11,12 @@ export function Backdrop({ url, dim = false }: { url: string | null | undefined;
   const [layers, setLayers] = useState<string[]>([]);
 
   useEffect(() => {
-    if (!url) return;
     let alive = true;
     const t = setTimeout(() => {
+      if (!url) { // a tile with no picture (Big Picture, a channel): no picture, not the last one's
+        setLayers([]);
+        return;
+      }
       const load = (u: string) => {
         const img = new Image();
         img.onload = () => {

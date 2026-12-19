@@ -10,7 +10,8 @@ import { MainNav, MenuContext, menuItemKey, useReselect } from "../components/Ma
 import { Picker, type PickerOption } from "../components/Picker";
 import { Row, cardKey } from "../components/Row";
 import { useCopy } from "../copy";
-import { useBackToMenu, useInitialFocus } from "../nav/focus";
+import { HeroProvider, useBrowse } from "../nav/browse";
+import { useInitialFocus } from "../nav/focus";
 import { routeFor, useNav } from "../nav/router";
 import { Slide } from "../components/Slide";
 import { slideTo } from "../nav/slide";
@@ -79,7 +80,6 @@ export function Library({ sectionId, title, kind, sections }: {
   const [view, setView] = useLibraryView(sectionId);
   const [sorts, setSorts] = useState<SortOption[]>([{ key: "titleSort", title: "Title" }]);
   const [picker, setPicker] = useState<"sort" | "group" | null>(null);
-  const [focused, setFocused] = useState<MediaItem | undefined>();
   const type = kind ?? sections.find((s) => s.id === sectionId)?.type ?? "movie";
   const groupChoices = GROUPS[type];
   const gridKey = `lib-${sectionId}`;
@@ -160,7 +160,6 @@ export function Library({ sectionId, title, kind, sections }: {
   }, [viewKey, sectionId]);
 
   const onFocusIndex = (i: number) => {
-    setFocused(itemsRef.current[i]);
     const t = totalRef.current;
     if (t !== null && itemsRef.current.length < t && i >= itemsRef.current.length - COLUMNS * 2) {
       nav.remember({ loaded: itemsRef.current.length + PAGE });
@@ -184,12 +183,10 @@ export function Library({ sectionId, title, kind, sections }: {
 
   // ---- grouped rows ----------------------------------------------------------------------------
   const [groups, setGroups] = useState<GroupValue[] | null>(null);
-  const firsts = useRef(new Map<string, string>()); // row key -> its first card's focus key, for Back
   const [firstRow, setFirstRow] = useState<string | null>(null);
   const [rowsLoaded, setRowsLoaded] = useState(ROWS_AHEAD + 2);
   useEffect(() => {
     setGroups(null);
-    firsts.current.clear();
     setFirstRow(null);
     setRowsLoaded(ROWS_AHEAD + 2);
     if (rows) api.sectionGroups(sectionId, view.group!).then((r) => setGroups(r.groups), () => setFailed(true));
@@ -197,7 +194,6 @@ export function Library({ sectionId, title, kind, sections }: {
   }, [sectionId, view.group]);
   const onRowLoaded = useCallback((rowKey: string, rowItems: MediaItem[]) => {
     if (!rowItems.length) return;
-    firsts.current.set(rowKey, cardKey(rowKey, rowItems[0]));
     setFirstRow((f) => f ?? cardKey(rowKey, rowItems[0]));
   }, []);
 
@@ -205,11 +201,7 @@ export function Library({ sectionId, title, kind, sections }: {
   useInitialFocus(rows ? firstRow !== null : items.length > 0,
     () => (rows ? firstRow ?? "lib-sort" : gridCardKey(gridKey, 0)));
   const toTop = () => ref.current && slideTo(ref.current, 0);
-  useBackToMenu((key) => {
-    if (key.startsWith(`${gridKey}:`)) return gridCardKey(gridKey, 0);
-    for (const [rowKey, first] of firsts.current) if (key.startsWith(`${rowKey}:`)) return first;
-    return null;
-  }, menuItemKey(menu, gridKey), () => !rows && toTop());
+  const { hero: focused, setHero: setFocused, resetHero } = useBrowse(menuItemKey(menu, gridKey), { toTop: () => !rows && toTop() });
 
   // OK on this library's own menu item: back to the top, smoothly; focus stays on the menu, and
   // Down from it lands on the first poster (James), not wherever the grid was left.
@@ -221,6 +213,7 @@ export function Library({ sectionId, title, kind, sections }: {
       setFocus(back);
     }
     toTop();
+    resetHero();
   });
 
   // ---- the controls ----------------------------------------------------------------------------
@@ -259,6 +252,7 @@ export function Library({ sectionId, title, kind, sections }: {
   const count = rows ? groups?.length : total;
   return (
     <FocusContext.Provider value={focusKey}>
+      <HeroProvider value={setFocused}>
       <div className={`library${showJump && letters.length > 1 ? " has-jumpbar" : ""}`}>
         <Backdrop url={focused?.backdrop} dim />
         {/* Down from any tab: Sort/Group first (James), then the titles */}
@@ -305,8 +299,7 @@ export function Library({ sectionId, title, kind, sections }: {
           {rows && groups?.map((g, i) => (
             <GroupRow key={`${view.group}:${g.id}`} sectionId={sectionId} attr={view.group!} group={g} view={view}
               load={i < rowsLoaded} onPress={(it) => nav.push(routeFor(it))} onLoaded={onRowLoaded}
-              onFocusItem={(it) => {
-                setFocused(it);
+              onFocusItem={() => {
                 setRowsLoaded((n) => Math.max(n, i + 1 + ROWS_AHEAD));
               }} />
           ))}
@@ -316,6 +309,7 @@ export function Library({ sectionId, title, kind, sections }: {
         )}
         {sheet}
       </div>
+      </HeroProvider>
     </FocusContext.Provider>
   );
 }

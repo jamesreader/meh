@@ -1,6 +1,7 @@
 import { FocusContext, useFocusable, type FocusableComponent } from "@noriginmedia/norigin-spatial-navigation";
 import { useCallback } from "react";
 import type { MediaItem } from "../api/types";
+import { ROW_ATTR } from "../nav/browse";
 import { Card } from "./Card";
 
 interface Props {
@@ -48,10 +49,10 @@ export function Grid({ gridKey, items, columns, onPress, onFocusIndex }: Props) 
 
   return (
     <FocusContext.Provider value={focusKey}>
-      <div ref={ref} className="grid" style={{ gridTemplateColumns: `repeat(${columns}, 1fr)` }}>
+      <div ref={ref} className="grid" {...ROW_ATTR} style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>
         {items.map((item, i) => (
           <Card key={item.id} item={item} focusKey={gridCardKey(gridKey, i)} onPress={onPress} block="nearest"
-            onFocusItem={() => onFocusIndex?.(i)} />
+            onFocusItem={() => onFocusIndex?.(i)} mark={{ caption: true }} />
         ))}
       </div>
     </FocusContext.Provider>

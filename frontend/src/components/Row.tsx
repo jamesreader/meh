@@ -1,7 +1,8 @@
 import { FocusContext, useFocusable } from "@noriginmedia/norigin-spatial-navigation";
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 import type { MediaItem } from "../api/types";
-import { nudgeSlide, slideOffset } from "../nav/slide";
+import { ROW_ATTR } from "../nav/browse";
+import { nudgeSlide, slideOffset, slideTo } from "../nav/slide";
 import { Card, type CardVariant } from "./Card";
 import { Slide } from "./Slide";
 
@@ -22,9 +23,11 @@ export function cardKey(rowKey: string, item: MediaItem): string {
 
 /**
  * Cards added in front of (or taken from before) the one in view would slide it sideways under
- * him: keep the focused card, else the first one in view, where it was on screen.
+ * him: keep the focused card, else the first one in view, where it was on screen. A whole new
+ * list (another season) shares no card with the last: it shows from card `startAt` (the first,
+ * or the one the screen is about), not from wherever the last list was slid to.
  */
-function useScrollAnchor(track: React.RefObject<HTMLDivElement | null>, items: MediaItem[]): void {
+export function useScrollAnchor(track: React.RefObject<HTMLDivElement | null>, items: MediaItem[], startAt = 0): void {
   const was = useRef<{ ids: string[]; lefts: number[] } | null>(null);
   useLayoutEffect(() => {
     const el = track.current;
@@ -46,6 +49,10 @@ function useScrollAnchor(track: React.RefObject<HTMLDivElement | null>, items: M
       if (before >= 0 && now >= 0) {
         const shift = cards[now].offsetLeft - prev.lefts[before];
         if (shift) nudgeSlide(el, shift);
+      } else if (ids.length && !ids.some((i) => prev.ids.includes(i))) {
+        const card = cards[Math.min(startAt, cards.length - 1)];
+        const at = card.getBoundingClientRect().left - content.getBoundingClientRect().left;
+        slideTo(el, at - (el.clientWidth - card.offsetWidth) / 2, false); // clamped: the first stays first
       }
     }
     was.current = { ids, lefts: cards.map((c) => c.offsetLeft) };
@@ -65,7 +72,7 @@ export function Row({ rowKey, title, items, onPress, onFocusItem, variant, empty
 
   return (
     <FocusContext.Provider value={focusKey}>
-      <section ref={ref} className="row">
+      <section ref={ref} className="row" {...ROW_ATTR}>
         <h2>{title}</h2>
         <Slide ref={track} className={`row-track row-${variant ?? "poster"}`} axis="x">
           {children ??

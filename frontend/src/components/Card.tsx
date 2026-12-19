@@ -1,7 +1,6 @@
-import { useFocusable } from "@noriginmedia/norigin-spatial-navigation";
 import { useState } from "react";
 import type { MediaItem } from "../api/types";
-import { holdFocusedItem, scrollToFocus } from "../nav/focus";
+import { useTile } from "../nav/browse";
 import { clock } from "../util";
 import { isYouTubePlaceholder, youTubeFallback } from "./ytpic";
 
@@ -11,24 +10,23 @@ interface Props {
   item: MediaItem;
   focusKey: string;
   onPress: (item: MediaItem) => void;
+  /** Besides showing it at the top of the screen (useTile): a row loading more as focus nears its end. */
   onFocusItem?: (item: MediaItem) => void;
+  onArrowPress?: (direction: string) => boolean;
   variant?: CardVariant;
   /** Scroll so the focused card sits in the middle (rows) or just into view (grids). */
   block?: ScrollLogicalPosition;
   /** A playlist's marks: its place in the order, watched ones dimmed, a flag ("Up next"), one Plex
    *  doesn't have drawn as a ghost; with a caption (title, year) under a poster. */
   mark?: { n?: number; dim?: boolean; flag?: string | null; ghost?: boolean; caption?: boolean };
+  /** The lines under it, when not the usual ones (an episode: "3. Title", time left). */
+  caption?: { title: string; sub: string };
 }
 
-export function Card({ item, focusKey, onPress, onFocusItem, variant = "poster", block = "center", mark }: Props) {
-  const { ref, focused } = useFocusable<HTMLDivElement>({
-    focusKey,
-    onEnterPress: () => onPress(item),
-    onFocus: (layout) => {
-      holdFocusedItem(item, focusKey);
-      scrollToFocus(layout.node, block);
-      onFocusItem?.(item);
-    },
+export function Card({ item, focusKey, onPress, onFocusItem, onArrowPress, variant = "poster", block = "center", mark, caption }: Props) {
+  const { ref, focused } = useTile({
+    focusKey, onPress: () => onPress(item), hero: item, play: item, block, onArrowPress,
+    onFocus: () => onFocusItem?.(item),
   });
   const pic = variant === "landscape" ? item.still ?? item.poster : item.poster;
   // pictures that didn't load: YouTube's next size, then the title instead
@@ -41,19 +39,19 @@ export function Card({ item, focusKey, onPress, onFocusItem, variant = "poster",
   return (
     <div className={`card-wrap card-${variant}${mark?.dim ? " card-dim" : ""}${mark?.ghost ? " card-ghost" : ""}`}
       onClick={() => onPress(item)}>
-      <div ref={ref} className={`card${focused ? " focused" : ""}${mark?.flag ? " card-flagged" : ""}`} aria-label={item.title}>
+      <div ref={ref} className={`card${focused ? " focused" : ""}`} aria-label={item.title}>
         {img ? (
           <img src={img} alt="" loading="lazy" decoding="async" onError={() => fail(img)}
             onLoad={(e) => isYouTubePlaceholder(e.currentTarget) && fail(img)} />
         ) : (
-          <div className="card-placeholder">{item.title}</div>
+          <div className="card-placeholder">{caption?.title ?? item.title}</div>
         )}
         {item.progress > 0 && (
           <div className="card-progress">
             <div style={{ width: `${Math.round(item.progress * 100)}%` }} />
           </div>
         )}
-        {item.watched && <div className="card-badge" aria-label="watched">✓</div>}
+        {item.watched && !(item.progress > 0) && <div className="card-badge" aria-label="watched">✓</div>}
         {mark?.n != null && <div className="card-order">{mark.n}</div>}
         {mark?.flag && <div className="card-flag">{mark.flag}</div>}
         {mark?.ghost && <div className="card-ghost-note">Not in your library</div>}
@@ -62,16 +60,12 @@ export function Card({ item, focusKey, onPress, onFocusItem, variant = "poster",
           <div className="card-badge card-count" aria-label={`${unwatched} unwatched`}>{unwatched}</div>
         )}
       </div>
-      {mark?.caption && variant === "poster" && (
+      {(caption || variant === "landscape" || mark?.caption) && (
         <div className="card-caption">
-          <div className="card-caption-title">{item.title}</div>
-          <div className="card-caption-sub">{item.year ?? ""}</div>
-        </div>
-      )}
-      {variant === "landscape" && (
-        <div className="card-caption">
-          <div className="card-caption-title">{item.title}</div>
-          <div className="card-caption-sub">{item.type === "clip" ? item.extra_kind : item.subtitle.replace("  ", " · ")}</div>
+          <div className="card-caption-title">{caption?.title ?? item.title}</div>
+          <div className="card-caption-sub">
+            {caption?.sub ?? (variant === "poster" ? item.year ?? "" : item.type === "clip" ? item.extra_kind : item.subtitle.replace("  ", " · "))}
+          </div>
         </div>
       )}
     </div>

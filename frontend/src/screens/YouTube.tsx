@@ -7,17 +7,17 @@ import { Hero } from "../components/Hero";
 import { MainNav, MenuContext, menuItemKey } from "../components/MainNav";
 import { Row, cardKey } from "../components/Row";
 import { useCopy } from "../copy";
-import { scrollToFocus, useBackToMenu, useInitialFocus } from "../nav/focus";
+import { HeroProvider, itemOf, useBrowse, useTile } from "../nav/browse";
+import { useInitialFocus } from "../nav/focus";
 import { openItem, useNav } from "../nav/router";
 import { Slide } from "../components/Slide";
 import { SearchButton } from "../components/SearchButton";
 
 /** A Trailer Park channel: OK starts the trailers rolling. */
 export function ParkTile({ channel, focusKey, onPress }: { channel: TrailerChannel; focusKey: string; onPress: (c: TrailerChannel) => void }) {
-  const { ref, focused } = useFocusable<HTMLDivElement>({
-    focusKey,
-    onEnterPress: () => onPress(channel),
-    onFocus: (layout) => scrollToFocus(layout.node, "center"),
+  const { ref, focused } = useTile({
+    focusKey, onPress: () => onPress(channel),
+    hero: itemOf({ source: "youtube", id: focusKey, title: channel.title, subtitle: "Trailer Park", backdrop: channel.thumb ?? null }),
   });
   const [pic, setPic] = useState<"loading" | "shown" | "none">(channel.thumb ? "loading" : "none");
   return (
@@ -38,7 +38,7 @@ export function ParkTile({ channel, focusKey, onPress }: { channel: TrailerChann
 
 /** One of his channels or playlists: OK opens its videos. */
 function ListTile({ focusKey, title, detail, thumb, onPress }: { focusKey: string; title: string; detail?: string; thumb?: string | null; onPress: () => void }) {
-  const { ref, focused } = useFocusable<HTMLDivElement>({ focusKey, onEnterPress: onPress, onFocus: (l) => scrollToFocus(l.node, "center") });
+  const { ref, focused } = useTile({ focusKey, onPress, hero: itemOf({ source: "youtube", id: focusKey, title, subtitle: detail ?? "" }) });
   return (
     <div className="card-wrap yt-list-wrap" onClick={onPress}>
       <div ref={ref} className={`card yt-list${focused ? " focused" : ""}`} aria-label={title}>
@@ -61,13 +61,11 @@ export function YouTube({ sections, startPark }: { sections: Section[]; startPar
   const copy = useCopy();
   const [home, setHome] = useState<YouTubeHome | null>(null);
   const [failed, setFailed] = useState(false);
-  const [hero, setHero] = useState<MediaItem | undefined>();
   const { ref, focusKey } = useFocusable<HTMLDivElement>({ focusKey: "youtube", trackChildren: true });
   const version = useDataVersion();
   useEffect(() => {
     api.youtubeHome().then((h) => {
       setHome(h);
-      setHero((x) => x ?? h.rows[0]?.items[0]);
     }, () => setFailed(true));
   }, [version]);
 
@@ -79,14 +77,11 @@ export function YouTube({ sections, startPark }: { sections: Section[]; startPar
   const firstKey = first ? cardKey(first.id, first.items[0]) : home?.trailer_park[0] ? `park:${home.trailer_park[0].id}` : "topnav";
   useInitialFocus(home !== null || failed, firstKey);
   const menu = useContext(MenuContext);
-  useBackToMenu((key) => {
-    if (key.startsWith("park:")) return home?.trailer_park[0] ? `park:${home.trailer_park[0].id}` : null;
-    const row = rows.find((r) => r.items.some((it) => cardKey(r.id, it) === key));
-    return row ? cardKey(row.id, row.items[0]) : null;
-  }, menuItemKey(menu, "youtube"));
+  const { hero, setHero } = useBrowse(menuItemKey(menu, "youtube"), { first: first?.items[0] });
 
   return (
     <FocusContext.Provider value={focusKey}>
+      <HeroProvider value={setHero}>
       <div className="home youtube">
         <Backdrop url={hero?.backdrop} dim />
         <MainNav sections={sections} current="youtube" below={first ? firstKey : undefined} />
@@ -97,7 +92,7 @@ export function YouTube({ sections, startPark }: { sections: Section[]; startPar
           {home === null && !failed && <p className="row-empty">{copy("loading")}</p>}
           {rows.slice(0, lead).map((r) => (
             <Row key={r.id} rowKey={r.id} title={r.title} items={r.items} variant="landscape"
-              onPress={(it) => openItem(nav, it)} onFocusItem={setHero} />
+              onPress={(it) => openItem(nav, it)} />
           ))}
           {home && home.trailer_park.length > 0 && (
             <Row rowKey="park" title="Trailer Park" items={[]}>
@@ -106,7 +101,7 @@ export function YouTube({ sections, startPark }: { sections: Section[]; startPar
           )}
           {rows.slice(lead).map((r) => (
             <Row key={r.id} rowKey={r.id} title={r.title} items={r.items} variant="landscape"
-              onPress={(it) => openItem(nav, it)} onFocusItem={setHero} />
+              onPress={(it) => openItem(nav, it)} />
           ))}
           {home && home.channels.length > 0 && (
             <Row rowKey="yt-channels" title="Your channels" items={[]}>
@@ -132,6 +127,7 @@ export function YouTube({ sections, startPark }: { sections: Section[]; startPar
           )}
         </Slide>
       </div>
+      </HeroProvider>
     </FocusContext.Provider>
   );
 }
@@ -141,27 +137,29 @@ export function Channel({ id, title }: { id: string; title: string }) {
   const nav = useNav();
   const copy = useCopy();
   const [items, setItems] = useState<MediaItem[] | null>(null);
-  const [hero, setHero] = useState<MediaItem | undefined>();
+  const [focusedHero, setHero] = useState<MediaItem | undefined>();
+  const hero = focusedHero ?? items?.[0];
   const { ref, focusKey } = useFocusable<HTMLDivElement>({ focusKey: "channel", trackChildren: true });
   useEffect(() => {
     api.youtubeChannel(id).then((r) => {
       setItems(r.items);
-      setHero(r.items[0]);
     }, () => setItems([]));
   }, [id]);
   useInitialFocus(items !== null, items?.[0] ? cardKey("chan", items[0]) : "channel");
   return (
     <FocusContext.Provider value={focusKey}>
+      <HeroProvider value={setHero}>
       <div className="home youtube">
         <Backdrop url={hero?.backdrop} dim />
         <div className="title-kicker channel-kicker">{id.startsWith("UC") ? "YouTube channel" : "YouTube playlist"}</div>
-        <Hero item={hero ? { ...hero, title: hero.title } : undefined} />
+        <Hero item={hero} />
         <Slide ref={ref} className="rows" axis="y">
           {items === null && <p className="row-empty">{copy("loading")}</p>}
           {items && <Row rowKey="chan" title={title} items={items} variant="landscape" empty={copy("emptyRow")}
-            onPress={(it) => openItem(nav, it)} onFocusItem={setHero} />}
+            onPress={(it) => openItem(nav, it)} />}
         </Slide>
       </div>
+      </HeroProvider>
     </FocusContext.Provider>
   );
 }

@@ -8,17 +8,17 @@ import { MainNav, MenuContext, menuItemKey } from "../components/MainNav";
 import { Row, cardKey } from "../components/Row";
 import { Slide } from "../components/Slide";
 import { useCopy } from "../copy";
-import { scrollToFocus, useBackToMenu, useInitialFocus } from "../nav/focus";
+import { HeroProvider, itemOf, useBrowse, useTile } from "../nav/browse";
+import { useInitialFocus } from "../nav/focus";
 import { SearchButton } from "../components/SearchButton";
 
 const BIG_PICTURE = "steam:bigpicture";
 
 /** Steam's Big Picture: the store, his whole library, friends, Steam's settings. */
 function BigPictureTile({ onPress }: { onPress: () => void }) {
-  const { ref, focused } = useFocusable<HTMLDivElement>({
-    focusKey: BIG_PICTURE,
-    onEnterPress: onPress,
-    onFocus: (layout) => scrollToFocus(layout.node, "center"),
+  const { ref, focused } = useTile({
+    focusKey: BIG_PICTURE, onPress,
+    hero: itemOf({ source: "steam", id: BIG_PICTURE, title: "Big Picture", subtitle: "Steam · the store, your whole library, friends" }),
   });
   return (
     <div className="card-wrap card-landscape" onClick={onPress}>
@@ -57,14 +57,17 @@ export function Games({ sections, openSteam, toast }: { sections: Section[]; ope
   const copy = useCopy();
   const [games, setGames] = useState<SteamGames | null>(null);
   const [failed, setFailed] = useState(false);
-  const [hero, setHero] = useState<MediaItem | undefined>();
   const { ref, focusKey } = useFocusable<HTMLDivElement>({ focusKey: "games", trackChildren: true });
 
+  const items = games?.items ?? [];
+  const hosts = games?.hosts ?? [];
+  const menu = useContext(MenuContext);
+  const { hero, setHero } = useBrowse(menuItemKey(menu, "games"), { first: items[0] ?? hosts[0]?.items[0] });
   const load = useCallback(() => {
     api.steamGames().then((g) => {
       setGames(g);
       const all = [...g.items, ...(g.hosts ?? []).flatMap((pc) => pc.items)];
-      setHero((h) => (h ? all.find((it) => it.id === h.id) ?? all[0] : all[0]));
+      setHero((h) => h && all.find((it) => it.id === h.id)); // played just now: its "Played" line, fresh
     }, () => setFailed(true));
   }, []);
   useEffect(load, [load]);
@@ -75,15 +78,12 @@ export function Games({ sections, openSteam, toast }: { sections: Section[]; ope
 
   const play = (it: MediaItem) => playGame(it, toast);
 
-  const items = games?.items ?? [];
-  const hosts = games?.hosts ?? [];
   const first = items[0] ? cardKey("games", items[0]) : hosts[0] ? cardKey(`pc:${hosts[0].id}`, hosts[0].items[0]) : BIG_PICTURE;
   useInitialFocus(games !== null || failed, first);
-  const menu = useContext(MenuContext);
-  useBackToMenu(() => first, menuItemKey(menu, "games"));
 
   return (
     <FocusContext.Provider value={focusKey}>
+      <HeroProvider value={setHero}>
       <div className="home games">
         <Backdrop url={hero?.backdrop} dim />
         <MainNav sections={sections} current="games" below={first} />
@@ -93,11 +93,11 @@ export function Games({ sections, openSteam, toast }: { sections: Section[]; ope
           {failed && <p className="row-empty">{copy("error")}</p>}
           {games === null && !failed && <p className="row-empty">{copy("loading")}</p>}
           {items.length > 0 && (
-            <Row rowKey="games" title="Your games" items={items} onPress={play} onFocusItem={setHero} />
+            <Row rowKey="games" title="Your games" items={items} onPress={play} />
           )}
           {hosts.map((pc) => (
             <Row key={pc.id} rowKey={`pc:${pc.id}`} title={pc.online ? `Stream from ${pc.hostname}` : `On ${pc.hostname} (off)`}
-              items={pc.items} onPress={play} onFocusItem={setHero} />
+              items={pc.items} onPress={play} />
           ))}
           {games && items.length === 0 && hosts.length === 0 && (
             <p className="row-empty">
@@ -111,6 +111,7 @@ export function Games({ sections, openSteam, toast }: { sections: Section[]; ope
           </Row>
         </Slide>
       </div>
+      </HeroProvider>
     </FocusContext.Provider>
   );
 }

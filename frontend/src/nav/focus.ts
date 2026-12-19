@@ -48,23 +48,36 @@ export function scrollToFocus(node: HTMLElement, block: ScrollLogicalPosition = 
 /** The main menu's items (top bar tabs, side menu entries). */
 export const isMenuKey = (key: string | undefined): boolean => !!key && /^(tab|side):/.test(key);
 
+/** The first tile of the row (or grid) holding the tile `key` (see useTile, ROW_ATTR). */
+export function rowStart(key: string): string | null {
+  const tile = document.querySelector(`[data-tile="${CSS.escape(key)}"]`);
+  return tile?.closest("[data-row]")?.querySelector<HTMLElement>("[data-tile]")?.dataset.tile ?? null;
+}
+
 /**
- * Back on a browse screen, like Plex: from deep in a row (or grid), first to the start of it;
- * from the start, up to this screen's menu item; from the menu, on to the next handler (App:
- * Home from a library, nothing on Home). `startOf` names the first item of whatever holds `key`.
+ * Back on a browse screen, like Plex: from deep in a row (or grid), first to the start of it; from
+ * a row's start, to the screen's `top` if it has one (Search's keyboard); then up to this screen's
+ * menu item (the screen slides back to its top, and `onMenu` runs); from the menu, on to the next
+ * handler (App: Home from a library, nothing on Home). Which row a tile is in comes from the page
+ * itself (rowStart), so every row on every screen works the same.
  */
-export function useBackToMenu(startOf: (key: string) => string | null, menuKey: string, toTop?: () => void): void {
+export function useBackToMenu(menuKey: string, { top, toTop, onMenu }: { top?: string; toTop?: () => void; onMenu?: () => void } = {}): void {
   useBack(() => {
     const key = getCurrentFocusKey();
     if (!key || isMenuKey(key)) return false;
-    const start = startOf(key);
+    const start = rowStart(key);
     if (start && start !== key && doesFocusableExist(start)) {
       setFocus(start);
       toTop?.(); // the whole way up, header and all, not just far enough to show the first title
       return;
     }
+    if (start && top && doesFocusableExist(top)) {
+      setFocus(top);
+      return;
+    }
     if (!doesFocusableExist(menuKey)) return false;
     setFocus(menuKey);
+    onMenu?.();
     // back on the menu: the screen slides back to its top, hero and first row in view (James)
     for (const el of document.querySelectorAll<HTMLElement>('[data-slide="y"]')) if (el.offsetParent) slideTo(el, 0);
   });

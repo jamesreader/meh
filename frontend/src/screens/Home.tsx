@@ -7,7 +7,8 @@ import { Row, cardKey } from "../components/Row";
 import { Backdrop } from "../components/Backdrop";
 import { MainNav, MenuContext, menuItemKey } from "../components/MainNav";
 import { useCopy } from "../copy";
-import { useBackToMenu, useInitialFocus, useKeepFocus } from "../nav/focus";
+import { HeroProvider, useBrowse } from "../nav/browse";
+import { useInitialFocus, useKeepFocus } from "../nav/focus";
 import { openItem, routeFor, useNav } from "../nav/router";
 import { Slide } from "../components/Slide";
 
@@ -35,7 +36,6 @@ export function Home({ sections }: { sections: Section[] }) {
   const copy = useCopy();
   const [hubs, setHubs] = useState<Hub[] | null>(null);
   const [failed, setFailed] = useState(false);
-  const [hero, setHero] = useState<MediaItem | undefined>();
   const { ref, focusKey } = useFocusable<HTMLDivElement>({ focusKey: "home", trackChildren: true });
 
   const version = useDataVersion();
@@ -43,7 +43,6 @@ export function Home({ sections }: { sections: Section[] }) {
     const quiet = lastDataChange() === "library";
     api.home().then((r) => {
       setHubs((old) => (quiet && old ? mergeHubs(old, r.hubs) : r.hubs));
-      setHero((h) => h ?? r.hubs[0]?.items[0]);
     }, () => setFailed(true));
   }, [version]); // reload after playback (Continue Watching moves), and quietly when Plex gets something
 
@@ -78,7 +77,6 @@ export function Home({ sections }: { sections: Section[] }) {
     }, () => undefined).finally(() => loading.current.delete(hub.id));
   };
   const onFocusItem = (hub: Hub, item: MediaItem) => {
-    setHero(item);
     if (hub.items.length - hub.items.findIndex((it) => it.id === item.id) <= NEAR_END) loadMore(hub);
   };
 
@@ -87,15 +85,13 @@ export function Home({ sections }: { sections: Section[] }) {
   useInitialFocus(hubs !== null, homeFocus);
   useKeepFocus(hubs, homeFocus);
   const open = (item: MediaItem) => nav.push(routeFor(item));
-  // Back: to the start of the row, then up to Home in the menu.
+  // Back: to the start of the row, then up to Home in the menu; the hero follows focus
   const menu = useContext(MenuContext);
-  useBackToMenu((key) => {
-    const hub = [...(hubs ?? []), ...lists].find((h) => h.items.some((it) => cardKey(h.id, it) === key));
-    return hub ? cardKey(hub.id, hub.items[0]) : null;
-  }, menuItemKey(menu, "home"));
+  const { hero, setHero } = useBrowse(menuItemKey(menu, "home"), { first: first?.items[0] });
 
   return (
     <FocusContext.Provider value={focusKey}>
+      <HeroProvider value={setHero}>
       <div className="home">
         <Backdrop url={hero?.backdrop} />
         <MainNav sections={sections} current="home" />
@@ -112,14 +108,14 @@ export function Home({ sections }: { sections: Section[] }) {
                 empty={copy("emptyRow")} />
               {i === 0 && lists.map((l) => (
                 <Row key={l.id} rowKey={l.id} title={l.title} items={l.items} variant="landscape"
-                  onPress={(it) => openItem(nav, it)} onFocusItem={setHero} />
+                  onPress={(it) => openItem(nav, it)} />
               ))}
             </Fragment>
           ))}
-          {yt && <Row rowKey={yt.id} title={yt.title} items={yt.items} variant="landscape" onPress={(it) => openItem(nav, it)}
-            onFocusItem={setHero} />}
+          {yt && <Row rowKey={yt.id} title={yt.title} items={yt.items} variant="landscape" onPress={(it) => openItem(nav, it)} />}
         </Slide>
       </div>
+      </HeroProvider>
     </FocusContext.Provider>
   );
 }

@@ -57,7 +57,10 @@ export function Franchise({ id, title, onPlay }: Props) {
   const meta = [
     `${d.films.length} films`,
     d.years ? (d.years[0] === d.years[1] ? String(d.years[0]) : `${d.years[0]}–${d.years[1]}`) : null,
-    d.in_library ? `${d.watched} of ${d.in_library} watched` : "none in your library",
+    // "4 films · 3 of 3 watched" read like a miscount: say which ones he has
+    !d.in_library ? "none in your library"
+      : d.in_library < d.films.length ? `${d.in_library} in your library, ${d.watched === d.in_library ? "all" : d.watched} watched`
+      : `${d.watched} of ${d.films.length} watched`,
   ].filter(Boolean) as string[];
   const open = (x: MediaItem) => nav.push(routeFor(x));
 
@@ -75,7 +78,7 @@ export function Franchise({ id, title, onPlay }: Props) {
               <div className="actions">
                 {next && (
                   <Button focusKey="fr:act:primary" primary icon="play" onPress={() => onPlay(next, resume)}>
-                    {resume ? `Resume ${next.title}` : d.next_reason === "again" ? `Start over with ${next.title}` : `Play ${next.title}`}
+                    {resume ? "Resume" : "Play"}{/* which film: the line under it */}
                   </Button>
                 )}
                 {next && resume && (

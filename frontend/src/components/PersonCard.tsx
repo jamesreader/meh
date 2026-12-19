@@ -1,17 +1,12 @@
-import { useFocusable } from "@noriginmedia/norigin-spatial-navigation";
 import type { Person } from "../api/types";
-import { scrollToFocus } from "../nav/focus";
+import { useTile } from "../nav/browse";
 
 function initials(name: string): string {
   return name.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]).join("").toUpperCase();
 }
 
 export function PersonCard({ person, focusKey, onPress }: { person: Person; focusKey: string; onPress: (p: Person) => void }) {
-  const { ref, focused } = useFocusable<HTMLDivElement>({
-    focusKey,
-    onEnterPress: () => onPress(person),
-    onFocus: (layout) => scrollToFocus(layout.node, "center"),
-  });
+  const { ref, focused } = useTile({ focusKey, onPress: () => onPress(person) });
   return (
     <div ref={ref} className={`person-card${focused ? " focused" : ""}`} onClick={() => onPress(person)}>
       <div className="person-photo">
