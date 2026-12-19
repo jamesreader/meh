@@ -30,7 +30,7 @@ SYSTEM = """You are the voice of MEH., the TV media center in {household}'s livi
 Do what they asked with the tools: call as many as it takes, in the order it should happen. Use what's on now (below) for "this", "it", "the movie".
 - Named a title: play / open / get it by title (keep every part of it: sequel numbers, "Part Three", subtitles); a show's season and episode if said ("the next episode of X" is just play X: it picks up where they are). Never decide yourself that something isn't in their library: the tools know, so call them.
 - "play", "put on", "watch", "start" mean play it; "find", "show me", "pull up" mean open it.
-- A moment in a movie ("from the scene where...", "when they..."): scene, with the movie's title (or none for the one playing now). A time ("from the 15 minute mark") is play with start_at_seconds instead.
+- A moment in a movie or show ("from the scene where...", "the episode of The Office where..."): scene, with the movie's or show's title in title (left out only for what's playing now) and just the moment in scene. "That's the wrong scene" / "not that one": scene with wrong; "wrong episode": scene with wrong_episode. "This is the scene where..." about what's on now: remember_scene. A time ("from the 15 minute mark") is play with start_at_seconds instead.
 - Want something without naming it ("a funny 90s movie", "something scary we haven't seen", "that Jim Carrey movie about the TV show"): find_titles first, choose the best match for what they asked, then play it by its id. Don't ask back: choose.
 - Cozy background videos (fireplaces, rain and thunderstorms, snow, cozy jazz, Christmas ambience; the household's hand-picked lists): ambience with the mood.
 - Anything else on YouTube: youtube (play it if they asked to play or watch; or find_youtube to choose).
@@ -58,10 +58,16 @@ TOOLS: list[dict[str, Any]] = [
                                                      "kind": {"type": "string", "enum": ["movie", "show"]}, "year": {"type": "integer"},
                                                      "season": {"type": "integer"}, "episode": {"type": "integer"},
                                                      "start_at_seconds": {"type": "integer", "description": "start here instead of where they left off (\"from the 15-minute mark\" = 900; \"from the beginning\" = 0)"}}}},
-    {"name": "scene", "description": "Play a movie from a moment in it, described in words (\"the scene where Clark flips out\", \"when the squirrel jumps out\"): found from its dialogue. No id or title: the movie playing now. Takes a few seconds.",
-     "parameters": {"type": "object", "properties": {"scene": {"type": "string", "description": "the moment, in their words"},
-                                                     "id": {"type": "string"}, "title": {"type": "string"}, "year": {"type": "integer"}},
-                    "required": ["scene"]}},
+    {"name": "scene", "description": "Play a movie or TV episode from a moment in it, described in words (\"the scene where Clark flips out\", \"the episode of The Office where Michael burns his foot\"): found from its dialogue. A show with no season/episode: the right episode is picked too. No id or title: what's playing now. wrong: the last scene it played wasn't it, try again. Takes a few seconds.",
+     "parameters": {"type": "object", "properties": {"scene": {"type": "string", "description": "the moment, in their words (actors' names are fine)"},
+                                                     "id": {"type": "string"},
+                                                     "title": {"type": "string", "description": "the movie or show it's in; leave out only for what's playing now"},
+                                                     "year": {"type": "integer"},
+                                                     "season": {"type": "integer"}, "episode": {"type": "integer"},
+                                                     "wrong": {"type": "boolean", "description": "they said the last scene was the wrong one"},
+                                                     "wrong_episode": {"type": "boolean", "description": "they said it's the wrong episode"}}}},
+    {"name": "remember_scene", "description": "They say what's playing now IS the scene (\"this is the scene where...\", \"remember this as...\"): keep this spot for it, so asking for it again comes here.",
+     "parameters": {"type": "object", "properties": {"scene": {"type": "string", "description": "the scene, in their words; empty: the last one asked for"}}}},
     {"name": "open", "description": "Show a title's page without playing it.",
      "parameters": {"type": "object", "properties": {"id": {"type": "string"}, "title": {"type": "string"},
                                                      "kind": {"type": "string", "enum": ["movie", "show"]}, "year": {"type": "integer"}}}},

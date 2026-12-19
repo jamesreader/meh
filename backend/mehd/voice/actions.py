@@ -11,6 +11,7 @@ from typing import Any
 from ..playback import Cancelled
 from ..player.mpv import MpvError
 from ..reclinarr.service import best_match
+from ..scenes import about
 from ..titles import TitleKey
 from .agent import clock, now_line
 from .intent import rules
@@ -362,29 +363,93 @@ class VoiceActions:
         }.get(state or "", f"{name}.")
         return {"reply": reply, "go": {"name": "title", "id": found["key"]}}
 
+    async def _scenes_in(self, i: dict[str, Any], scene: str) -> list[dict[str, Any]]:
+        """What the scene may be in, likeliest first: [{id, title, year, kind}]. An id, a title (a
+        movie; or a show: the episode said, or up to 3 the LLM thinks likely), or with neither,
+        what's playing."""
+        server, scenes = self.d.server, self.d.scenes
+        t = await self._by_id(i["id"]) if i.get("id") else await self._library(i) if i.get("title") else None
+        if t is None and not i.get("id") and not i.get("title") and (s := self._session()) and s.item:
+            if s.item.get("source") != "youtube":
+                t = await self._by_id(s.rating_key)
+        if t is None or t["kind"] not in ("show", "movie", "episode"):
+            return []
+        if t["kind"] == "show":
+            eps = await server.all_leaves(t["id"])
+            if i.get("season") is not None and i.get("episode") is not None:
+                said = up_next(eps, i.get("season"), i.get("episode"))
+                picks = [said] if said else []
+            else:
+                picks = await scenes.pick_episodes(t["title"], eps, scene)
+            return [{"id": str(e["ratingKey"]), "kind": "episode", "year": None,
+                     "title": f"{t['title']} season {e.get('parentIndex')} episode {e.get('index')}"} for e in picks]
+        if t["kind"] == "episode":
+            meta = await server.metadata(t["id"]) or {}
+            t["title"] = f"{meta.get('grandparentTitle')} season {meta.get('parentIndex')} episode {meta.get('index')}"
+        return [t]
+
+    async def _find_in(self, t: dict[str, Any], scene: str, tried: list[float], maybe_not_here: bool) -> dict[str, Any] | str:
+        """Where the scene is in `t` ({at, line}), or why not (a reply)."""
+        scenes, server = self.d.scenes, self.d.server
+        cues = await scenes.dialogue(server, t["id"], getattr(self.d.reclinarr, "arrs", None) or {})
+        if not cues:
+            return f"{_name(t)} has no subtitles to search, so I can't find scenes in it."
+        meta = await server.metadata(t["id"]) or {}
+        if meta.get("grandparentRatingKey"):  # an episode: the show's cast too
+            show = await server.metadata(str(meta["grandparentRatingKey"])) or {}
+            meta = {**meta, "Role": (meta.get("Role") or []) + (show.get("Role") or [])}
+        found = await scenes.find(cues, t["title"], t.get("year"), scene, about(meta), tried, maybe_not_here)
+        return found or f"Couldn't find that scene in {_name(t)}."
+
     async def do_scene(self, i, heard):
-        """A movie from a moment in it: its dialogue (subtitles), read by the LLM (scenes.py)."""
+        """A moment in a movie or episode, from its dialogue (scenes.py). wrong: the last pick
+        wasn't it, look again in the same one; wrong_episode: try the next likely episode."""
         scenes, server = getattr(self.d, "scenes", None), self.d.server
         if scenes is None or server is None:
             return {"reply": "Scene search isn't set up.", "go": None}
-        t = await self._by_id(i["id"]) if i.get("id") else await self._library(i) if i.get("title") else None
-        if t is None and not i.get("id") and not i.get("title") and (s := self._session()) and s.item:
-            it = s.item
-            if it.get("source") != "youtube":
-                t = {"id": str(it.get("id")), "title": it.get("title"), "year": it.get("year"), "kind": it.get("type")}
-        if t is None:
-            return {"reply": f"Couldn't find {i.get('title') or 'which movie'}.", "go": None}
-        if t.get("kind") != "movie":
-            return {"reply": "Scenes work in movies for now.", "go": {"name": "title", "id": t["id"]}}
-        radarr = (getattr(self.d.reclinarr, "arrs", None) or {}).get("movie")
-        cues = await scenes.dialogue(server, t["id"], radarr)
-        if not cues:
-            return {"reply": f"{_name(t)} has no subtitles to search, so I can't find scenes in it.", "go": None}
-        found = await scenes.find(cues, t["title"], t.get("year"), str(i.get("scene") or heard))
-        if found is None:
-            return {"reply": f"Couldn't find that scene in {_name(t)}.", "go": None}
-        await self.d.play(t["id"], resume=True, at_ms=int(found["at"] * 1000))
-        return {"reply": f"{_name(t)} from {clock(int(found['at'] * 1000))}: “{found['line']}”", "go": None}
+        last = getattr(self, "_last_scene", None)
+        if (i.get("wrong") or i.get("wrong_episode")) and last:
+            scene = i.get("scene") or last["scene"]
+            if i.get("wrong_episode"):
+                if not last["others"]:
+                    return {"reply": "I don't have another episode in mind. Say which season and episode.", "go": None}
+                options, tried = last["others"], []
+            else:
+                options, tried = [last["in"]] + last["others"], last["tried"]
+        else:
+            scene = str(i.get("scene") or heard)
+            options, tried = await self._scenes_in(i, scene), []
+        if not options:
+            return {"reply": f"Couldn't find {i.get('title') or 'which one you mean'}.", "go": None}
+        reply = ""
+        for n, t in enumerate(options):
+            at = None if tried else scenes.moments.find(t["id"], scene)
+            if at is not None:
+                found: dict[str, Any] | str = {"at": at, "line": ""}
+            else:
+                found = await self._find_in(t, scene, tried if n == 0 else [], len(options) > 1 and n < len(options) - 1)
+            if isinstance(found, dict):
+                self._last_scene = {"in": t, "scene": scene, "tried": (tried if n == 0 else []) + [found["at"]], "others": options[n + 1:]}
+                await self.d.play(t["id"], resume=True, at_ms=int(found["at"] * 1000))
+                return {"reply": f"{_name(t)} from {clock(int(found['at'] * 1000))}" + (f": “{found['line']}”" if found["line"] else "."), "go": None}
+            reply = reply or found
+        if len(options) > 1:
+            return {"reply": f"Couldn't find that scene in {', '.join(_name(t) for t in options)}.", "go": None}
+        return {"reply": reply, "go": None}
+
+    async def do_remember_scene(self, i, heard):
+        """"This is the scene where...": the spot playing now, kept for that scene (and the last
+        scene asked for, when no scene is said)."""
+        s = self._session()
+        last = getattr(self, "_last_scene", None)
+        scene = i.get("scene") or (last or {}).get("scene")
+        if s is None or not s.rating_key or (s.item or {}).get("source") == "youtube":
+            return {"reply": "Nothing's playing to remember.", "go": None}
+        if not scene:
+            return {"reply": "Which scene is this?", "go": None}
+        at = max(0.0, s.snapshot()["position_ms"] / 1000 - 5)
+        self.d.scenes.moments.remember(str(s.rating_key), scene, at)
+        return {"reply": f"Got it: “{scene}” is at {clock(int(at * 1000))}.", "go": None}
 
     async def do_open(self, i, heard):
         if i.get("id") and (t := await self._by_id(i["id"])):

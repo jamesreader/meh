@@ -1,4 +1,6 @@
-"""Scenes: "play Christmas Vacation from the scene where Clark flips out" (James, 2026-12-19).
+"""Scenes: "play Christmas Vacation from the scene where Clark flips out" (James, 2026-12-19), in a
+movie or a TV episode ("the episode of The Office where Michael burns his foot": the LLM picks the
+episode from the show's episode summaries first).
 
 The movie's dialogue, with times, comes from its English text subtitles; the local LLM reads it,
 with what it knows of the movie, and says where the scene starts. Plex hands over a subtitle
@@ -7,6 +9,10 @@ the file takes minutes over the network share; so when there's no file beside it
 downloads one (a few seconds), Plex picks it up, and the dialogue is kept here for next time.
 Bazarr also fetches text subtitles on its own for every movie whose only English ones are
 pictures (PGS/VobSub, which carry no text): its ignore_pgs_subs and ignore_vobsub_subs settings.
+
+Corrections: a wrong pick can be asked again ("not that one": the tried times are ruled out), and
+the right spot remembered ("this is the scene where..."): remembered moments are kept per title
+(state/moments.json) and win over the LLM when the same scene is asked for again.
 """
 
 import asyncio
@@ -127,6 +133,15 @@ def english_text_file(meta: dict[str, Any]) -> dict[str, Any] | None:
     return found[0] if found else None
 
 
+def about(meta: dict[str, Any]) -> str:
+    """The plot and who plays whom, for the LLM, from Plex's metadata."""
+    cast = ", ".join(f"{r['tag']} as {r['role']}" if r.get("role") else r["tag"]
+                     for r in (meta.get("Role") or [])[:12] if r.get("tag"))
+    show = meta.get("grandparentTitle")
+    where = f"An episode of {show}, season {meta.get('parentIndex')} episode {meta.get('index')}: “{meta.get('title')}”.\n" if show else ""
+    return where + (f"Plot: {meta['summary'][:600]}\n" if meta.get("summary") else "") + (f"Cast: {cast}." if cast else "")
+
+
 def part_id(meta: dict[str, Any]) -> str:
     for media in meta.get("Media", []):
         for part in media.get("Part", []):
@@ -141,25 +156,133 @@ def tmdb_id(meta: dict[str, Any]) -> str | None:
     return None
 
 
+def tvdb_id(meta: dict[str, Any]) -> str | None:
+    for g in meta.get("Guid", []):
+        if str(g.get("id", "")).startswith("tvdb://"):
+            return g["id"].split("://", 1)[1]
+    return None
+
+
+def similar(a: str, b: str) -> float:
+    """How alike two descriptions of a scene are, by their words ("the scene where Hackman kills
+    DiCaprio" and "where hackman kills di caprio")."""
+    stop = {"the", "a", "an", "scene", "where", "when", "part", "bit", "moment", "one", "that", "of", "in", "and"}
+
+    def words(t: str) -> set[str]:
+        return {w for w in re.findall(r"[a-z0-9]+", re.sub(r"\b(di|de|mc|van) (?=[a-z])", r"\1", t.lower())) if w not in stop}
+    x, y = words(a), words(b)
+    return len(x & y) / len(x | y) if x and y else 0.0
+
+
+def episode_named(episodes: list[dict[str, Any]], said: dict[str, Any]) -> dict[str, Any] | None:
+    """The episode the LLM named: by its title (which it recalls better than numbers), else by
+    season and episode."""
+    title = str(said.get("title") or "")
+    if title:
+        def close(e: dict[str, Any]) -> float:
+            return SequenceMatcher(None, title.lower(), str(e.get("title") or "").lower()).ratio()
+        best = max(episodes, key=close, default=None)
+        if best is not None and close(best) >= 0.85:
+            return best
+    return next((e for e in episodes if e.get("parentIndex") == said.get("season") and e.get("index") == said.get("episode")), None)
+
+
+class Moments:
+    """Spots someone said were the scene ("this is the scene where..."), per title."""
+
+    def __init__(self, path: Path):
+        self.path = path
+
+    def _all(self) -> dict[str, list[dict[str, Any]]]:
+        try:
+            return json.loads(self.path.read_text())
+        except (OSError, ValueError):
+            return {}
+
+    def remember(self, rk: str, scene: str, at: float) -> None:
+        d = self._all()
+        kept = [m for m in d.get(rk, []) if similar(m["scene"], scene) < 0.6]
+        d[rk] = kept + [{"scene": scene, "at": at}]
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(d, indent=1))
+        tmp.replace(self.path)
+
+    def find(self, rk: str, scene: str) -> float | None:
+        best = max(self._all().get(rk, []), key=lambda m: similar(m["scene"], scene), default=None)
+        return best["at"] if best and similar(best["scene"], scene) >= 0.5 else None
+
+
 class Bazarr:
     def __init__(self, http: httpx.AsyncClient, url: str, key: str):
         self.http, self.url, self.key = http, url.rstrip("/"), key
 
+    async def _patch(self, path: str, **params: Any) -> None:
+        r = await self.http.patch(f"{self.url}/api/{path}", headers={"X-API-KEY": self.key}, timeout=30,
+                                  params={**params, "language": "en", "forced": "False", "hi": "False"})
+        r.raise_for_status()
+
     async def download(self, radarr_id: int) -> None:
         """Have Bazarr find and save English subtitles for this movie, beside its file."""
-        r = await self.http.patch(f"{self.url}/api/movies/subtitles", headers={"X-API-KEY": self.key}, timeout=30,
-                                  params={"radarrid": radarr_id, "language": "en", "forced": "False", "hi": "False"})
-        r.raise_for_status()
+        await self._patch("movies/subtitles", radarrid=radarr_id)
+
+    async def download_episode(self, series_id: int, episode_id: int) -> None:
+        """The same for one episode (Sonarr's ids)."""
+        await self._patch("episodes/subtitles", seriesid=series_id, episodeid=episode_id)
 
 
 class Scenes:
     def __init__(self, http: httpx.AsyncClient, cache_dir: Path, llm_url: str | None, llm_model: str = "default",
-                 bazarr: Bazarr | None = None, wait_s: float = 45.0):
+                 bazarr: Bazarr | None = None, wait_s: float = 45.0, moments: Moments | None = None):
         self.http, self.cache_dir = http, cache_dir
         self.llm_url, self.llm_model, self.bazarr, self.wait_s = llm_url, llm_model, bazarr, wait_s
+        self.moments = moments or Moments(cache_dir / "moments.json")
 
-    async def dialogue(self, server: Any, rk: str, radarr: Any = None) -> list[tuple[float, str]] | None:
-        """The movie's dialogue with times: kept, or from Plex, or fetched by Bazarr first."""
+    async def pick_episodes(self, show: str, episodes: list[dict[str, Any]], scene: str) -> list[dict[str, Any]]:
+        """The episodes of `show` most likely to have the scene, likeliest first (up to 3), from
+        what the LLM knows of the show and Plex's episode titles and summaries."""
+        if not self.llm_url or not episodes:
+            return []
+        listing = "\n".join(f"S{e.get('parentIndex')}E{e.get('index')} “{e.get('title')}”: {(e.get('summary') or '')[:220]}"
+                             for e in episodes)[:MAX_CHARS]
+        said = await ask_json(self.http, self.llm_url, self.llm_model, max_tokens=150, timeout=90, prompt=(
+            f"Which episode of {show} has this: “{scene}”?\n"
+            "First recall it from what you know about the show (a famous line or moment: its episode title), then "
+            "check the summaries below. If you're not sure, give your best guess.\n"
+            'Answer only with JSON: {"episodes": [{"title": "the episode\'s title", "season": n, "episode": n}, ...]}, '
+            "the likeliest first, up to 3.\n\n"
+            f"The episodes they have, each with its summary:\n{listing}")) or {}
+        picks = said.get("episodes") if isinstance(said.get("episodes"), list) else [said]
+        out: list[dict[str, Any]] = []
+        for p in picks[:3]:
+            e = episode_named(episodes, p) if isinstance(p, dict) else None
+            if e is not None and e not in out:
+                out.append(e)
+        return out
+
+    async def _ask_bazarr(self, server: Any, meta: dict[str, Any], arrs: dict[str, Any]) -> bool:
+        """Bazarr, for this movie (by Radarr's id) or episode (by Sonarr's): True if asked."""
+        if self.bazarr is None:
+            return False
+        if meta.get("type") == "movie" and arrs.get("movie") and (tmdb := tmdb_id(meta)):
+            movie = await arrs["movie"].have(tmdb)
+            if movie:
+                await self.bazarr.download(movie["id"])
+                return True
+        if meta.get("type") == "episode" and arrs.get("show") and meta.get("grandparentRatingKey"):
+            show = await server.metadata(str(meta["grandparentRatingKey"])) or {}
+            series = await arrs["show"].have(tvdb) if (tvdb := tvdb_id(show)) else None
+            if series:
+                ep = next((e for e in await arrs["show"].episodes(series["id"])
+                           if e.get("seasonNumber") == meta.get("parentIndex") and e.get("episodeNumber") == meta.get("index")), None)
+                if ep:
+                    await self.bazarr.download_episode(series["id"], ep["id"])
+                    return True
+        return False
+
+    async def dialogue(self, server: Any, rk: str, arrs: dict[str, Any] | None = None) -> list[tuple[float, str]] | None:
+        """A movie's or episode's dialogue with times: kept, or from Plex, or fetched by Bazarr
+        first. `arrs`: Radarr/Sonarr by kind ("movie", "show"), to find Bazarr's ids."""
         meta = await server.metadata(rk)
         if not meta:
             return None
@@ -167,18 +290,15 @@ class Scenes:
         if cache.exists():
             return [tuple(c) for c in json.loads(cache.read_text())]  # type: ignore[misc]
         st = english_text_file(meta)
-        if st is None and self.bazarr is not None and radarr is not None and (tmdb := tmdb_id(meta)):
-            movie = await radarr.have(tmdb)
-            if movie:
-                log.info("scenes: no text subtitles for %s; asking Bazarr", meta.get("title"))
-                await self.bazarr.download(movie["id"])
-                loop = asyncio.get_running_loop()
-                until = loop.time() + self.wait_s
-                while st is None and loop.time() < until:
-                    await asyncio.sleep(3)
-                    await server.refresh_item(rk)
-                    await asyncio.sleep(2)
-                    st = english_text_file(await server.metadata(rk) or {})
+        if st is None and await self._ask_bazarr(server, meta, arrs or {}):
+            log.info("scenes: no text subtitles for %s; asked Bazarr", meta.get("title"))
+            loop = asyncio.get_running_loop()
+            until = loop.time() + self.wait_s
+            while st is None and loop.time() < until:
+                await asyncio.sleep(3)
+                await server.refresh_item(rk)
+                await asyncio.sleep(2)
+                st = english_text_file(await server.metadata(rk) or {})
         if st is None:
             return None
         cues = parse_subtitles(await server.stream_text(st["key"]))
@@ -187,20 +307,28 @@ class Scenes:
             cache.write_text(json.dumps(cues))
         return cues or None
 
-    async def find(self, cues: list[tuple[float, str]], title: str, year: Any, scene: str) -> dict[str, Any] | None:
-        """Where `scene` starts: {"at": seconds to play from, "line": its first line} or None."""
+    async def find(self, cues: list[tuple[float, str]], title: str, year: Any, scene: str, about: str = "",
+                   not_at: list[float] | None = None, maybe_not_here: bool = False) -> dict[str, Any] | None:
+        """Where `scene` starts: {"at": seconds to play from, "line": its first line} or None.
+        `about`: the plot and who plays whom ("Leonardo DiCaprio as Kid"), so actors' names in
+        what was said mean the characters in the dialogue. `not_at`: times already tried and wrong.
+        `maybe_not_here`: one of a few likely episodes, so None when it isn't in this one."""
         if not self.llm_url:
             return None
         runtime = clock(cues[-1][0]) if cues else "?"
-        ask = (f"{title}{f' ({year})' if year else ''}, about {runtime} long. Below is its dialogue, each line with the "
-               "time it's said (H:MM:SS).\n"
-               f"Where does this scene start: “{scene}”?\n"
-               "Use what you know about the movie together with the dialogue. Give the time the scene begins: its first "
-               "line of dialogue, not the middle of it.\n"
-               'Answer only with JSON: {"start": "H:MM:SS", "first_line": "that line, word for word"}, '
-               'or {"start": null} if the scene isn\'t in this dialogue.\n\n' + transcript(cues))
+        wrong = ("Not at " + ", ".join(clock(t) for t in not_at) + ": they said that was the wrong scene.\n") if not_at else ""
+        ask = (f"{title}{f' ({year})' if year else ''}, about {runtime} long.\n{about.strip()}\n\n"
+               "Below is its dialogue, each line with the time it's said (H:MM:SS).\n"
+               f"Where does this scene start: “{scene}”?\n{wrong}"
+               "Actors' names mean the characters they play. Use what you know about it together with the dialogue. "
+               "Give the time the scene begins: its first line, including the lead-up (a duel starts with the standoff, "
+               "not the shot; a rant with what sets it off), not the moment itself. "
+               + ("If it isn't in this dialogue at all, say so.\n" if maybe_not_here else "If you're not sure, give your best guess.\n")
+               + 'Answer only with JSON: {"start": "H:MM:SS", "first_line": "that line, word for word"}'
+               + (', or {"start": null} if this isn\'t the episode with that scene' if maybe_not_here else "")
+               + ".\n\n" + transcript(cues))
         said = await ask_json(self.http, self.llm_url, self.llm_model, ask, max_tokens=400, timeout=90,
-                              system="You find moments in movies from their dialogue.") or {}
+                              system="You find moments in movies and TV episodes from their dialogue.") or {}
         start = _seconds(said.get("start")) if said.get("start") is not None else None
         if start is None:
             return None

@@ -118,6 +118,14 @@ class Sonarr(Arr):
         """Every series Sonarr has."""
         return await self._req("GET", "/series")
 
+    async def have(self, tvdb_id: str) -> dict[str, Any] | None:
+        """Sonarr's own record of the series, if it has it."""
+        have = await self._req("GET", "/series", params={"tvdbId": tvdb_id})
+        return have[0] if have else None
+
+    async def episodes(self, series_id: int) -> list[dict[str, Any]]:
+        return await self._req("GET", "/episode", params={"seriesId": series_id})
+
     async def by_id(self, tvdb_id: str) -> dict[str, Any] | None:
         have = await self._req("GET", "/series", params={"tvdbId": tvdb_id})
         if have:

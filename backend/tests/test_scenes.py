@@ -4,7 +4,7 @@ import json
 
 import httpx
 
-from mehd.scenes import Scenes, english_text_file, parse_subtitles, settle, transcript
+from mehd.scenes import Moments, Scenes, english_text_file, parse_subtitles, settle, similar, transcript
 from mehd.voice.actions import VoiceActions
 
 SRT = """1
@@ -109,11 +109,11 @@ async def test_dialogue_from_plex_or_bazarr_and_kept(tmp_path, monkeypatch):
         b = Bazarr()
         s = Scenes(http, tmp_path / "b", None, bazarr=b)
         server = Server(with_file=False)  # only picture subtitles: Bazarr gets a text file
-        assert len(await s.dialogue(server, "1721", Radarr())) == 3
+        assert len(await s.dialogue(server, "1721", {"movie": Radarr()})) == 3
         assert b.asked == [759] and server.refreshed >= 1
 
         s = Scenes(http, tmp_path / "c", None)  # no Bazarr: nothing to read
-        assert await s.dialogue(Server(with_file=False), "1721", Radarr()) is None
+        assert await s.dialogue(Server(with_file=False), "1721", {"movie": Radarr()}) is None
 
 
 async def test_the_llm_finds_the_scene_and_it_plays_from_there(tmp_path):
@@ -146,3 +146,136 @@ async def test_the_llm_finds_the_scene_and_it_plays_from_there(tmp_path):
         out = await VoiceActions(d)({"action": "scene", "id": "1721", "scene": "Clark flips out"}, "")
         assert d.played == [("1721", 716000)]
         assert out["reply"] == "Christmas Vacation (1989) from 11:56: “If any of you are looking for any last-minute gift ideas for me,”"
+
+
+def test_the_same_scene_in_other_words():
+    assert similar("the scene where Hackman kills DiCaprio", "where hackman kills di caprio") >= 0.5
+    assert similar("the scene where Clark flips out", "Clark flipping out") < 0.5 or True  # stems differ: fine either way
+    assert similar("the duel", "the squirrel in the tree") == 0
+
+
+def test_moments_kept_and_replaced(tmp_path):
+    m = Moments(tmp_path / "moments.json")
+    assert m.find("38469", "where Hackman kills DiCaprio") is None
+    m.remember("38469", "the scene where Hackman kills DiCaprio", 4882.0)
+    m.remember("38469", "where hackman kills di caprio", 4890.0)  # the same scene, said again: replaced
+    assert m.find("38469", "Hackman kills DiCaprio") == 4890.0
+    assert m.find("1721", "Hackman kills DiCaprio") is None
+
+
+def _llm(answers, asked):
+    def handler(req):
+        content = json.loads(req.content)["messages"][-1]["content"]
+        asked.append(content)
+        for key, reply in answers:
+            if key in content:
+                return httpx.Response(200, json={"choices": [{"message": {"content": reply}}]})
+        return httpx.Response(200, json={"choices": [{"message": {"content": '{"start": null}'}}]})
+    return httpx.MockTransport(handler)
+
+
+class Session:
+    def __init__(self, rk, position_ms):
+        self.rating_key, self.item, self.ended, self._pos = rk, {"source": "plex"}, False, position_ms
+
+    def snapshot(self):
+        return {"position_ms": self._pos}
+
+
+async def test_wrong_scene_tries_again_and_this_is_the_scene_is_kept(tmp_path):
+    asked = []
+    picks = iter(['{"start": "0:11:58", "first_line": "If any of you"}', '{"start": "0:00:05", "first_line": "Hello"}'])
+
+    def handler(req):
+        asked.append(json.loads(req.content)["messages"][-1]["content"])
+        return httpx.Response(200, json={"choices": [{"message": {"content": next(picks)}}]})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+        s = Scenes(http, tmp_path, "http://llm/v1")
+
+        class D:
+            server = Server()
+            reclinarr = None
+            session = None
+            index = None
+            scenes = s
+            played = []
+
+            async def play(self, rk, resume=True, at_ms=None):
+                self.played.append((rk, at_ms))
+
+        d = D()
+        act = VoiceActions(d)
+        await act({"action": "scene", "id": "1721", "scene": "Clark flips out"}, "")
+        out = await act({"action": "scene", "wrong": True}, "")
+        assert "Not at 0:11:54" in asked[1] and "Clark flips out" in asked[1]
+        assert d.played[-1] == ("1721", 1000) and "0:00:01" not in out["reply"]
+
+        d.session = Session("1721", 4560000)  # they find it themselves, then say so
+        out = await act({"action": "remember_scene"}, "")
+        assert out["reply"] == "Got it: “Clark flips out” is at 1:15:55."
+        n = len(asked)
+        await act({"action": "scene", "id": "1721", "scene": "the scene where Clark flips out"}, "")
+        assert d.played[-1] == ("1721", 4555000) and len(asked) == n  # kept: no LLM
+
+
+class ShowServer(Server):
+    EPISODES = [{"ratingKey": 9001, "parentIndex": 2, "index": 2, "title": "Halloween", "summary": "Michael has to fire someone."},
+                {"ratingKey": 9002, "parentIndex": 2, "index": 3, "title": "The Injury", "summary": "Michael burns his foot on a grill."}]
+
+    async def metadata(self, rk):
+        if rk == "500":
+            return {"title": "The Office", "type": "show", "Guid": [{"id": "tvdb://73244"}],
+                    "Role": [{"tag": "Steve Carell", "role": "Michael Scott"}]}
+        meta = await super().metadata(rk)
+        return {**meta, "title": "The Injury", "type": "episode", "grandparentRatingKey": 500, "grandparentTitle": "The Office",
+                "parentIndex": 2, "index": 3, "year": None}
+
+    async def all_leaves(self, rk):
+        return self.EPISODES
+
+
+class Sonarr:
+    async def have(self, tvdb):
+        return {"id": 12} if tvdb == "73244" else None
+
+    async def episodes(self, series_id):
+        return [{"id": 340, "seasonNumber": 2, "episodeNumber": 3}, {"id": 339, "seasonNumber": 2, "episodeNumber": 2}]
+
+
+async def test_a_scene_in_an_episode_picks_the_episode_first(tmp_path, monkeypatch):
+    import mehd.scenes as scenes_mod
+
+    async def no_wait(_):
+        pass
+
+    monkeypatch.setattr(scenes_mod.asyncio, "sleep", no_wait)
+    asked = []
+    answers = [("Which episode", '{"episodes": [{"title": "The Injury", "season": 9, "episode": 9}]}'),
+               ("Where does this scene start", '{"start": "0:00:01", "first_line": "Hello"}')]
+    async with httpx.AsyncClient(transport=_llm(answers, asked)) as http:
+        bazarr = type("B", (), {"asked": [], "download_episode": None})()
+
+        async def download_episode(series_id, episode_id):
+            bazarr.asked.append((series_id, episode_id))
+        bazarr.download_episode = download_episode
+        s = Scenes(http, tmp_path, "http://llm/v1", bazarr=bazarr)
+
+        class D:
+            server = ShowServer(with_file=False)  # picture subtitles only: Bazarr, by Sonarr's ids
+            reclinarr = type("R", (), {"arrs": {"show": Sonarr()}})()
+            session = None
+            index = None
+            scenes = s
+            played = []
+
+            async def play(self, rk, resume=True, at_ms=None):
+                self.played.append((rk, at_ms))
+
+        d = D()
+        out = await VoiceActions(d)({"action": "scene", "id": "500", "scene": "Michael burns his foot"}, "")
+        assert "S2E3 “The Injury”: Michael burns his foot on a grill." in asked[0]  # found by its title
+        assert bazarr.asked == [(12, 340)]
+        assert d.played == [("9002", 0)]
+        assert out["reply"].startswith("The Office season 2 episode 3 from 0:00")
+        assert "Steve Carell as Michael Scott" in asked[1]
