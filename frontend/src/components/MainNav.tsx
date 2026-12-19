@@ -21,6 +21,16 @@ interface Dest {
 /** The focus key of a destination's item in the main menu, for the style in use. */
 export const menuItemKey = (style: MenuStyle, dest: string): string => `${style === "top" ? "tab" : "side"}:${dest}`;
 
+// When a menu item last took focus, and when a screen was last opened from the menu
+let menuMovedAt = 0;
+let openedAt = 0;
+const opened = () => {
+  openedAt = performance.now();
+};
+const menuMoved = () => {
+  menuMovedAt = performance.now();
+};
+
 /** OK on the menu item of the screen you're already on (a library scrolls back to the top). */
 const RESELECT = "meh:reselect";
 function reselect(dest: string): void {
@@ -68,7 +78,11 @@ function useShoulderTabs(dests: Dest[], current: string, itemKey: (dest: string)
       const at = ds.findIndex((d) => d.key === cur);
       const to = ds[at + (e.key === "PageUp" ? -1 : 1)];
       if (at < 0 || !to) return; // the first or last tab: nowhere further
-      nav.root(to.route, isMenuKey(getCurrentFocusKey()) ? itemKey(to.key) : undefined);
+      const onMenu = isMenuKey(getCurrentFocusKey());
+      opened();
+      // On the menu, the highlight moves with it (else the old tab, still focused, opens again)
+      if (onMenu && doesFocusableExist(itemKey(to.key))) setFocus(itemKey(to.key));
+      nav.root(to.route, onMenu ? itemKey(to.key) : undefined);
     };
     window.addEventListener("keydown", on);
     return () => window.removeEventListener("keydown", on);
@@ -97,7 +111,13 @@ export function MainNav(props: { sections: Section[]; current: string; rightOf?:
   useEffect(() => {
     const key = top.focus;
     if (!isMenuKey(key)) return;
-    const t = setTimeout(() => doesFocusableExist(key!) && setFocus(key!), 0);
+    // Unless a quick second press has already moved along the menu since this screen was asked
+    // for (tabs open as they're highlighted): taking focus back would undo that press.
+    const t = setTimeout(() => {
+      const now = getCurrentFocusKey();
+      if (isMenuKey(now) && now !== key && menuMovedAt > openedAt && doesFocusableExist(now)) return;
+      if (doesFocusableExist(key!)) setFocus(key!);
+    }, 0);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -149,7 +169,10 @@ function TopNav({ sections, current, rightOf, below }: {
   const open = (d: Dest) => {
     clearTimeout(pending.current);
     if (d.key === current) return;
-    pending.current = setTimeout(() => nav.root(d.route, `tab:${d.key}`), OPEN_ON_FOCUS_MS);
+    pending.current = setTimeout(() => {
+      opened();
+      nav.root(d.route, `tab:${d.key}`);
+    }, OPEN_ON_FOCUS_MS);
   };
   // Down: straight into the screen (`below`), not whatever geometry finds while it's still
   // scrolling. Right from the last tab: the screen's own controls row (a library's Sort/Group).
@@ -171,11 +194,18 @@ function TopNav({ sections, current, rightOf, below }: {
           {dests.map((t, i) => (
             <Tab key={t.key} label={t.label} icon={ICON_TABS.has(t.key) ? t.icon : undefined} active={current === t.key}
               focusKey={`tab:${t.key}`} onArrowPress={arrow(i === dests.length - 1)}
-              onFocus={() => open(t)} onBlur={() => clearTimeout(pending.current)}
+              onFocus={() => {
+                menuMoved();
+                open(t);
+              }}
+              onBlur={() => clearTimeout(pending.current)}
               onPress={() => {
                 clearTimeout(pending.current);
                 if (current === t.key) reselect(t.key);
-                else nav.root(t.route, `tab:${t.key}`);
+                else {
+                  opened();
+                  nav.root(t.route, `tab:${t.key}`);
+                }
               }} />
           ))}
         </div>
