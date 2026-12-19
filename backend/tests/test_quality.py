@@ -34,3 +34,23 @@ def test_sd_copies_and_good_ones():
     assert assess({"resolution": "SD"}) == {"kind": "sd", "label": "SD"}
     assert assess({"resolution": "720p", "file": "x.2001.720p.mkv"}) is None
     assert assess(None) is None
+
+
+def test_a_file_from_before_the_home_release_is_a_cinema_copy_whatever_its_name_says():
+    """Superman (2025): "Superman.2025.1080p.BluRay-LAMA", grabbed the day after it hit cinemas."""
+    from mehd.quality import too_early
+    superman = {"inCinemas": "2025-07-11T00:00:00Z", "digitalRelease": "2025-08-15T00:00:00Z",
+                "physicalRelease": "2025-09-23T00:00:00Z",
+                "movieFile": {"dateAdded": "2025-07-12T21:57:25Z",
+                              "quality": {"quality": {"name": "Bluray-1080p", "source": "bluray"}}}}
+    assert too_early(superman)
+    assert assess({"resolution": "1080p", "file": "Superman.2025.1080p.BluRay-LAMA.mp4"},
+                  superman["movieFile"]["quality"]["quality"], too_early(superman)) == {"kind": "cinema", "label": "Pre-release"}
+    # the upgrade's file, after the digital release: fine
+    assert not too_early({**superman, "movieFile": {"dateAdded": "2026-12-20T00:00:00Z"}})
+    # a WEB copy a few days early can be real
+    assert not too_early({**superman, "movieFile": {"dateAdded": "2025-08-12T00:00:00Z"}})
+    # a 1995 film downloaded in 2023, when Radarr's digital date is a 2025 re-release: a later download
+    assert not too_early({"inCinemas": "1995-01-13T00:00:00Z", "digitalRelease": "2025-06-01T00:00:00Z",
+                          "movieFile": {"dateAdded": "2023-03-01T00:00:00Z"}})
+    assert not too_early({"inCinemas": "2025-07-11T00:00:00Z", "movieFile": {"dateAdded": "2025-07-12T00:00:00Z"}})  # no home date yet

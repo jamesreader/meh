@@ -1,12 +1,13 @@
 import { FocusContext, setFocus, useFocusable } from "@noriginmedia/norigin-spatial-navigation";
 import { type ReactNode, useEffect, useState } from "react";
-import { ApiError, api, useDataVersion } from "../api/client";
-import type { CopyQuality, Hub, MediaItem, Person, TitleDetail, Track } from "../api/types";
+import { api, useDataVersion } from "../api/client";
+import type { Hub, MediaItem, Person, TitleDetail, Track } from "../api/types";
 import { Button } from "../components/Button";
 import { PersonCard } from "../components/PersonCard";
 import { Picker, type PickerOption } from "../components/Picker";
 import { Row } from "../components/Row";
 import { ShowEpisodes } from "../components/ShowEpisodes";
+import { UpgradeButton, copyNote } from "../components/Upgrade";
 import { useCopy } from "../copy";
 import { useInitialFocus, useKeepFocus, usePagePlay } from "../nav/focus";
 import { routeFor, useNav } from "../nav/router";
@@ -31,10 +32,6 @@ function metaLine(d: TitleDetail): string[] {
 }
 
 const join = (xs: (string | null | undefined | false)[]) => xs.filter(Boolean).join(" · ");
-
-/** "Telesync copy", "SD copy · 480p": what's wrong with the copy Plex has. */
-const copyNote = (q: CopyQuality) =>
-  q.kind === "cinema" ? `${q.label} copy` : q.label === "SD" ? "SD copy" : `SD copy · ${q.label}`;
 
 /** The facts column on the right, like Plex's: who made it, then what the file is. */
 function Facts({ d, audio, sub }: { d: TitleDetail; audio?: Track; sub?: Track }) {
@@ -76,7 +73,6 @@ export function Title({ id, onPlay, toast }: Props) {
   const [failed, setFailed] = useState(false);
   const [watched, setWatched] = useState<boolean | null>(null);
   const [menu, setMenu] = useState(false);
-  const [upgradeAsked, setUpgradeAsked] = useState(false);
   const { ref, focusKey } = useFocusable<HTMLDivElement>({ focusKey: `title:${id}`, trackChildren: true });
 
   useEffect(() => {
@@ -87,17 +83,6 @@ export function Title({ id, onPlay, toast }: Props) {
       alive = false;
     };
   }, [id, version]); // reload after playback: Resume picks up where Back stopped it
-
-  // a better copy on its way: its progress, and the note gone once it's in
-  const watching = upgradeAsked || d?.quality?.downloading != null;
-  useEffect(() => {
-    if (!watching) return;
-    const t = window.setInterval(() => api.item(id, true).then((x) => {
-      setD(x);
-      if (!x.quality) setUpgradeAsked(false);
-    }, () => undefined), 10_000);
-    return () => window.clearInterval(t);
-  }, [id, watching]);
 
   useInitialFocus(d !== null, "act:primary");
   useKeepFocus(d, "act:primary");
@@ -119,18 +104,7 @@ export function Title({ id, onPlay, toast }: Props) {
     setWatched(next);
     toast(copy(next ? "watchedMarked" : "unwatchedMarked"));
   };
-  // a cam, a telesync, an SD copy: Radarr looks for a better one, which replaces this one when it lands
-  const q = d.quality;
-  const upgrade = async () => {
-    if (!d.key) return;
-    try {
-      await api.upgrade(d.key);
-      setUpgradeAsked(true);
-      toast(copy("upgradeAsked"));
-    } catch (e) {
-      toast(e instanceof ApiError && e.detail ? e.detail : copy("error"));
-    }
-  };
+  const q = d.quality; // a cam, a telesync, an SD copy: the note, and Upgrade
   const openPerson = (p: Person) =>
     p.id && nav.push({ name: "person", id: p.id, personName: p.name, photo: p.photo });
   // More: poster, background and Fix match, for what Plex matches (movies and shows)
@@ -186,12 +160,7 @@ export function Title({ id, onPlay, toast }: Props) {
                 {target && started && (
                   <Button focusKey="act:start" icon="restart" onPress={() => onPlay(target, false)}>Play from start</Button>
                 )}
-                {q?.upgrade && d.key && (
-                  <Button focusKey="act:upgrade" icon="upgrade" onPress={upgrade}>
-                    {q.downloading != null ? `Better copy · ${Math.round(q.downloading * 100)}%`
-                      : upgradeAsked ? "Looking for a better copy" : "Upgrade"}
-                  </Button>
-                )}
+                <UpgradeButton id={id} detail={d} focusKey="act:upgrade" toast={toast} onChange={setD} />
                 {d.type === "episode" && d.parent_id && (
                   <Button focusKey="act:season" icon="season" onPress={() => nav.push({ name: "season", id: d.parent_id!, showId: d.grandparent_id ?? null, showTitle: d.title })}>
                     Season {d.parent_index}

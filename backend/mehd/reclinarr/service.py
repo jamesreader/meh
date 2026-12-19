@@ -24,7 +24,7 @@ from collections.abc import Awaitable, Callable
 from datetime import datetime, timezone
 from typing import Any
 
-from ..quality import assess
+from ..quality import assess, too_early
 from ..titles import PlexIndex, TitleKey
 from .arr import Arr, ArrError, Radarr, Sonarr
 
@@ -291,7 +291,7 @@ class Reclinarr:
         found = None
         if radarr and key and key.kind == "movie" and key.scheme == "tmdb":
             found = await radarr.have(key.id)
-        q = assess(media, (((found or {}).get("movieFile") or {}).get("quality") or {}).get("quality"))
+        q = assess(media, (((found or {}).get("movieFile") or {}).get("quality") or {}).get("quality"), too_early(found))
         if q is None:
             return None
         q["upgrade"] = bool(found and found.get("id"))

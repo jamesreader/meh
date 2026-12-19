@@ -1,13 +1,14 @@
 import { FocusContext, doesFocusableExist, getCurrentFocusKey, setFocus, useFocusable } from "@noriginmedia/norigin-spatial-navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, api, useDaemonEvents } from "../api/client";
-import { markerAt, type Marker, type ParkMatch, type Person, type Playing, type PlayerTracks, type TitleStateName,
+import { markerAt, type Marker, type ParkMatch, type Person, type Playing, type PlayerTracks, type TitleDetail, type TitleStateName,
   type TvPicture, type VideoState, type YouTubePlaylist } from "../api/types";
 import { Button } from "../components/Button";
 import { Icon } from "../components/Icon";
 import { PersonCard } from "../components/PersonCard";
 import { Picker, type PickerOption } from "../components/Picker";
 import { Row } from "../components/Row";
+import { UpgradeButton, copyNote } from "../components/Upgrade";
 import { useInitialFocus } from "../nav/focus";
 import { PLAY_PAUSE_KEYS, useBack } from "../nav/keys";
 import { useNav } from "../nav/router";
@@ -417,12 +418,14 @@ export function Player({ toast }: { toast: (m: string) => void }) {
   // Who's in it, a press below the controls (James: see the cast while watching). An episode
   // without its own credits falls back to the show's.
   const [cast, setCast] = useState<Person[]>([]);
+  const [detail, setDetail] = useState<TitleDetail | null>(null); // a movie's copy: the note and Upgrade
   const itemId = p?.item.source === "plex" ? p.item.id : undefined; // a YouTube video has no cast
   const showId = p?.item.grandparent_id;
   useEffect(() => {
     if (!itemId) return;
     let live = true;
     api.item(itemId).then(async (d) => {
+      if (live) setDetail(d);
       let people = d.cast;
       if (!people.length && showId) people = (await api.item(showId)).cast;
       if (live) setCast(people);
@@ -510,6 +513,7 @@ export function Player({ toast }: { toast: (m: string) => void }) {
           <h1>{item.type === "episode" ? item.episode_title : item.title}</h1>
           {item.type === "episode" && <div className="player-sub">{item.title} · {item.subtitle.split("  ")[0]}</div>}
           {isVideo && !park && <div className="player-sub">{item.subtitle}</div>}
+          {!isVideo && detail?.id === item.id && detail.quality && <div className="player-sub title-lowq">{copyNote(detail.quality)}</div>}
           {park && <div className="player-sub">{parkLine(park.match, parkState)}</div>}
           {park && <ParkBar key={item.id} p={p} toast={toast} onPlayMovie={playMovie} got={parkGot} setGot={setParkGot} />}
           <Scrubber p={p} control={scrub} onHide={hide} onSeek={(ms) => api.seekTo(ms).then(refresh, () => undefined)} />
@@ -522,6 +526,7 @@ export function Player({ toast }: { toast: (m: string) => void }) {
                 Audio: {audio?.label ?? "—"}
               </Button>}
               {isVideo && !park && <VideoButtons key={item.id} p={p} toast={toast} onChannel={toChannel} />}
+              {!isVideo && detail?.id === item.id && <UpgradeButton key={item.id} id={item.id} detail={detail} focusKey="pl:upgrade" toast={toast} />}
             </div>
             <div className="player-transport">
               <Button focusKey="pl:back30" icon="back30" onPress={() => api.player("back30").then(refresh)}>Back 30 s</Button>
