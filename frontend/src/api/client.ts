@@ -6,7 +6,8 @@ import type {
 } from "./types";
 
 export class ApiError extends Error {
-  constructor(public status: number, message: string) {
+  /** `detail`: mehd's own words for what went wrong (FastAPI's {"detail": "..."}), when it said */
+  constructor(public status: number, message: string, public detail?: string) {
     super(message);
   }
 }
@@ -40,7 +41,10 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
       await sleep(1500);
       continue;
     }
-    if (!r.ok) throw new ApiError(r.status, `${method} ${path}: ${r.status}`);
+    if (!r.ok) {
+      const detail = await r.json().then((j) => j?.detail, () => undefined);
+      throw new ApiError(r.status, `${method} ${path}: ${r.status}`, typeof detail === "string" ? detail : undefined);
+    }
     return r.json() as Promise<T>;
   }
 }
@@ -117,6 +121,12 @@ export const liveApi = {
   titleState: (key: string) => call<TitleState>(`/api/titles/${enc(key)}`),
   getIt: async (key: string, monitor?: TvMonitor) => {
     const r = await call<TitleState>(`/api/titles/${enc(key)}/get`, json("POST", monitor ? { monitor } : {}));
+    invalidate();
+    return r;
+  },
+  /** Upgrade on the title page: Radarr looks for a better copy (`profile`: the quality profile it uses) */
+  upgrade: async (key: string) => {
+    const r = await call<{ profile: string; changed: boolean }>(`/api/titles/${enc(key)}/upgrade`, json("POST", {}));
     invalidate();
     return r;
   },

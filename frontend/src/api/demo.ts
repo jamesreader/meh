@@ -2,7 +2,7 @@ import type { Api } from "./client";
 import { markerAt } from "./types";
 import { dispatchEvent } from "./client";
 import type {
-  ArtKind, Franchise, FranchiseFilm, GetResult, GroupAttr, Hub, LibraryView, MatchReport, MatchResults, MediaItem, ParkView, PersonPage, PlayerTracks, Playing, ReclinarrKindSettings, ReclinarrSettings, Section, Settings, TitleDetail, TitleState, Track, TvMonitor, TvPicture, VideoState, VoiceStatus, YouTubeStatus,
+  ArtKind, CopyQuality, Franchise, FranchiseFilm, GetResult, GroupAttr, Hub, LibraryView, MatchReport, MatchResults, MediaItem, ParkView, PersonPage, PlayerTracks, Playing, ReclinarrKindSettings, ReclinarrSettings, Section, Settings, TitleDetail, TitleState, Track, TvMonitor, TvPicture, VideoState, VoiceStatus, YouTubeStatus,
 } from "./types";
 
 // ?demo=1 renders the whole UI without a daemon or Plex, for layout work in any browser.
@@ -170,6 +170,12 @@ function demoFranchise(): Franchise {
   };
 }
 
+// Upgrade, in the demo: Arrival is a telesync, m1 an SD copy; Upgrade "downloads" a better one in 20 s
+const LOW: Record<string, CopyQuality | null> = {
+  d3: { kind: "cinema", label: "Telesync", upgrade: true, downloading: null },
+  m1: { kind: "sd", label: "480p", upgrade: true, downloading: null },
+};
+
 function detail(item: MediaItem): TitleDetail {
   const base: TitleDetail = {
     ...item, tagline: item.type === "movie" ? "From gamer to racer." : null, studio: "Demo Pictures",
@@ -180,6 +186,7 @@ function detail(item: MediaItem): TitleDetail {
       track(6, "subtitle", "English SDH (SRT External)", false, false, true)],
     on_deck: null, extras: item.type === "movie" || item.type === "show" ? EXTRAS : [], poster_large: item.poster,
     franchise: item.id === "d1" || item.id.startsWith("dn") ? DUNE_REF : null,
+    key: item.type === "movie" ? `movie:tmdb:${item.id}` : null, quality: LOW[item.id] ?? null,
   };
   if (item.type === "show") return { ...base, media: null, audio_tracks: [], subtitle_tracks: [], on_deck: episode(item.id, item.title, 1, 4) };
   if (item.type === "episode") return { ...base, cast: CAST.slice(0, 3) };
@@ -578,6 +585,18 @@ export const demoApi: Api = {
       }
     }, 1000);
     return later({ ...REMOTE[key], undo: 99 }, 300);
+  },
+  upgrade: (key: string) => {
+    const id = key.split(":")[2];
+    const q = LOW[id];
+    if (!q) return Promise.reject(new Error("nothing to upgrade"));
+    const started = Date.now();
+    const tick = setInterval(() => {
+      const p = Math.min(1, (Date.now() - started) / 20_000);
+      LOW[id] = p >= 1 ? null : { ...q, downloading: Math.round(p * 100) / 100 };
+      if (p >= 1) clearInterval(tick);
+    }, 1000);
+    return later({ profile: "4K (≤10GB) + 1080p fallback", changed: true }, 300);
   },
   undoGet: (key: string) => {
     const t = REMOTE[key];

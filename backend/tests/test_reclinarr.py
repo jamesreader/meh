@@ -27,6 +27,10 @@ MOVIES = {  # what Radarr knows, by TMDB id; "id" = it's in Radarr
                 "digitalRelease": LATER, "physicalRelease": SOON.replace(SOON[:4], str(int(SOON[:4]) + 1))},
     "693134": {"id": 13, "title": "Dune: Part Two", "year": 2024, "tmdbId": 693134, "hasFile": False},
     "100": {"id": 14, "title": "Downloaded", "year": 2020, "tmdbId": 100, "hasFile": True},
+    # a telesync Radarr renamed (no release words left), on "Any", which never upgrades
+    "500": {"id": 15, "title": "Cammed", "year": 2025, "tmdbId": 500, "hasFile": True, "monitored": False,
+            "qualityProfileId": 1, "movieFile": {"relativePath": "Cammed (2025).mkv",
+                                                 "quality": {"quality": {"name": "TELESYNC", "source": "telesync"}}}},
 }
 SHOWS = {"81189": {"title": "Breaking Bad", "year": 2008, "tvdbId": 81189,
                    "seasons": [{"seasonNumber": 0}, {"seasonNumber": 1}, {"seasonNumber": 2}]}}
@@ -52,7 +56,12 @@ def arr_transport(log):
         if p.startswith("/api/v3/movie/") and req.method == "DELETE":
             return httpx.Response(200)
         if p in ("/api/v3/qualityprofile",):
-            return httpx.Response(200, json=[{"id": 1, "name": "Any"}, {"id": 4, "name": "HD-1080p"}])
+            return httpx.Response(200, json=[{"id": 1, "name": "Any", "upgradeAllowed": False},
+                                             {"id": 4, "name": "HD-1080p", "upgradeAllowed": True}])
+        if p.startswith("/api/v3/movie/") and req.method == "PUT":
+            return httpx.Response(202, json=json.loads(req.content))
+        if p == "/api/v3/command" and req.method == "POST":
+            return httpx.Response(201, json={"id": 1, **json.loads(req.content)})
         if p == "/api/v3/rootfolder":
             return httpx.Response(200, json=[{"id": 3, "path": "/mnt/media/Media/Movies"},
                                              {"id": 4, "path": "/mnt/mormedia/Media/Movies"}])
@@ -223,3 +232,50 @@ async def test_its_here_once_when_everything_asks_at_once(tmp_path):
         assert [e for e in events if e["type"] == "arrival"] == [
             {"type": "arrival", "key": "movie:tmdb:438631", "id": "77", "title": "Dune"}]
         await r.close()
+
+
+async def test_upgrade_a_cam_on_a_profile_that_never_upgrades(tmp_path):
+    log, events = [], []
+    r, _, http = await make(tmp_path, log, events)
+    async with http:
+        renamed = {"resolution": "1080p", "file": "Cammed (2025).mkv"}
+        q = await r.quality(TitleKey.parse("movie:tmdb:500"), renamed)
+        assert q == {"kind": "cinema", "label": "Telesync", "upgrade": True, "downloading": None}
+        # SD, and its better copy already downloading
+        sd = await r.quality(TitleKey.parse("movie:tmdb:693134"), {"resolution": "480p"})
+        assert sd["kind"] == "sd" and sd["downloading"] == 0.43
+        assert await r.quality(TitleKey.parse("movie:tmdb:100"), {"resolution": "1080p"}) is None
+        # not in Radarr: worth knowing, nothing to press
+        assert (await r.quality(TitleKey.parse("movie:tmdb:438631"), {"resolution": "SD"}))["upgrade"] is False
+
+        log.clear()
+        assert await r.upgrade(TitleKey.parse("movie:tmdb:500")) == {"profile": "HD-1080p", "changed": True}
+        put = [e for e in log if e[0] == "PUT"]
+        assert put[0][1] == "/api/v3/movie/15" and put[0][3]["qualityProfileId"] == 4 and put[0][3]["monitored"] is True
+        assert put[0][3]["title"] == "Cammed"  # the whole record goes back, not just the changes
+        assert [e[3] for e in log if e[1] == "/api/v3/command"] == [{"name": "MoviesSearch", "movieIds": [15]}]
+
+        # already on a profile that upgrades, monitored: just the search
+        MOVIES["500"].update(qualityProfileId=4, monitored=True)
+        try:
+            log.clear()
+            assert await r.upgrade(TitleKey.parse("movie:tmdb:500")) == {"profile": "HD-1080p", "changed": False}
+            assert not [e for e in log if e[0] == "PUT"]
+        finally:
+            MOVIES["500"].update(qualityProfileId=1, monitored=False)
+
+        # Settings pins a profile that never upgrades: say so, change nothing
+        r.prefs.update(reclinarr_movie_profile=1)
+        r.forget_defaults()
+        log.clear()
+        try:
+            await r.upgrade(TitleKey.parse("movie:tmdb:500"))
+            raise AssertionError("upgraded on a profile without upgrades")
+        except LookupError as e:
+            assert "doesn't allow upgrades" in str(e)
+        assert not [e for e in log if e[0] in ("PUT", "POST")]
+        try:
+            await r.upgrade(TitleKey.parse("movie:tmdb:438631"))
+            raise AssertionError("upgraded a movie Radarr doesn't have")
+        except LookupError as e:
+            assert "doesn't have" in str(e)

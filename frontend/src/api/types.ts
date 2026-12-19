@@ -73,10 +73,22 @@ export interface TitleDetail extends MediaItem {
   on_deck: MediaItem | null;
   extras: MediaItem[];
   poster_large: string | null;
+  /** The title's external-id key ("movie:tmdb:603"), when Plex knows one. */
+  key?: string | null;
   /** Plex's id for what it matched the file to (plex://movie/…), for Fix match. */
   guid?: string | null;
   /** The film series a movie is part of (Radarr's TMDB collection), for the franchise page. */
   franchise?: FranchiseRef | null;
+  /** Only when the copy is worth replacing. */
+  quality?: CopyQuality | null;
+}
+
+/** What's wrong with the copy Plex has (mehd/quality.py): filmed in a cinema, or SD. */
+export interface CopyQuality {
+  kind: "cinema" | "sd";
+  label: string; // "Cam", "Telesync", "Telecine", "Workprint", "Screener"; or "480p", "576p", "SD"
+  upgrade: boolean; // Radarr has the movie: Upgrade can replace it
+  downloading: number | null; // a better copy is downloading, 0-1
 }
 
 export interface FranchiseRef {

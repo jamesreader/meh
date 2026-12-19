@@ -34,6 +34,7 @@ export const COPY = {
   almost: ["Almost… Plex is looking at it.", "Downloaded. Plex is adding it."],
   gettingIt: ["On it. Eventually.", "Added. Searching now."],
   undone: ["Never mind, then.", "Cancelled."],
+  upgradeAsked: ["Looking for a better copy. This one stays until it shows up.", "Searching for a better copy."],
   noReclinarr: ["Radarr and Sonarr aren't set up here. Getting things is someone else's problem.", "Radarr and Sonarr aren't set up."],
 } as const satisfies Record<string, readonly [string, string]>;
 

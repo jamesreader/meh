@@ -24,6 +24,7 @@ from collections.abc import Awaitable, Callable
 from datetime import datetime, timezone
 from typing import Any
 
+from ..quality import assess
 from ..titles import PlexIndex, TitleKey
 from .arr import Arr, ArrError, Radarr, Sonarr
 
@@ -280,6 +281,49 @@ class Reclinarr:
         self.start()
         log.info("Get It: %s (%s) added to %s", found.get("title"), key, type(arr).__name__)
         return {**await self.state(key, use_index=False), "undo": added.get("id")}
+
+    # ---- Upgrade (a cam, a telesync, an SD copy: mehd/quality.py) ------------------------------
+
+    async def quality(self, key: TitleKey | None, media: dict[str, Any] | None) -> dict[str, Any] | None:
+        """What's wrong with the copy Plex has, if anything, and whether Upgrade can fix it: Radarr
+        has the movie (`upgrade`), and a better copy is downloading (`downloading`, 0-1)."""
+        radarr = self.arrs.get("movie")
+        found = None
+        if radarr and key and key.kind == "movie" and key.scheme == "tmdb":
+            found = await radarr.have(key.id)
+        q = assess(media, (((found or {}).get("movieFile") or {}).get("quality") or {}).get("quality"))
+        if q is None:
+            return None
+        q["upgrade"] = bool(found and found.get("id"))
+        q["downloading"] = None
+        if q["upgrade"]:
+            queue = {x["id"]: x for x in await radarr.queue()}
+            if found["id"] in queue:
+                q["downloading"] = queue[found["id"]]["progress"]
+        return q
+
+    async def upgrade(self, key: TitleKey) -> dict[str, Any]:
+        """Have Radarr look for a better copy of a movie and replace this one with it. Most of
+        James's movies sit on a profile that never upgrades ("Any"): such a movie moves to the Get It
+        profile (Settings), and is monitored, so Radarr also keeps looking after this search."""
+        if key.kind != "movie":
+            raise LookupError("Upgrade is for movies")
+        radarr = self.arr_for("movie")
+        found = await self._find(key)
+        if not found or not found.get("id"):
+            raise LookupError("Radarr doesn't have this movie")
+        profiles = {p["id"]: p for p in await radarr.profiles()}
+        was = found.get("qualityProfileId")
+        pid = was
+        if not profiles.get(was, {}).get("upgrades"):
+            pid = (await self.defaults("movie"))["profile"]
+            if not profiles.get(pid, {}).get("upgrades"):
+                raise LookupError("The Get It quality profile doesn't allow upgrades: pick one that does in Settings")
+        if pid != was or not found.get("monitored"):
+            await radarr.update({**found, "qualityProfileId": pid, "monitored": True})
+        await radarr.command("MoviesSearch", movieIds=[found["id"]])
+        log.info("Upgrade: %s (%s) searching on %s", found.get("title"), key, profiles[pid]["name"])
+        return {"profile": profiles[pid]["name"], "changed": pid != was}
 
     async def undo(self, key: TitleKey) -> None:
         t = self.tracked.get(str(key))

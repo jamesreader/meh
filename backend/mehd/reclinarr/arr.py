@@ -34,7 +34,12 @@ class Arr:
         return r.json() if r.content else None
 
     async def profiles(self) -> list[dict[str, Any]]:
-        return [{"id": p["id"], "name": p["name"]} for p in await self._req("GET", "/qualityprofile")]
+        return [{"id": p["id"], "name": p["name"], "upgrades": bool(p.get("upgradeAllowed"))}
+                for p in await self._req("GET", "/qualityprofile")]
+
+    async def command(self, name: str, **body: Any) -> dict[str, Any]:
+        """Start one of Radarr/Sonarr's commands (MoviesSearch, ...): it runs on their side."""
+        return await self._req("POST", "/command", json={"name": name, **body})
 
     async def root_folders(self) -> list[dict[str, Any]]:
         return [{"id": f["id"], "path": f["path"], "free_bytes": f.get("freeSpace")}
@@ -66,11 +71,15 @@ class Radarr(Arr):
     async def lookup(self, term: str) -> list[dict[str, Any]]:
         return await self._req("GET", "/movie/lookup", params={"term": term})
 
+    async def have(self, tmdb_id: str) -> dict[str, Any] | None:
+        """Radarr's own record of the movie (its file and that file's quality), if it has it."""
+        have = await self._req("GET", "/movie", params={"tmdbId": tmdb_id})
+        return have[0] if have else None
+
     async def by_id(self, tmdb_id: str) -> dict[str, Any] | None:
         """Radarr's own record if it has the movie, else what TMDB says about it."""
-        have = await self._req("GET", "/movie", params={"tmdbId": tmdb_id})
-        if have:
-            return have[0]
+        if have := await self.have(tmdb_id):
+            return have
         try:
             return await self._req("GET", "/movie/lookup/tmdb", params={"tmdbId": tmdb_id})
         except ArrError:
@@ -85,6 +94,10 @@ class Radarr(Arr):
                 "minimumAvailability": "released", "addOptions": {"searchForMovie": True}}
         body.pop("id", None)
         return await self._req("POST", "/movie", json=body)
+
+    async def update(self, movie: dict[str, Any]) -> dict[str, Any]:
+        """Save Radarr's record of a movie (all of it, as `have` gave it, with the changes)."""
+        return await self._req("PUT", f"/movie/{movie['id']}", json=movie)
 
     async def collections(self) -> list[dict[str, Any]]:
         """Every TMDB collection (film series) Radarr knows of, each with all its films."""

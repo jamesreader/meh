@@ -35,6 +35,7 @@ from .reclinarr.service import identify as identify_title
 from .franchise import Franchises
 from .health import full_health
 from .matchcheck import MatchCheck, llm_asker
+from .quality import assess
 from .nightly import Nightly
 from . import fuzzy, screensaver
 from .remote import SwitchButton, TalkButton, is_reserved, key_label
@@ -827,11 +828,27 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
             raise HTTPException(404, "not found")
         item["franchise"] = None
         f = daemon().franchises
-        if f is not None and item["type"] == "movie" and (item.get("key") or "").startswith("movie:tmdb:"):
-            try:  # the series it's part of: a button to the franchise page (never holds the page up)
-                item["franchise"] = await asyncio.wait_for(f.for_movie(item["key"].split(":")[2]), 2)
-            except Exception as e:
-                log.info("no franchise for %s: %s", rating_key, e)
+        r = daemon().reclinarr
+        key = title_key(item["key"]) if item.get("key") else None
+
+        async def franchise() -> None:
+            if f is not None and item["type"] == "movie" and key and key.scheme == "tmdb":
+                try:  # the series it's part of: a button to the franchise page (never holds the page up)
+                    item["franchise"] = await asyncio.wait_for(f.for_movie(key.id), 2)
+                except Exception as e:
+                    log.info("no franchise for %s: %s", rating_key, e)
+
+        async def quality() -> None:
+            # a cam, a telesync or an SD copy, and whether Upgrade can fix it (Radarr's word, when it
+            # answers within 2 s; Plex's alone otherwise)
+            item["quality"] = assess(item.get("media"))
+            if r is not None and r.enabled:
+                try:
+                    item["quality"] = await asyncio.wait_for(r.quality(key, item.get("media")), 2)
+                except Exception as e:
+                    log.info("quality of %s from Plex alone: %s", rating_key, e)
+
+        await asyncio.gather(franchise(), quality())
         return item
 
     @app.get("/api/franchises")
@@ -969,6 +986,16 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
             return await reclinarr().get_it(title_key(key), req.monitor if req else None)
         except LookupError as e:
             raise HTTPException(404, str(e))
+        except ArrError as e:
+            raise HTTPException(502, str(e))
+
+    @app.post("/api/titles/{key}/upgrade")
+    async def title_upgrade(key: str) -> dict[str, Any]:
+        """Upgrade on the title page: Radarr looks for a better copy, and replaces this one with it."""
+        try:
+            return await reclinarr().upgrade(title_key(key))
+        except LookupError as e:
+            raise HTTPException(409, str(e))
         except ArrError as e:
             raise HTTPException(502, str(e))
 

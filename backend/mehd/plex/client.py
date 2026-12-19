@@ -8,6 +8,7 @@ daemon: the UI gets normalized items and image URLs that point back at our own p
 import asyncio
 import contextlib
 from dataclasses import dataclass, field
+from pathlib import PurePath
 from typing import Any
 from urllib.parse import parse_qsl, quote, unquote, urlencode, urlsplit, urlunsplit
 
@@ -750,6 +751,7 @@ def media_facts(meta: dict[str, Any]) -> dict[str, Any] | None:
         "container": media.get("container"),
         "bitrate_kbps": media.get("bitrate"),
         "size_bytes": part.get("size"),
+        "file": PurePath(part["file"]).name if part.get("file") else None,  # its release words (mehd/quality.py)
     }
 
 
