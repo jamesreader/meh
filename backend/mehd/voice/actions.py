@@ -362,6 +362,30 @@ class VoiceActions:
         }.get(state or "", f"{name}.")
         return {"reply": reply, "go": {"name": "title", "id": found["key"]}}
 
+    async def do_scene(self, i, heard):
+        """A movie from a moment in it: its dialogue (subtitles), read by the LLM (scenes.py)."""
+        scenes, server = getattr(self.d, "scenes", None), self.d.server
+        if scenes is None or server is None:
+            return {"reply": "Scene search isn't set up.", "go": None}
+        t = await self._by_id(i["id"]) if i.get("id") else await self._library(i) if i.get("title") else None
+        if t is None and not i.get("id") and not i.get("title") and (s := self._session()) and s.item:
+            it = s.item
+            if it.get("source") != "youtube":
+                t = {"id": str(it.get("id")), "title": it.get("title"), "year": it.get("year"), "kind": it.get("type")}
+        if t is None:
+            return {"reply": f"Couldn't find {i.get('title') or 'which movie'}.", "go": None}
+        if t.get("kind") != "movie":
+            return {"reply": "Scenes work in movies for now.", "go": {"name": "title", "id": t["id"]}}
+        radarr = (getattr(self.d.reclinarr, "arrs", None) or {}).get("movie")
+        cues = await scenes.dialogue(server, t["id"], radarr)
+        if not cues:
+            return {"reply": f"{_name(t)} has no subtitles to search, so I can't find scenes in it.", "go": None}
+        found = await scenes.find(cues, t["title"], t.get("year"), str(i.get("scene") or heard))
+        if found is None:
+            return {"reply": f"Couldn't find that scene in {_name(t)}.", "go": None}
+        await self.d.play(t["id"], resume=True, at_ms=int(found["at"] * 1000))
+        return {"reply": f"{_name(t)} from {clock(int(found['at'] * 1000))}: “{found['line']}”", "go": None}
+
     async def do_open(self, i, heard):
         if i.get("id") and (t := await self._by_id(i["id"])):
             return {"reply": _name(t) + ".", "go": {"name": "title", "id": t["id"]}}

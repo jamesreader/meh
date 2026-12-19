@@ -1,0 +1,209 @@
+"""Scenes: "play Christmas Vacation from the scene where Clark flips out" (James, 2026-12-19).
+
+The movie's dialogue, with times, comes from its English text subtitles; the local LLM reads it,
+with what it knows of the movie, and says where the scene starts. Plex hands over a subtitle
+file that sits beside the movie, but not one built into the file (501), and reading one out of
+the file takes minutes over the network share; so when there's no file beside it, Bazarr
+downloads one (a few seconds), Plex picks it up, and the dialogue is kept here for next time.
+Bazarr also fetches text subtitles on its own for every movie whose only English ones are
+pictures (PGS/VobSub, which carry no text): its ignore_pgs_subs and ignore_vobsub_subs settings.
+"""
+
+import asyncio
+import html
+import json
+import logging
+import re
+from difflib import SequenceMatcher
+from pathlib import Path
+from typing import Any
+
+import httpx
+
+from .llm import ask_json
+
+log = logging.getLogger(__name__)
+
+TEXT_CODECS = {"srt", "subrip", "ass", "ssa", "webvtt", "vtt", "mov_text", "smi", "text"}
+MAX_CHARS = 120_000  # a feature's dialogue is ~40-80k characters
+LEAD_IN_S = 4.0  # play from a moment before the scene's first line
+SRT_TIME = re.compile(r"(\d+):(\d\d):(\d\d)[,.](\d{1,3})\s*-->")
+ASS_LINE = re.compile(r"^Dialogue:\s*[^,]*,(\d+):(\d\d):(\d\d)[.](\d\d),[^,]*,(?:[^,]*,){6}(.*)$")
+
+
+def _secs(h: str, m: str, s: str, frac: str) -> float:
+    return int(h) * 3600 + int(m) * 60 + int(s) + int(frac.ljust(3, "0")[:3]) / 1000
+
+
+def _plain(text: str) -> str:
+    t = re.sub(r"\{[^}]*\}|<[^>]*>", "", text).replace("\\N", " ").replace("\\n", " ")
+    t = html.unescape(re.sub(r"\s+", " ", t)).strip()
+    return "" if re.fullmatch(r"[♪#\s-]*", t) else t
+
+
+def parse_subtitles(text: str) -> list[tuple[float, str]]:
+    """(start in seconds, words) for each line of an SRT, WebVTT or ASS file, tags and music
+    notes stripped, in time order."""
+    cues: list[tuple[float, str]] = []
+    if "[Events]" in text or text.lstrip().startswith("[Script Info]"):
+        for line in text.splitlines():
+            if m := ASS_LINE.match(line.strip()):
+                if words := _plain(m.group(5)):
+                    cues.append((_secs(*m.groups()[:4]), words))
+    else:
+        start: float | None = None
+        lines: list[str] = []
+        for line in text.splitlines() + [""]:
+            if m := SRT_TIME.search(line):
+                start, lines = _secs(*m.groups()), []
+            elif not line.strip():
+                if start is not None and (words := _plain(" ".join(lines))):
+                    cues.append((start, words))
+                start, lines = None, []
+            elif start is not None:
+                lines.append(line.strip())
+    cues.sort(key=lambda c: c[0])
+    return [c for n, c in enumerate(cues) if n == 0 or c[1] != cues[n - 1][1]]
+
+
+def clock(s: float) -> str:
+    s = int(s)
+    return f"{s // 3600}:{s % 3600 // 60:02d}:{s % 60:02d}"
+
+
+def transcript(cues: list[tuple[float, str]]) -> str:
+    out, size = [], 0
+    for t, words in cues:
+        line = f"{clock(t)} {words}"
+        size += len(line) + 1
+        if size > MAX_CHARS:
+            break
+        out.append(line)
+    return "\n".join(out)
+
+
+def _seconds(stamp: Any) -> float | None:
+    if isinstance(stamp, (int, float)):
+        return float(stamp)
+    parts = [p for p in re.split(r"[:.]", str(stamp).strip()) if p.isdigit()][:3]
+    if not parts:
+        return None
+    n = 0.0
+    for p in parts:
+        n = n * 60 + int(p)
+    return n
+
+
+def settle(cues: list[tuple[float, str]], start: float, first_line: str | None) -> float:
+    """The LLM's time, put on the line it quoted (it reads times less well than words): that line
+    near the time it gave, or, said word for word, anywhere."""
+    if not first_line:
+        return start
+    want = _plain(first_line).lower()
+
+    def like(c: tuple[float, str]) -> float:
+        return SequenceMatcher(None, want, c[1].lower()).ratio()
+
+    near = max((c for c in cues if abs(c[0] - start) <= 300), key=like, default=None)
+    if near and like(near) >= 0.6:
+        return near[0]
+    anywhere = max(cues, key=like, default=None)
+    if anywhere and like(anywhere) >= 0.85:
+        return anywhere[0]
+    return start
+
+
+def english_text_file(meta: dict[str, Any]) -> dict[str, Any] | None:
+    """The movie's English (or unlabelled) text subtitle file beside it, as Plex lists it: not
+    forced (a forced track is only the foreign-language bits)."""
+    found = []
+    for media in meta.get("Media", []):
+        for part in media.get("Part", []):
+            for st in part.get("Stream", []):
+                if (st.get("streamType") == 3 and st.get("key") and str(st.get("codec") or "").lower() in TEXT_CODECS
+                        and st.get("languageCode") in ("eng", None) and not st.get("forced")):
+                    found.append(st)
+    found.sort(key=lambda st: st.get("languageCode") != "eng")
+    return found[0] if found else None
+
+
+def part_id(meta: dict[str, Any]) -> str:
+    for media in meta.get("Media", []):
+        for part in media.get("Part", []):
+            return str(part.get("id"))
+    return "0"
+
+
+def tmdb_id(meta: dict[str, Any]) -> str | None:
+    for g in meta.get("Guid", []):
+        if str(g.get("id", "")).startswith("tmdb://"):
+            return g["id"].split("://", 1)[1]
+    return None
+
+
+class Bazarr:
+    def __init__(self, http: httpx.AsyncClient, url: str, key: str):
+        self.http, self.url, self.key = http, url.rstrip("/"), key
+
+    async def download(self, radarr_id: int) -> None:
+        """Have Bazarr find and save English subtitles for this movie, beside its file."""
+        r = await self.http.patch(f"{self.url}/api/movies/subtitles", headers={"X-API-KEY": self.key}, timeout=30,
+                                  params={"radarrid": radarr_id, "language": "en", "forced": "False", "hi": "False"})
+        r.raise_for_status()
+
+
+class Scenes:
+    def __init__(self, http: httpx.AsyncClient, cache_dir: Path, llm_url: str | None, llm_model: str = "default",
+                 bazarr: Bazarr | None = None, wait_s: float = 45.0):
+        self.http, self.cache_dir = http, cache_dir
+        self.llm_url, self.llm_model, self.bazarr, self.wait_s = llm_url, llm_model, bazarr, wait_s
+
+    async def dialogue(self, server: Any, rk: str, radarr: Any = None) -> list[tuple[float, str]] | None:
+        """The movie's dialogue with times: kept, or from Plex, or fetched by Bazarr first."""
+        meta = await server.metadata(rk)
+        if not meta:
+            return None
+        cache = self.cache_dir / f"{rk}-{part_id(meta)}.json"  # a new file (an upgrade): read again
+        if cache.exists():
+            return [tuple(c) for c in json.loads(cache.read_text())]  # type: ignore[misc]
+        st = english_text_file(meta)
+        if st is None and self.bazarr is not None and radarr is not None and (tmdb := tmdb_id(meta)):
+            movie = await radarr.have(tmdb)
+            if movie:
+                log.info("scenes: no text subtitles for %s; asking Bazarr", meta.get("title"))
+                await self.bazarr.download(movie["id"])
+                loop = asyncio.get_running_loop()
+                until = loop.time() + self.wait_s
+                while st is None and loop.time() < until:
+                    await asyncio.sleep(3)
+                    await server.refresh_item(rk)
+                    await asyncio.sleep(2)
+                    st = english_text_file(await server.metadata(rk) or {})
+        if st is None:
+            return None
+        cues = parse_subtitles(await server.stream_text(st["key"]))
+        if cues:
+            self.cache_dir.mkdir(parents=True, exist_ok=True)
+            cache.write_text(json.dumps(cues))
+        return cues or None
+
+    async def find(self, cues: list[tuple[float, str]], title: str, year: Any, scene: str) -> dict[str, Any] | None:
+        """Where `scene` starts: {"at": seconds to play from, "line": its first line} or None."""
+        if not self.llm_url:
+            return None
+        runtime = clock(cues[-1][0]) if cues else "?"
+        ask = (f"{title}{f' ({year})' if year else ''}, about {runtime} long. Below is its dialogue, each line with the "
+               "time it's said (H:MM:SS).\n"
+               f"Where does this scene start: “{scene}”?\n"
+               "Use what you know about the movie together with the dialogue. Give the time the scene begins: its first "
+               "line of dialogue, not the middle of it.\n"
+               'Answer only with JSON: {"start": "H:MM:SS", "first_line": "that line, word for word"}, '
+               'or {"start": null} if the scene isn\'t in this dialogue.\n\n' + transcript(cues))
+        said = await ask_json(self.http, self.llm_url, self.llm_model, ask, max_tokens=400, timeout=90,
+                              system="You find moments in movies from their dialogue.") or {}
+        start = _seconds(said.get("start")) if said.get("start") is not None else None
+        if start is None:
+            return None
+        at = settle(cues, start, said.get("first_line"))
+        line = next((w for t, w in cues if t >= at - 0.5), said.get("first_line") or "")
+        return {"at": max(0.0, at - LEAD_IN_S), "line": line}

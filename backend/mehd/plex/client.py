@@ -240,6 +240,13 @@ class PlexServer:
         mc = await self._get(f"/library/sections/{quote(str(section_id))}/all", includeGuids=1)
         return mc.get("Metadata", [])
 
+    async def stream_text(self, key: str) -> str:
+        """A subtitle file beside a movie, as Plex lists it (Stream key /library/streams/N). One
+        built into the file isn't served (501)."""
+        r = await self.http.get(f"{self.base_url}{key}", headers=self.identity.headers(self.token), timeout=30)
+        r.raise_for_status()
+        return r.content.decode("utf-8-sig", errors="replace")
+
     async def refresh_item(self, rating_key: str) -> None:
         """Ask Plex to look at one item's files again (one an upgrade just replaced)."""
         r = await self.http.put(f"{self.base_url}/library/metadata/{quote(str(rating_key))}/refresh",
