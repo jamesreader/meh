@@ -9,6 +9,7 @@ An intent is a dict: {"action": ..., plus what that action needs}:
   picture {setting, value} | {setting, delta} | {preset} | {save_as} | {screen}   (the TV's picture)
   play / open / get {title, year, kind, season, episode}
   search / youtube {query}        trailers {channel}       unknown
+  ambience {query}       a random video from the hand-picked lists ("pick a rainstorm ambience video")
 """
 
 import json
@@ -93,6 +94,8 @@ def quick(text: str) -> dict[str, Any] | None:
     t = clean(text)
     if p := picture(t):
         return p
+    if re.search(r"\b(ambiance|ambience|ambient|fireplace)\b", t) and not re.search(r"\b(youtube|trailers?)\b", t):
+        return {"action": "ambience", "query": t}
     if re.fullmatch(r"(pause|pause it|pause (this|that|the (movie|show|video))|hold on|wait|freeze)", t):
         return {"action": "pause"}
     if re.fullmatch(r"(play|resume|unpause|continue|keep (going|playing)|go on|carry on|play it)", t):
@@ -178,7 +181,7 @@ def _title(words: str) -> dict[str, Any]:
 SYSTEM = """You turn what someone said to their TV into one command for MEH., a media center (their Plex library, YouTube, and Radarr/Sonarr for getting things they don't have).
 The words come from speech-to-text and may be misheard: fix obvious mishearings of movie, show, person and channel names ("doon" -> "Dune"), and keep every part of the title they said (sequel numbers, "Part Three", subtitles).
 Answer with one JSON object and nothing else:
-{"action": "play"|"open"|"get"|"search"|"youtube"|"trailers"|"picture"|"unknown",
+{"action": "play"|"open"|"get"|"search"|"youtube"|"trailers"|"ambience"|"picture"|"unknown",
  "title": "<movie or show name, properly spelled>" or null, "year": <int or null>, "kind": "movie"|"show"|null,
  "season": <int or null>, "episode": <int or null>, "query": "<search words>" or null, "channel": "<trailer channel>" or null,
  "setting": "backlight"|"brightness"|null, "value": <0-100 or null>, "delta": <int or null>, "preset": "night"|"day"|null}
@@ -188,6 +191,7 @@ Answer with one JSON object and nothing else:
 - search: find things in general ("find", "search for", "something with Tom Hanks", "movies about sharks"): query = what to search for
 - youtube: anything on YouTube ("search YouTube for", "play MrBeast on YouTube"): query = what to search for
 - picture: the TV's picture: setting + value for "backlight to 50", setting + delta for "brightness up a bit" (10; a lot 25), preset "night" to dim the screen or "day" to brighten it
+- ambience: a cozy background video from their own hand-picked lists (fireplaces, rain and thunderstorms, snowy cabins, cozy jazz, Christmas): "put on something cozy", "play a thunderstorm", "pick a random ambience video": query = the mood words ("rainstorm", "christmas fireplace") or null for any
 - trailers: Trailer Park, a run of trailers; channel is one of coming-soon, horror, sci-fi, action, comedy, thriller, animation, 80s, 90s, 00s
 - unknown: anything else
 kind: "movie" or "show" from what you know about the title (Severance and The Bear are shows), null if you don't know"""

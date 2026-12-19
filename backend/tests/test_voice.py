@@ -237,3 +237,43 @@ def test_picture_phrases():
     assert intent.quick("screen brightness to the lowest") == {"action": "picture", "screen": "darkest"}
     assert intent.quick("brightness to 150") is None  # not a picture command, and not a number it can set
     assert intent.quick("turn it up") == {"action": "volume", "steps": 4}  # still the sound
+
+
+async def test_pick_an_ambience_video_by_mood(tmp_path):
+    """James, 2026-12-19: "pick a random ambience video or pick a rainstorm ambience video"."""
+    import json
+    import random
+
+    from mehd.youtube.lists import Lists
+    from mehd.voice.intent import quick
+
+    def vid(i, title):
+        return {"id": f"video{i:05d}x", "title": title, "channel": "c", "channel_id": "UCx", "duration": 3600}
+
+    f = tmp_path / "lists.json"
+    f.write_text(json.dumps({"lists": [
+        {"id": "fire", "title": "Cozy fireplaces", "videos": [vid(1, "Snowy Cabin Fireplace"), vid(2, "Oceanfront Fireplace")]},
+        {"id": "rain", "title": "Rain & thunderstorms", "videos": [vid(3, "Cabin in a storm"), vid(4, "Rain on the window")]},
+        {"id": "jazz", "title": "Cozy jazz", "videos": [vid(5, "Rainy night coffee shop"), vid(6, "Winter jazz cabin")]},
+        {"id": "xmas", "title": "Christmas fireplaces", "season": ["11-15", "01-06"], "videos": [vid(7, "Christmas Eve Fireplace")]},
+    ]}))
+    lists = Lists(f, stars=tmp_path / "stars.json")
+    r = random.Random(1)
+    assert quick("Pick a rainstorm ambience video.") == {"action": "ambience", "query": "pick a rainstorm ambience video"}
+    assert quick("play a random ambiance video")["action"] == "ambience"
+    assert {lists.pick("pick a rainstorm ambience video", r)["id"] for _ in range(30)} <= {"video00003x", "video00004x", "video00005x"}
+    assert {lists.pick("rainy jazz", r)["id"] for _ in range(20)} == {"video00005x"}  # both asked: the one with both
+    assert lists.pick("an ocean fireplace", r)["id"] == "video00002x"
+    assert len({lists.pick("pick a random ambience video", r)["id"] for _ in range(60)}) >= 6  # any of them
+    assert lists.pick("something with whales", r) is not None  # nothing matches: any
+
+    d = FakeDaemon()
+    d.yt_lists = lists
+    started = []
+
+    async def play_youtube(vid_id, video=None, at_ms=None):
+        started.append((vid_id, video["title"]))
+
+    d.play_youtube = play_youtube
+    out = await VoiceActions(d)({"action": "ambience", "query": "snowy fireplace"}, "pick a snowy fireplace")
+    assert started == [("video00001x", "Snowy Cabin Fireplace")] and out["reply"] == "Playing Snowy Cabin Fireplace."

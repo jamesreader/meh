@@ -294,6 +294,14 @@ class VoiceActions:
                 return {"reply": f"Playing {found[0].get('title')}.", "go": None}
         return {"reply": f"YouTube: “{q}”.", "go": {"name": "search", "query": q}}
 
+    async def do_ambience(self, i, heard):
+        lists = getattr(self.d, "yt_lists", None)
+        v = lists.pick(i.get("query")) if lists is not None else None
+        if v is None:
+            return {"reply": "There are no ambience videos to pick from.", "go": None}
+        await self.d.play_youtube(v["id"], v)
+        return {"reply": f"Playing {v['title']}.", "go": None}
+
     async def do_trailers(self, i, heard):
         channel = i.get("channel") or "coming-soon"
         try:

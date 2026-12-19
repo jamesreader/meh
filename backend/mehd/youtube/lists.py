@@ -22,6 +22,7 @@ the lists, in MEH.'s state (youtube-stars.json), so rewriting a list keeps them.
 import datetime as dt
 import json
 import logging
+import random
 import re
 from pathlib import Path
 from typing import Any
@@ -102,6 +103,23 @@ class Lists:
         self._lists = [x for x in lists or [] if isinstance(x, dict) and x.get("id") and isinstance(x.get("videos"), list)]
         self._stamp = stamp
 
+    def pick(self, query: str | None = None, rand: random.Random | None = None) -> dict[str, Any] | None:
+        """One video from the lists in season, at random, for "pick a rainstorm ambience video" (James,
+        2026-12-19): those matching the most of what was asked (in their list's title or their own),
+        all of them when nothing matches; starred ones come up three times as often."""
+        seen: dict[str, tuple[str, dict[str, Any]]] = {}
+        for row in self.rows("home") + self.rows("youtube"):
+            for it in row["items"]:
+                seen.setdefault(it["id"], (row["title"].lower(), it))
+        if not seen:
+            return None
+        groups = mood_words(query)
+        scored = [(sum(any(w in f"{where} {it['title'].lower()}" for w in g) for g in groups), it) for where, it in seen.values()]
+        best = max(n for n, _ in scored)
+        pool = [it for n, it in scored if n == best]
+        weights = [3 if it.get("starred") else 1 for it in pool]
+        return (rand or random).choices(pool, weights)[0]
+
     def rows(self, place: str, today: dt.date | None = None) -> list[dict[str, Any]]:
         """The lists that show in `place` (home or youtube) and are in season `today`, each as a
         row; a list with no playable videos is left out."""
@@ -131,3 +149,31 @@ def in_season(season: Any, today: dt.date) -> bool:
         return True
     day = (today.month, today.day)
     return first <= day <= last if first <= last else (day >= first or day <= last)
+
+
+# What people say for a mood, and the words that mark it in list and video titles. A word said
+# that isn't here, and isn't filler, is looked for as it is ("ocean", "cabin").
+MOODS = {
+    "rain": ("rain", "storm", "thunder"), "storm": ("storm", "thunder", "rain"), "thunder": ("thunder", "storm"),
+    "snow": ("snow", "blizzard"), "blizzard": ("blizzard", "snow"), "winter": ("winter", "snow"),
+    "jazz": ("jazz",), "music": ("music", "jazz", "piano"), "piano": ("piano",),
+    "christmas": ("christmas", "xmas", "holiday", "yule"), "xmas": ("christmas", "xmas", "holiday", "yule"),
+    "holiday": ("christmas", "xmas", "holiday", "yule"),
+    "fire": ("fire",), "fireplace": ("fire",), "ocean": ("ocean", "sea", "beach", "wave"), "beach": ("beach", "ocean", "wave"),
+    "coffee": ("coffee", "cafe"), "cafe": ("cafe", "coffee"),
+}
+FILLER = set("""a an the some any me us her him for of with and or to on in by video videos one ambience ambiance ambient
+    random pick play put start find choose give get something anything kind sort cozy cosy nice good please kara's karas
+    sound sounds noise background""".split())
+
+
+def mood_words(query: str | None) -> list[tuple[str, ...]]:
+    """"pick a rainstorm ambience video" -> [("rain", "storm", "thunder"), ("storm", "thunder", "rain")]: one
+    group per thing asked for; a title matching any word of a group matches that group."""
+    groups: list[tuple[str, ...]] = []
+    for w in re.findall(r"[a-z']+", (query or "").lower()):
+        if w in FILLER:
+            continue
+        found = [MOODS[k] for k in MOODS if k in w]  # "rainstorm", "thunderstorms", "snowy"
+        groups += found or ([(w.rstrip("s"),)] if len(w) > 2 else [])
+    return list(dict.fromkeys(groups))

@@ -455,8 +455,8 @@ export const demoApi: Api = {
   learnTalk: () => {
     voice = { ...voice, talk: { ...voice.talk, learning: true } };
     setTimeout(() => {
-      voice = { ...voice, talk: { key: 582, label: "Voice assistant", learning: false } };
-      dispatchEvent({ type: "talk-learn", key: 582, label: "Voice assistant", error: null });
+      voice = { ...voice, talk: { key: 217, label: "Search", learning: false } }; // the W3's mic button
+      dispatchEvent({ type: "talk-learn", key: 217, label: "Search", error: null });
     }, 2000);
     return later(voice, 50);
   },

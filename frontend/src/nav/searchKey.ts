@@ -1,8 +1,11 @@
 import { useEffect, useRef } from "react";
+import { api, useDaemonEvents } from "../api/client";
 import { type Route, useNav } from "./router";
 
 /** Y on a controller ("/" from mehd/pad.py), or a remote's own Search key. */
 const SEARCH_KEYS = new Set(["/", "BrowserSearch"]);
+/** Linux's KEY_SEARCH: the W3 voice remote's mic button sends it (2026-12-19). */
+const KEY_SEARCH = 217;
 
 /**
  * Where Search goes from this screen (James, 2026-12-19: Y opens "the current screen's Search").
@@ -35,9 +38,20 @@ export function useSearchKey(): void {
   const nav = useNav();
   const ref = useRef(nav);
   ref.current = nav;
+  // The remote's Search key is its mic when it's the talk button: then it talks (mehd hears it), and
+  // doesn't also open Search (James, 2026-12-19: "on the home screen the button instant opens the
+  // search screen")
+  const talks = useRef(false);
+  useEffect(() => {
+    api.voice().then((v) => { talks.current = v.talk.key === KEY_SEARCH; }, () => undefined);
+  }, []);
+  useDaemonEvents((e) => {
+    if (e.type === "talk-learn" && e.key != null) talks.current = e.key === KEY_SEARCH;
+  });
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
       if (!SEARCH_KEYS.has(e.key) || e.ctrlKey || e.altKey || e.metaKey) return;
+      if (e.key === "BrowserSearch" && talks.current) return;
       e.preventDefault();
       if (e.repeat) return;
       const n = ref.current;
