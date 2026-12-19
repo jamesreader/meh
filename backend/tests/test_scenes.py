@@ -280,3 +280,77 @@ async def test_a_scene_in_an_episode_picks_the_episode_first(tmp_path, monkeypat
         assert d.played == [("9002", 0)]
         assert out["reply"].startswith("The Office season 2 episode 3 from 0:00")
         assert "Steve Carell as Michael Scott" in asked[1]
+
+
+def test_a_quote_is_found_in_the_subtitles():
+    from mehd.scenes import find_quote, quote_of
+    assert quote_of("the scene where Walt says I am the one who knocks") == "I am the one who knocks"
+    assert quote_of('when he says “say my name”') == "say my name"
+    assert quote_of("the scene where Clark flips out") is None
+    cues = [(10.0, "Who are you talking to right now?"), (14.0, "No, I'm the one"), (16.0, "who knocks!"), (20.0, "Go away.")]
+    assert find_quote(cues, "I am the one who knocks") == (14.0, 1.0)  # "I'm", and over two subtitles
+    assert find_quote(cues, "nobody knocks here at all") is None
+
+
+class QuoteServer(ShowServer):
+    EPISODES = [{"ratingKey": 9101, "parentIndex": 4, "index": 5, "title": "Shotgun"},
+                {"ratingKey": 9102, "parentIndex": 4, "index": 6, "title": "Cornered"},
+                {"ratingKey": 9103, "parentIndex": 4, "index": 7, "title": "Problem Dog"}]
+    LINES = {"9101": "1\n00:01:00,000 --> 00:01:02,000\nGet in the car.\n",
+             "9102": "1\n00:20:00,000 --> 00:20:03,000\nWho are you talking to right now?\n\n"
+                     "2\n00:21:10,000 --> 00:21:13,000\nNo. I am the one who knocks!\n"}
+
+    async def metadata(self, rk):
+        meta = await super().metadata(rk)
+        if rk == "9103":  # no subtitles to search yet
+            meta["Media"][0]["Part"][0]["Stream"] = []
+        return {**meta, "ratingKey": rk}
+
+    async def stream_text(self, key):
+        return self.LINES[self._rk]
+
+    async def all_leaves(self, rk):
+        return self.EPISODES
+
+
+async def test_a_quoted_line_finds_its_episode_and_the_rest_are_asked_for(tmp_path, monkeypatch):
+    asked = []
+    answers = [("Where does this scene start", '{"start": "0:20:00", "first_line": "Who are you talking to right now?"}')]
+
+    async with httpx.AsyncClient(transport=_llm(answers, asked)) as http:
+        searched = []
+        bazarr = type("B", (), {})()
+
+        async def search_series(series_id):
+            searched.append(series_id)
+        bazarr.search_series = search_series
+        s = Scenes(http, tmp_path, "http://llm/v1", bazarr=bazarr)
+        server = QuoteServer()
+
+        async def metadata(rk, _orig=server.metadata):  # stream_text needs to know which episode
+            server._rk = rk
+            return await _orig(rk)
+        server.metadata = metadata
+
+        class D:
+            reclinarr = type("R", (), {"arrs": {"show": Sonarr()}})()
+            session = None
+            index = None
+            scenes = s
+            played = []
+
+            async def play(self, rk, resume=True, at_ms=None):
+                self.played.append((rk, at_ms))
+        d = D()
+        d.server = server
+        out = await VoiceActions(d)({"action": "scene", "id": "500", "scene": "walt says I am the one who knocks"}, "")
+        assert not any("Which episode" in a for a in asked)  # the subtitles said which: no guessing
+        assert "The line they quoted is said at 0:21:10" in asked[0]
+        assert d.played == [("9102", 1196000)]  # the scene's start, a moment early
+        assert searched == [] and "asked for" not in out["reply"]  # found: nothing to fetch
+
+        # a line in none of the episodes with subtitles: guess the episode, and fetch the rest
+        out = await VoiceActions(d)({"action": "scene", "id": "500", "scene": "Jesse says yeah science bitch"}, "")
+        assert any("Which episode" in a for a in asked)
+        assert searched == [12] and out["reply"] == ("Couldn't tell which episode of The Office that is. Say the season and episode."
+                                            " I've asked for the rest of The Office's subtitles, so a line finds its episode next time.")

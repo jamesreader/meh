@@ -5,13 +5,14 @@ Nothing is added to Radarr/Sonarr by voice: "get me X" opens X's page with Get I
 press away (and that press has its Undo)."""
 
 import asyncio
+import contextlib
 import logging
 from typing import Any
 
 from ..playback import Cancelled
 from ..player.mpv import MpvError
 from ..reclinarr.service import best_match
-from ..scenes import about
+from ..scenes import about, find_quote, quote_of
 from ..titles import TitleKey
 from .agent import clock, now_line
 from .intent import rules
@@ -381,13 +382,24 @@ class VoiceActions:
             return []
         if t["kind"] == "show":
             eps = await server.all_leaves(t["id"])
+            picks: list[dict[str, Any]] = []
             if i.get("season") is not None and i.get("episode") is not None:
                 said = up_next(eps, i.get("season"), i.get("episode"))
                 picks = [said] if said else []
-            else:
+            elif quote := quote_of(scene):  # a line they quoted: the subtitles say which episode
+                await self._doing(f"Looking for that line in {t['title']}…")
+                hit, missing = await scenes.quoted_episode(server, eps, quote)
+                picks = [hit] if hit else []
+                if not hit and missing:  # some had nothing to search: get them for next time
+                    with contextlib.suppress(Exception):
+                        if await scenes.fetch_show(server, t["id"], getattr(self.d.reclinarr, "arrs", None) or {}):
+                            self._fetching = t["title"]
+            if not picks:
                 await self._doing(f"Working out which episode of {t['title']}…")
                 picks = await scenes.pick_episodes(t["title"], eps, scene)
-            return [{"id": str(e["ratingKey"]), "kind": "episode", "year": None,
+            if not picks:
+                self._unsure = f"Couldn't tell which episode of {t['title']} that is. Say the season and episode."
+            return [{"id": str(e["ratingKey"]), "kind": "episode", "year": None, "near": e.get("near"),
                      "title": f"{t['title']} season {e.get('parentIndex')} episode {e.get('index')}"} for e in picks]
         if t["kind"] == "episode":
             meta = await server.metadata(t["id"]) or {}
@@ -407,7 +419,11 @@ class VoiceActions:
         if meta.get("grandparentRatingKey"):  # an episode: the show's cast too
             show = await server.metadata(str(meta["grandparentRatingKey"])) or {}
             meta = {**meta, "Role": (meta.get("Role") or []) + (show.get("Role") or [])}
-        found = await scenes.find(cues, t["title"], t.get("year"), scene, about(meta), tried, maybe_not_here, note)
+        near = t.get("near")
+        if near is None and not tried and (quote := quote_of(scene)) and (hit := find_quote(cues, quote)):
+            near = hit[0]  # the line they quoted is right there
+        found = await scenes.find(cues, t["title"], t.get("year"), scene, about(meta), tried,
+                                  maybe_not_here and near is None, note, near)
         return found or f"Couldn't find that scene in {_name(t)}."
 
     async def do_scene(self, i, heard):
@@ -429,8 +445,12 @@ class VoiceActions:
         else:
             scene = str(i.get("scene") or heard)
             options, tried = await self._scenes_in(i, scene), []
+        fetching, self._fetching = getattr(self, "_fetching", None), None
+        later = (f" I've asked for the rest of {fetching}'s subtitles, so a line finds its episode next time."
+                 if fetching else "")
+        unsure, self._unsure = getattr(self, "_unsure", None), None
         if not options:
-            return {"reply": f"Couldn't find {i.get('title') or 'which one you mean'}.", "go": None}
+            return {"reply": (unsure or f"Couldn't find {i.get('title') or 'which one you mean'}.") + later, "go": None}
         reply = ""
         for n, t in enumerate(options):
             at = None if tried else scenes.moments.find(t["id"], scene)
@@ -441,11 +461,12 @@ class VoiceActions:
             if isinstance(found, dict):
                 self._last_scene = {"in": t, "scene": scene, "tried": (tried if n == 0 else []) + [found["at"]], "others": options[n + 1:]}
                 await self.d.play(t["id"], resume=True, at_ms=int(found["at"] * 1000))
-                return {"reply": f"{_name(t)} from {clock(int(found['at'] * 1000))}" + (f": “{found['line']}”" if found["line"] else "."), "go": None}
+                return {"reply": f"{_name(t)} from {clock(int(found['at'] * 1000))}" + (f": “{found['line']}”" if found["line"] else ".") + later,
+                        "go": None}
             reply = reply or found
         if len(options) > 1:
-            return {"reply": f"Couldn't find that scene in {', '.join(_name(t) for t in options)}.", "go": None}
-        return {"reply": reply, "go": None}
+            return {"reply": f"Couldn't find that scene in {', '.join(_name(t) for t in options)}.{later}", "go": None}
+        return {"reply": reply + later, "go": None}
 
     async def do_remember_scene(self, i, heard):
         """"This is the scene where...": the spot playing now, kept for that scene (and the last

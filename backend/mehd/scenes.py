@@ -32,6 +32,8 @@ log = logging.getLogger(__name__)
 
 TEXT_CODECS = {"srt", "subrip", "ass", "ssa", "webvtt", "vtt", "mov_text", "smi", "text"}
 MAX_CHARS = 120_000  # a feature's dialogue is ~40-80k characters
+QUOTE_SCENE_S = 600.0  # a quoted line's scene starts no more than this before it
+QUOTE_LEAD_IN_S = 15.0  # with no better start, play from this long before the quoted line
 NOT_NEAR_S = 300.0  # after "wrong scene", nothing within this of the wrong try
 LEAD_IN_S = 4.0  # play from a moment before the scene's first line
 SRT_TIME = re.compile(r"(\d+):(\d\d):(\d\d)[,.](\d{1,3})\s*-->")
@@ -164,6 +166,45 @@ def tvdb_id(meta: dict[str, Any]) -> str | None:
     return None
 
 
+QUOTE_LEAD = re.compile(r"\b(?:says?|said|saying|goes|yells?|shouts?|screams?|line|quote)\b[:,]?\s+(.+)$", re.I)
+CONTRACTIONS = [(r"\bi'm\b", "i am"), (r"n't\b", " not"), (r"'re\b", " are"), (r"'ll\b", " will"), (r"'ve\b", " have"),
+                (r"'d\b", " would"), (r"\bit's\b", "it is"), (r"\bthat's\b", "that is"), (r"\bwhat's\b", "what is")]
+
+
+def spoken_words(text: str) -> list[str]:
+    """Words as said, for matching a quote against subtitles ("I'm" is "i am")."""
+    t = text.lower().replace("’", "'")
+    for a, b in CONTRACTIONS:
+        t = re.sub(a, b, t)
+    return re.findall(r"[a-z0-9]+", t)
+
+
+def quote_of(scene: str) -> str | None:
+    """The line they quoted, if they quoted one: in quote marks, or after "says" ("where Walt says I
+    am the one who knocks")."""
+    m = re.search(r"[“\"]([^”\"]{6,})[”\"]", scene) or QUOTE_LEAD.search(scene)
+    q = m.group(1).strip() if m else None
+    return q if q and len(spoken_words(q)) >= 3 else None
+
+
+def find_quote(cues: list[tuple[float, str]], quote: str) -> tuple[float, float] | None:
+    """Where the quote is said: (time, how much of it matched, 0-1), or None under 80%. A line
+    can run over two subtitles."""
+    q = spoken_words(quote)
+    if len(q) < 3:
+        return None
+    best: tuple[float, float] | None = None
+    for i in range(len(cues)):
+        first = spoken_words(cues[i][1])
+        w = first + (spoken_words(cues[i + 1][1]) if i + 1 < len(cues) else [])
+        blocks = [b for b in SequenceMatcher(None, q, w, autojunk=False).get_matching_blocks() if b.size]
+        got = sum(b.size for b in blocks) / len(q)
+        if got >= 0.8 and (best is None or got > best[1] + 1e-9):
+            at = cues[i][0] if blocks[0].b < len(first) else cues[i + 1][0]  # where the line starts
+            best = (at, got)
+    return best
+
+
 def similar(a: str, b: str) -> float:
     """How alike two descriptions of a scene are, by their words ("the scene where Hackman kills
     DiCaprio" and "where hackman kills di caprio")."""
@@ -231,6 +272,13 @@ class Bazarr:
         """The same for one episode (Sonarr's ids)."""
         await self._patch("episodes/subtitles", seriesid=series_id, episodeid=episode_id)
 
+    async def search_series(self, series_id: int) -> None:
+        """Have Bazarr look for every missing subtitle of a show (Sonarr's id): it works through
+        them in the background."""
+        r = await self.http.patch(f"{self.url}/api/series", headers={"X-API-KEY": self.key}, timeout=30,
+                                  params={"seriesid": series_id, "action": "search-missing"})
+        r.raise_for_status()
+
 
 class Scenes:
     def __init__(self, http: httpx.AsyncClient, cache_dir: Path, llm_url: str | None, llm_model: str = "default",
@@ -238,6 +286,40 @@ class Scenes:
         self.http, self.cache_dir = http, cache_dir
         self.llm_url, self.llm_model, self.bazarr, self.wait_s = llm_url, llm_model, bazarr, wait_s
         self.moments = moments or Moments(cache_dir / "moments.json")
+
+    async def fetch_show(self, server: Any, show_rk: str, arrs: dict[str, Any]) -> bool:
+        """Ask Bazarr for every missing subtitle of a show, so a quote finds its episode next
+        time. True if asked."""
+        if self.bazarr is None or not arrs.get("show"):
+            return False
+        show = await server.metadata(show_rk) or {}
+        series = await arrs["show"].have(tvdb) if (tvdb := tvdb_id(show)) else None
+        if not series:
+            return False
+        await self.bazarr.search_series(series["id"])
+        log.info("scenes: asked Bazarr for the rest of %s's subtitles", show.get("title"))
+        return True
+
+    async def quoted_episode(self, server: Any, episodes: list[dict[str, Any]], quote: str
+                             ) -> tuple[dict[str, Any] | None, int]:
+        """The episode where the quote is said, from every episode's subtitles that are already
+        there (no Bazarr: that's slow, per episode), and how many episodes had none to search."""
+        sem = asyncio.Semaphore(8)
+
+        async def one(e: dict[str, Any]) -> tuple[dict[str, Any], list[tuple[float, str]] | None]:
+            async with sem:
+                try:
+                    return e, await self.dialogue(server, str(e["ratingKey"]))
+                except Exception as ex:
+                    log.info("scenes: no dialogue for %s: %s", e.get("ratingKey"), ex)
+                    return e, None
+        got = await asyncio.gather(*(one(e) for e in episodes))
+        hits = [(e, h) for e, cues in got if cues and (h := find_quote(cues, quote))]
+        missing = sum(1 for _, cues in got if not cues)
+        if not hits:
+            return None, missing
+        e, h = max(hits, key=lambda x: x[1][1])
+        return {**e, "near": h[0]}, missing
 
     async def pick_episodes(self, show: str, episodes: list[dict[str, Any]], scene: str) -> list[dict[str, Any]]:
         """The episodes of `show` most likely to have the scene, likeliest first (up to 3), from
@@ -313,12 +395,14 @@ class Scenes:
         return cues or None
 
     async def find(self, cues: list[tuple[float, str]], title: str, year: Any, scene: str, about: str = "",
-                   not_at: list[float] | None = None, maybe_not_here: bool = False, note: str = "") -> dict[str, Any] | None:
+                   not_at: list[float] | None = None, maybe_not_here: bool = False, note: str = "",
+                   near: float | None = None) -> dict[str, Any] | None:
         """Where `scene` starts: {"at": seconds to play from, "line": its first line} or None.
         `about`: the plot and who plays whom ("Leonardo DiCaprio as Kid"), so actors' names in
         what was said mean the characters in the dialogue. `not_at`: times already tried and wrong.
         `maybe_not_here`: one of a few likely episodes, so None when it isn't in this one. `note`:
-        what they said when the last try was wrong ("it's closer to the beginning")."""
+        what they said when the last try was wrong ("it's closer to the beginning"). `near`: where the
+        line they quoted is said; the scene starts at or before it."""
         if not self.llm_url:
             return None
         runtime = clock(cues[-1][0]) if cues else "?"
@@ -330,6 +414,9 @@ class Scenes:
         ask = (f"{title}{f' ({year})' if year else ''}, about {runtime} long.\n{about.strip()}\n\n"
                "Below is its dialogue, each line with the time it's said (H:MM:SS).\n"
                f"Where does this scene start: “{scene}”?\n{wrong}"
+               + (f"The line they quoted is said at {clock(near)}: give where the scene around it begins, at or before "
+                  "that.\n" if near is not None else "")
+               + 
                "Actors' names mean the characters they play. Use what you know about it together with the dialogue. "
                "Give the time the scene begins: its first line, including the lead-up (a duel starts with the standoff, "
                "not the shot; a rant with what sets it off), not the moment itself. "
@@ -341,7 +428,11 @@ class Scenes:
                               system="You find moments in movies and TV episodes from their dialogue.") or {}
         start = _seconds(said.get("start")) if said.get("start") is not None else None
         if start is None:
-            return None
+            if near is None:
+                return None
+            start = near - QUOTE_LEAD_IN_S
         at = settle(cues, start, said.get("first_line"))
+        if near is not None and not near - QUOTE_SCENE_S <= at <= near:  # it wandered off: the quote is the truth
+            at = max(0.0, near - QUOTE_LEAD_IN_S)
         line = next((w for t, w in cues if t >= at - 0.5), said.get("first_line") or "")
         return {"at": max(0.0, at - LEAD_IN_S), "line": line}
