@@ -13,7 +13,7 @@ call to YouTube and nothing to go stale but the view counts nobody needs for a f
 first and last day, across New Year too), shows it only then: a Christmas row for the holidays
 (James, 2026-12-19: "a seasonal Christmas specific home row").
 
-Stars (James, 2026-12-19: "add a star ... and have them bumped up to the front of the row so Kara
+Stars (James, 2026-12-19: "add a star ... and have them bumped up to the front of the row so [she]
 can find her favorites easily"): the player's Star button on a video from these lists. Starred
 videos lead their row, the latest starred first, with a star on the card. They're kept apart from
 the lists, in MEH.'s state (youtube-stars.json), so rewriting a list keeps them.
@@ -163,7 +163,7 @@ MOODS = {
     "coffee": ("coffee", "cafe"), "cafe": ("cafe", "coffee"),
 }
 FILLER = set("""a an the some any me us her him for of with and or to on in by video videos one ambience ambiance ambient
-    random pick play put start find choose give get something anything kind sort cozy cosy nice good please kara's karas
+    random pick play put start find choose give get something anything kind sort cozy cosy nice good please
     sound sounds noise background""".split())
 
 

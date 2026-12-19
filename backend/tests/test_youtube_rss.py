@@ -155,7 +155,7 @@ def test_youtube_tab_without_cookies_has_his_channels_playlists_and_trailers(tmp
         ids = [r["id"] for r in c.get("/api/youtube/home").json()["rows"]]
         assert ids[:2] == ["yt.subs", "yt.list.cozy"]
 
-        # Star (Kara's favorites, 2026-12-19): starred videos lead their row, the latest first
+        # Star (favorites, 2026-12-19): starred videos lead their row, the latest first
         picked.write_text('{"lists": [{"id": "cozy", "title": "Cozy", "videos": [{"id": "PyME9McPhzI"}, '
                           '{"id": "p-b7fFVQtNE"}, {"id": "kH-ejqOMqeA"}]}]}')
         d.yt_lists = Lists(picked, stars=tmp_path / "stars.json")
@@ -174,7 +174,7 @@ def test_youtube_tab_without_cookies_has_his_channels_playlists_and_trailers(tmp
 
 
 def test_a_seasonal_list_shows_only_in_its_season(tmp_path):
-    """Kara's Christmas fireplaces: mid-November to Epiphany, across New Year."""
+    """A Christmas fireplaces row: mid-November to Epiphany, across New Year."""
     import datetime as dt
     import json
 
