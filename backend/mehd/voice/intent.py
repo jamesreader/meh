@@ -91,7 +91,8 @@ def seek_words(t: str) -> dict[str, Any] | None:
     """Rewind or fast-forward by any amount ("rewind 37 seconds", "fast forward a half hour", "back
     up a minute and a half"), or jump to a time ("go to the 45 minute mark", "start it over")."""
     if re.fullmatch(r"(?:start (?:it |this |the (?:movie|show|episode|video) )?(?:over|from the (?:beginning|start|top))|"
-                    r"restart(?: it| this)?|go (?:back )?to the (?:beginning|start)|from the (?:top|beginning))", t):
+                    r"restart(?: it| this)?|(?:go|rewind|take it|skip|jump)(?: it)?(?: back| all the way back)? to the (?:beginning|start|top)|"
+                    r"from the (?:top|beginning))", t):
         return {"action": "seek", "to_seconds": 0}
     if m := re.fullmatch(r"(?:go|skip|jump|seek|start|play|pick it up)(?: it| this)?(?: (?:back|ahead|forward))? (?:to|at|from) "
                          r"(?:the )?(?P<s>.+?)(?: (?:mark|point|spot|in))?", t):

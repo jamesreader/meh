@@ -13,11 +13,11 @@ from mehd.voice.service import Voice
 
 
 def pcm(*parts: tuple[str, float]) -> bytes:
-    """Silence and "speech" (a 300 Hz tone), e.g. pcm(("quiet", 0.5), ("talk", 1.0))."""
+    """Silence, "speech" (a 300 Hz tone) and a dead mic (exact zeros), e.g. pcm(("quiet", 0.5), ("talk", 1.0))."""
     out = array.array("h")
     for kind, secs in parts:
         for n in range(int(secs * RATE)):
-            out.append(int(9000 * math.sin(2 * math.pi * 300 * n / RATE)) if kind == "talk" else (n % 7) - 3)
+            out.append(int(9000 * math.sin(2 * math.pi * 300 * n / RATE)) if kind == "talk" else 0 if kind == "dead" else (n % 7) - 3)
     return out.tobytes()
 
 
@@ -32,7 +32,17 @@ async def chunks_of(data: bytes, realtime: bool = False):
 async def test_hands_free_listening_ends_when_the_speaking_stops():
     u = Utterance(chunks_of(pcm(("quiet", 0.4), ("talk", 1.0), ("quiet", 3.0))), hands_free=True)
     got = await asyncio.wait_for(u.record(), 5)
-    assert u.heard_speech and 1.9 <= len(got) / (RATE * 2) <= 2.5  # 0.4 + 1.0 + ~0.9 of quiet
+    assert u.heard_speech and 2.5 <= len(got) / (RATE * 2) <= 3.1 and u.ended == "quiet"  # 0.4 + 1.0 + ~1.5 of quiet
+
+    # a breath between words doesn't end it ("rewind ... five minutes")
+    u = Utterance(chunks_of(pcm(("quiet", 0.4), ("talk", 0.4), ("quiet", 1.0), ("talk", 0.8), ("quiet", 3.0))), hands_free=True)
+    got = await asyncio.wait_for(u.record(), 5)
+    assert len(got) / (RATE * 2) >= 3.5
+
+    # the W3's mic button let go: the sound goes dead, and that ends it at once
+    u = Utterance(chunks_of(pcm(("quiet", 0.4), ("talk", 0.6), ("quiet", 0.3), ("dead", 3.0))), hands_free=True)
+    got = await asyncio.wait_for(u.record(), 5)
+    assert u.ended == "released" and len(got) / (RATE * 2) <= 1.6
 
     u = Utterance(chunks_of(pcm(("quiet", 8.0))), hands_free=True, wait_s=2)
     got = await asyncio.wait_for(u.record(), 5)
@@ -65,6 +75,7 @@ def test_quick_commands_need_no_llm():
     assert q("Go to the 45 minute mark.") == {"action": "seek", "to_seconds": 2700}
     assert q("jump to 1 hour 20 minutes") == {"action": "seek", "to_seconds": 4800}
     assert q("start it over") == {"action": "seek", "to_seconds": 0}
+    assert q("Rewind to the beginning.") == q("rewind it all the way back to the start") == {"action": "seek", "to_seconds": 0}
     assert q("go 5 minutes") is None and q("rewind 5 minutes and turn it up") is None  # the agent's
     assert q("turn it up") == {"action": "volume", "steps": 4} and q("volume down 2") == {"action": "volume", "steps": -2}
     assert q("turn off the TV") == {"action": "tv_off"} and q("skip the intro") == {"action": "skip"}

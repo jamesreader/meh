@@ -84,15 +84,20 @@ def wav_bytes(pcm: bytes, rate: int = RATE) -> bytes:
 class Utterance:
     """One thing said. Ends when stop() is called (the talk button let go), after `max_s`, or,
     when listening hands-free (a tap, or the UI's Talk button), once speech has started and then
-    `quiet_s` of quiet follows; and gives up after `wait_s` with no speech at all."""
+    `quiet_s` of quiet follows; and gives up after `wait_s` with no speech at all.
 
-    def __init__(self, chunks: AsyncIterator[bytes], hands_free: bool = True, max_s: float = 10.0,
-                 quiet_s: float = 0.9, wait_s: float = 5.0):
+    `quiet_s` was 0.9 s until 2026-12-19: "rewind ... five minutes" ended at the breath after
+    "rewind". A mic that goes dead silent (exact zeros) after speech has been let go of (the W3
+    remote streams sound only while its mic button is held): that ends it after `released_s`."""
+
+    def __init__(self, chunks: AsyncIterator[bytes], hands_free: bool = True, max_s: float = 15.0,
+                 quiet_s: float = 1.5, wait_s: float = 5.0, released_s: float = 0.2):
         self.chunks = chunks
         self.hands_free = hands_free
-        self.max_s, self.quiet_s, self.wait_s = max_s, quiet_s, wait_s
+        self.max_s, self.quiet_s, self.wait_s, self.released_s = max_s, quiet_s, wait_s, released_s
         self._stop = asyncio.Event()
         self.heard_speech = False
+        self.ended = ""  # why it ended: stopped, released, quiet, nothing, longest
 
     def stop(self) -> None:
         self._stop.set()
@@ -101,7 +106,7 @@ class Utterance:
         pcm = bytearray()
         per_s = RATE * 2
         floor: list[float] = []
-        quiet = 0.0
+        quiet = dead = 0.0
         sent = -1.0
         it = self.chunks.__aiter__()
         try:
@@ -127,16 +132,24 @@ class Utterance:
                 threshold = max(0.015, 3 * (sorted(floor)[len(floor) // 2] if floor else 0))
                 if lv > threshold:
                     self.heard_speech = True
-                    quiet = 0.0
+                    quiet = dead = 0.0
                 else:
                     quiet += len(chunk) / per_s
+                    dead = dead + len(chunk) / per_s if not chunk.strip(b"\0") else 0.0
                 if on_level and t - sent >= 0.1:
                     sent = t
                     await on_level(min(1.0, lv * 8))
                 if t >= self.max_s:
+                    self.ended = "longest"
+                    break
+                if self.hands_free and self.heard_speech and dead >= self.released_s:
+                    self.ended = "released"
                     break
                 if self.hands_free and (self.heard_speech and quiet >= self.quiet_s or not self.heard_speech and t >= self.wait_s):
+                    self.ended = "quiet" if self.heard_speech else "nothing"
                     break
+            else:
+                self.ended = "stopped"
         finally:
             with contextlib.suppress(Exception):
                 await it.aclose()  # type: ignore[attr-defined]

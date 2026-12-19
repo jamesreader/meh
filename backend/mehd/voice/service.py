@@ -99,6 +99,7 @@ class Voice:
                 return
             finally:
                 self.utterance = None
+            log.info("voice: %.1fs of sound, ended: %s", len(pcm) / 32000, u.ended or "stopped")
             if not u.heard_speech or len(pcm) < MIN_SPEECH_S * 32000:
                 await self.emit({"type": "voice", "state": "error", "reply": "Didn't hear anything."})
                 return
