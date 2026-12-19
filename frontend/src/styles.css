@@ -607,11 +607,17 @@ html.meh-video #root, html.meh-video .app { background: transparent !important; 
 .voice-heard { font-size: 1.6rem; font-weight: 600; }
 .voice-reply { font-size: 1.3rem; color: var(--muted); margin-top: 0.2rem; }
 .voice-error .voice-reply { color: var(--fg); }
-.voice-dots { display: flex; gap: 0.4rem; margin-top: 0.5rem; }
-.voice-dots span { width: 0.6rem; height: 0.6rem; border-radius: 50%; background: var(--muted); animation: voice-dot 900ms infinite ease-in-out; }
-.voice-dots span:nth-child(2) { animation-delay: 150ms; }
-.voice-dots span:nth-child(3) { animation-delay: 300ms; }
-@keyframes voice-dot { 50% { opacity: 0.25; } }
+/* working: a ring turns around the mic, and the step it's on shows under what it heard */
+.voice-mic { position: relative; }
+.voice-working::after {
+  content: ""; position: absolute; inset: -0.5rem; border-radius: 50%;
+  border: 0.3rem solid transparent; border-top-color: var(--accent); border-right-color: var(--accent);
+  animation: voice-spin 900ms linear infinite;
+}
+@keyframes voice-spin { to { transform: rotate(360deg); } }
+.voice-thinking { box-shadow: 0 1rem 3rem rgb(0 0 0 / 0.5), 0 0 0 0.2rem color-mix(in srgb, var(--accent) 35%, transparent); }
+.voice-doing { display: flex; gap: 1rem; align-items: baseline; margin-top: 0.3rem; font-size: 1.3rem; color: var(--accent); }
+.voice-secs { color: var(--muted); font-variant-numeric: tabular-nums; }
 
 /* screensaver: backdrops from the library, crossfading with a slow push in or out. Only opacity and
    transform animate (the compositor's job), and the page under it stops drawing once it's up. */

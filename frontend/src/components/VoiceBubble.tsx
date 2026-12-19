@@ -6,7 +6,9 @@ import { Icon } from "./Icon";
 import { startScreensaver } from "./Screensaver";
 
 type Phase = "idle" | "listening" | "thinking" | "done" | "error";
-const LINGER_MS = 3500;
+const LINGER_MS = 4000;
+const PER_CHAR_MS = 60; // a longer reply stays up longer, to be read from the couch
+const MOST_MS = 10000;
 
 /**
  * What voice is doing, over everything (video too): Listening (with the mic's level), then what
@@ -18,6 +20,9 @@ export function VoiceBubble() {
   const [level, setLevel] = useState(0);
   const [heard, setHeard] = useState<string | null>(null);
   const [reply, setReply] = useState<string | null>(null);
+  const [doing, setDoing] = useState<string | null>(null);
+  const [since, setSince] = useState(0); // when it started working
+  const [now, setNow] = useState(0);
   const hide = useRef<number | undefined>(undefined);
 
   const go = (g: VoiceGo) => {
@@ -42,23 +47,36 @@ export function VoiceBubble() {
       return;
     }
     if (e.state === "thinking") {
+      if (phase !== "thinking") {
+        setSince(Date.now());
+        setNow(Date.now());
+        setDoing(null);
+      }
       setPhase("thinking");
       setHeard(e.heard);
+      if (e.doing) setDoing(e.doing);
       return;
     }
     setPhase(e.state);
     if (e.heard) setHeard(e.heard);
     setReply(e.reply || null);
     if (e.state === "done" && e.go) go(e.go);
-    hide.current = window.setTimeout(() => setPhase("idle"), LINGER_MS);
+    const linger = Math.min(MOST_MS, LINGER_MS + (e.reply || "").length * PER_CHAR_MS);
+    hide.current = window.setTimeout(() => setPhase("idle"), linger);
   });
   useEffect(() => () => window.clearTimeout(hide.current), []);
+  useEffect(() => { // the seconds counter while it works
+    if (phase !== "thinking") return;
+    const t = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(t);
+  }, [phase]);
 
   if (phase === "idle") return null;
   const bars = [0.5, 0.8, 1, 0.8, 0.5].map((w) => Math.max(0.12, Math.min(1, level * w * 1.6)));
+  const secs = Math.floor((now - since) / 1000);
   return (
     <div className={`voice voice-${phase}`} role="status" aria-live="polite">
-      <div className="voice-mic">
+      <div className={`voice-mic${phase === "thinking" ? " voice-working" : ""}`}>
         {phase === "listening" ? (
           <div className="voice-bars">{bars.map((h, i) => <span key={i} style={{ transform: `scaleY(${h})` }} />)}</div>
         ) : (
@@ -69,7 +87,12 @@ export function VoiceBubble() {
         {phase === "listening" && <div className="voice-heard">Listening…</div>}
         {phase !== "listening" && heard && <div className="voice-heard">“{heard}”</div>}
         {phase === "thinking" && !heard && <div className="voice-heard">One sec…</div>}
-        {phase === "thinking" && <div className="voice-dots"><span /><span /><span /></div>}
+        {phase === "thinking" && (
+          <div className="voice-doing">
+            <span>{doing ?? "Thinking…"}</span>
+            {secs >= 3 && <span className="voice-secs">{secs}s</span>}
+          </div>
+        )}
         {(phase === "done" || phase === "error") && reply && <div className="voice-reply">{reply}</div>}
       </div>
     </div>

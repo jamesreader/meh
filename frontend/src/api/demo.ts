@@ -393,6 +393,18 @@ function demoListen(said = "search for dune") {
     if (n >= 18) {
       clearInterval(t);
       dispatchEvent({ type: "voice", state: "thinking", heard: said });
+      if (/scene/.test(said)) { // a slow one: the steps it goes through, as the box shows them
+        const steps = ["Finding the scene in Christmas Vacation…", "Reading Christmas Vacation (1989)…", "Getting its subtitles first…"];
+        steps.forEach((doing, i) => setTimeout(() => {
+          if (run === voiceRun) dispatchEvent({ type: "voice", state: "thinking", heard: said, doing });
+        }, 800 + i * 1800));
+        setTimeout(() => {
+          if (run !== voiceRun) return;
+          dispatchEvent({ type: "voice", state: "done", heard: said, go: null,
+                          reply: "Christmas Vacation (1989) from 1:15:37: “If any of you are looking for any last-minute gift ideas for me, I have one.”" });
+        }, 8000);
+        return;
+      }
       setTimeout(() => {
         if (run !== voiceRun) return;
         const q = said.replace(/^search for /, "");

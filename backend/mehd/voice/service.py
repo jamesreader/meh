@@ -130,6 +130,11 @@ class Voice:
         """Act on words (from speech-to-text, or typed for a test)."""
         await self.emit({"type": "voice", "state": "thinking", "heard": text})
         t0 = time.monotonic()
+
+        async def doing(what: str) -> None:  # the step it's on, for the screen
+            await self.emit({"type": "voice", "state": "thinking", "heard": text, "doing": what})
+        if hasattr(self.act, "doing"):
+            self.act.doing = doing
         meant = intents.quick(text)
         if meant is None and self.llm_url:  # a whole sentence: the agent, with MEH.'s tools
             try:
@@ -137,7 +142,7 @@ class Voice:
                 context_for = getattr(self.act, "context", None)
                 done = await agent.run(self.http, self.llm_url, self.llm_model, text, self.act,
                                        context_for() if context_for else "",
-                                       await hints_for(text) if hints_for else [], self.household)
+                                       await hints_for(text) if hints_for else [], self.household, doing)
             except Exception as e:
                 log.warning("voice: the LLM didn't answer (%s); using simple rules", e)
             else:

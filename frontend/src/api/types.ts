@@ -530,7 +530,7 @@ export type DaemonEvent =
   | { type: "arrival"; key: string; id: string; title: string }
   | { type: "library" } // Plex's library changed (new, finished or removed items, a scan done)
   | { type: "voice"; state: "listening"; level: number }
-  | { type: "voice"; state: "thinking"; heard: string | null }
+  | { type: "voice"; state: "thinking"; heard: string | null; doing?: string }
   | { type: "voice"; state: "done"; heard: string; reply: string; go: VoiceGo | null }
   | { type: "voice"; state: "error"; reply: string; heard?: string | null }
   | { type: "talk-learn"; key: number | null; label: string | null; error: string | null }
