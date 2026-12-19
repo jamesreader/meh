@@ -373,3 +373,24 @@ def test_a_quiet_mic_is_made_louder_for_speech_to_text():
     assert max(abs(x) for x in out) == int(1500 * min(8.0, 0.7 * 32767 / 1500))  # 8x at most
     loud = array.array("h", [0, 30000, -20000]).tobytes()
     assert boost(loud) == loud and boost(b"") == b""
+
+
+async def test_the_agents_own_notes_never_reach_the_screen():
+    """It once answered "The user wants to rewind to the beginning of the battle scene in 300
+    (2007)." and once just "scene", and those were shown as the reply: now it's asked again to act,
+    and if it still only talks, they're told it didn't get that."""
+    assert agent.spoken("The user wants to rewind to the beginning of the battle.") is None
+    assert agent.spoken("scene") is None and agent.spoken("Could you clarify which scene?") is None
+    assert agent.spoken("<think>they want rain</think>Playing rain.") == "Playing rain."
+    d = FakeDaemon()
+    act = VoiceActions(d)
+    handler, seen = llm_turns("scene", [("volume", {"steps": 1})])
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+        out = await agent.run(http, "http://llm/v1", "default", "turn it up", act, "")
+    assert seen[1][-1] == {"role": "user", "content": agent.NUDGE} and d.tv.keys == ["VolumeUp"]
+    assert out["reply"] == "Louder."
+
+    handler, seen = llm_turns("The user wants something.", "I think they mean the battle.")
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+        out = await agent.run(http, "http://llm/v1", "default", "the battle bit", act, "")
+    assert out["reply"] == agent.NOT_GOT and len(seen) == 2

@@ -14,6 +14,7 @@ Everyday commands ("pause", "louder") never get here: intent.quick matches them 
 import datetime as dt
 import json
 import logging
+import re
 from collections.abc import Awaitable, Callable
 from typing import Any
 
@@ -64,7 +65,7 @@ TOOLS: list[dict[str, Any]] = [
                                                      "title": {"type": "string", "description": "the movie or show it's in; leave out only for what's playing now"},
                                                      "year": {"type": "integer"},
                                                      "season": {"type": "integer"}, "episode": {"type": "integer"},
-                                                     "wrong": {"type": "boolean", "description": "they said the last scene was the wrong one"},
+                                                     "wrong": {"type": "boolean", "description": "they said the last scene was the wrong one (what they said about it goes along by itself)"},
                                                      "wrong_episode": {"type": "boolean", "description": "they said it's the wrong episode"}}}},
     {"name": "remember_scene", "description": "They say what's playing now IS the scene (\"this is the scene where...\", \"remember this as...\"): keep this spot for it, so asking for it again comes here.",
      "parameters": {"type": "object", "properties": {"scene": {"type": "string", "description": "the scene, in their words; empty: the last one asked for"}}}},
@@ -107,10 +108,44 @@ def intent_for(name: str, args: dict[str, Any]) -> dict[str, Any]:
 Act = Callable[[dict[str, Any], str], Awaitable[dict[str, Any]]]
 
 
+THOUGHT = re.compile(r"^(the user|user|they|i think|i should|i need|i'll|i will|let me|it seems|it sounds|seems|okay|ok,|so,|we need)\b", re.I)
+NUDGE = "Do it now with one of the tools; don't describe it or ask."
+NOT_GOT = "Sorry, I didn't get that. Try saying it another way."
+
+
+def spoken(reply: str) -> str | None:
+    """The LLM's text as something to show them, or None when it isn't that: its own note on what
+    they want ("The user wants to rewind..."), a tool's name written out ("scene"), a question
+    (it's told never to ask), or thinking tags."""
+    r = re.sub(r"<think>.*?(</think>|$)", "", reply, flags=re.S | re.I).strip()
+    if not r or THOUGHT.match(r) or "?" in r or any(r.strip(" .\"'`").lower() == t["name"] for t in TOOLS):
+        return None
+    return r
+
+
+def step_label(name: str, args: dict[str, Any]) -> str | None:
+    """What the screen says while a tool runs."""
+    title = args.get("title")
+    return {
+        "find_titles": "Looking through your library…",
+        "find_youtube": "Searching YouTube…",
+        "play": f"Starting {title}…" if title else "Starting it…",
+        "open": f"Opening {title}…" if title else None,
+        "scene": f"Finding the scene in {title}…" if title else "Finding the scene…",
+        "youtube": "Finding it on YouTube…",
+        "ambience": "Picking a video…",
+        "trailers": "Finding trailers…",
+        "search": "Searching…",
+        "get": f"Looking up {title}…" if title else None,
+    }.get(name)
+
+
 async def run(http: httpx.AsyncClient, url: str, model: str, text: str, act: Act,
-              context: str = "", hints: list[str] | None = None, household: str | None = None) -> dict[str, Any]:
+              context: str = "", hints: list[str] | None = None, household: str | None = None,
+              doing: Callable[[str], Awaitable[None]] | None = None) -> dict[str, Any]:
     """Understand `text` and do it. {"reply", "go", "intent": {"action": "agent", "steps": [...]}}.
-    Raises when the LLM can't be reached, so the caller can fall back to simple rules."""
+    Raises when the LLM can't be reached, so the caller can fall back to simple rules. `doing`:
+    told what each step is, for the screen."""
     said = f"{context}\n\nThey said: “{text}”" if context else f"They said: “{text}”"
     if hints:
         said += ("\n(Titles in their library that sound close to what they said: " + "; ".join(hints)
@@ -120,6 +155,7 @@ async def run(http: httpx.AsyncClient, url: str, model: str, text: str, act: Act
     tools = [{"type": "function", "function": t} for t in TOOLS]
     look = getattr(act, "look", None)
     steps: list[dict[str, Any]] = []
+    nudged = False
     replies: list[str] = []
     go: dict[str, Any] | None = None
     for _ in range(MAX_ROUNDS):
@@ -133,8 +169,14 @@ async def run(http: httpx.AsyncClient, url: str, model: str, text: str, act: Act
             return {"reply": " ".join(replies) or "That didn't work.", "go": go, "intent": {"action": "agent", "steps": steps}}
         calls = msg.get("tool_calls") or []
         if not calls:
-            reply = (msg.get("content") or "").strip()
-            return {"reply": reply or " ".join(replies) or "Done.", "go": go, "intent": {"action": "agent", "steps": steps}}
+            reply = spoken(msg.get("content") or "")
+            if reply is None and not steps and not nudged:  # it talked instead of acting: once more
+                nudged = True
+                log.info("voice agent: answered %r instead of acting; asking again", (msg.get("content") or "")[:200])
+                messages += [{"role": "assistant", "content": msg.get("content") or ""}, {"role": "user", "content": NUDGE}]
+                continue
+            return {"reply": reply or " ".join(replies) or (NOT_GOT if not steps else "Done."), "go": go,
+                    "intent": {"action": "agent", "steps": steps}}
         messages.append({"role": "assistant", "content": msg.get("content") or "", "tool_calls": calls})
         looked = False
         for c in calls:
@@ -144,6 +186,8 @@ async def run(http: httpx.AsyncClient, url: str, model: str, text: str, act: Act
             except ValueError:
                 args = {}
             steps.append({"tool": name, **args})
+            if doing is not None and (label := step_label(name, args)):
+                await doing(label)
             if name in LOOKING and look is not None:
                 looked = True
                 try:
@@ -166,7 +210,7 @@ async def run(http: httpx.AsyncClient, url: str, model: str, text: str, act: Act
             messages.append({"role": "tool", "tool_call_id": c.get("id") or name,
                              "content": json.dumps(result, ensure_ascii=False)[:6000]})
         if not looked:  # it only did things: what they did is the answer, no round trip to say so
-            return {"reply": " ".join(replies) or (msg.get("content") or "").strip() or "Done.", "go": go,
+            return {"reply": " ".join(replies) or spoken(msg.get("content") or "") or "Done.", "go": go,
                     "intent": {"action": "agent", "steps": steps}}
     return {"reply": " ".join(replies) or "I couldn't work that out.", "go": go, "intent": {"action": "agent", "steps": steps}}
 
