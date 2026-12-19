@@ -19,6 +19,7 @@ from typing import Any
 
 import httpx
 
+from ..llm import chat
 from ..youtube.trailers import CHANNELS as TRAILER_CHANNELS
 
 log = logging.getLogger(__name__)
@@ -29,6 +30,7 @@ SYSTEM = """You are the voice of MEH., the TV media center in {household}'s livi
 Do what they asked with the tools: call as many as it takes, in the order it should happen. Use what's on now (below) for "this", "it", "the movie".
 - Named a title: play / open / get it by title (keep every part of it: sequel numbers, "Part Three", subtitles); a show's season and episode if said ("the next episode of X" is just play X: it picks up where they are). Never decide yourself that something isn't in their library: the tools know, so call them.
 - "play", "put on", "watch", "start" mean play it; "find", "show me", "pull up" mean open it.
+- A moment in a movie ("from the scene where...", "when they..."): scene, with the movie's title (or none for the one playing now). A time ("from the 15 minute mark") is play with start_at_seconds instead.
 - Want something without naming it ("a funny 90s movie", "something scary we haven't seen", "that Jim Carrey movie about the TV show"): find_titles first, choose the best match for what they asked, then play it by its id. Don't ask back: choose.
 - Cozy background videos (fireplaces, rain and thunderstorms, snow, cozy jazz, Christmas ambience; the household's hand-picked lists): ambience with the mood.
 - Anything else on YouTube: youtube (play it if they asked to play or watch; or find_youtube to choose).
@@ -56,6 +58,10 @@ TOOLS: list[dict[str, Any]] = [
                                                      "kind": {"type": "string", "enum": ["movie", "show"]}, "year": {"type": "integer"},
                                                      "season": {"type": "integer"}, "episode": {"type": "integer"},
                                                      "start_at_seconds": {"type": "integer", "description": "start here instead of where they left off (\"from the 15-minute mark\" = 900; \"from the beginning\" = 0)"}}}},
+    {"name": "scene", "description": "Play a movie from a moment in it, described in words (\"the scene where Clark flips out\", \"when the squirrel jumps out\"): found from its dialogue. No id or title: the movie playing now. Takes a few seconds.",
+     "parameters": {"type": "object", "properties": {"scene": {"type": "string", "description": "the moment, in their words"},
+                                                     "id": {"type": "string"}, "title": {"type": "string"}, "year": {"type": "integer"}},
+                    "required": ["scene"]}},
     {"name": "open", "description": "Show a title's page without playing it.",
      "parameters": {"type": "object", "properties": {"id": {"type": "string"}, "title": {"type": "string"},
                                                      "kind": {"type": "string", "enum": ["movie", "show"]}, "year": {"type": "integer"}}}},
@@ -80,21 +86,7 @@ TOOLS: list[dict[str, Any]] = [
      "parameters": {"type": "object", "properties": {"channel": {"type": "string", "enum": [c["id"] for c in TRAILER_CHANNELS]}}}},
 ]
 LOOKING = {"find_titles", "find_youtube"}
-PLAYING = {"play", "youtube", "ambience", "trailers"}  # once something plays, the screen stays on it
-
-
-async def _ask(http: httpx.AsyncClient, url: str, body: dict[str, Any]) -> dict[str, Any]:
-    """One LLM turn; a second try if the first fails (the proxy drops one now and then)."""
-    for attempt in (1, 2):
-        try:
-            r = await http.post(f"{url.rstrip('/')}/chat/completions", timeout=20, json=body)
-            r.raise_for_status()
-            return r.json()["choices"][0]["message"]
-        except (httpx.HTTPError, KeyError, IndexError, ValueError) as e:
-            if attempt == 2:
-                raise
-            log.info("voice agent: the LLM failed (%s), asking again", e)
-    raise AssertionError("unreachable")
+PLAYING = {"play", "scene", "youtube", "ambience", "trailers"}  # once something plays, the screen stays on it
 
 
 def intent_for(name: str, args: dict[str, Any]) -> dict[str, Any]:
@@ -126,8 +118,8 @@ async def run(http: httpx.AsyncClient, url: str, model: str, text: str, act: Act
     go: dict[str, Any] | None = None
     for _ in range(MAX_ROUNDS):
         try:
-            msg = await _ask(http, url, {"model": model, "temperature": 0, "max_tokens": 400, "tools": tools,
-                                         "messages": messages})
+            msg = await chat(http, url, {"model": model, "temperature": 0, "max_tokens": 400, "tools": tools,
+                                         "messages": messages}, timeout=20)
         except Exception:
             if not steps:
                 raise  # nothing done yet: the caller falls back to simple rules

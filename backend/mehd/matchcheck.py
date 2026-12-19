@@ -16,7 +16,6 @@ known right id are fixed by themselves, and the report says so.
 """
 
 import asyncio
-import json
 import logging
 import re
 import time
@@ -27,6 +26,8 @@ from typing import Any, Awaitable, Callable
 from urllib.parse import quote
 
 import httpx
+
+from .llm import ask_json
 
 log = logging.getLogger(__name__)
 
@@ -146,13 +147,7 @@ def llm_asker(http: httpx.AsyncClient, url: str, model: str = "default") -> Ask:
             'Answer only JSON: {"same": true|false|null, "why": "<one short sentence>"} '
             "(null if you can't tell; foreign-language and alternate titles of the same film count as the same)."
         )
-        r = await http.post(f"{url.rstrip('/')}/chat/completions", timeout=60, json={
-            "model": model, "temperature": 0, "max_tokens": 200,
-            "messages": [{"role": "user", "content": prompt}]})
-        r.raise_for_status()
-        text = r.json()["choices"][0]["message"]["content"] or ""
-        m = re.search(r"\{.*\}", text, re.S)
-        return json.loads(m.group(0)) if m else None
+        return await ask_json(http, url, model, prompt)
     return ask
 
 
