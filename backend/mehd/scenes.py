@@ -32,6 +32,7 @@ log = logging.getLogger(__name__)
 
 TEXT_CODECS = {"srt", "subrip", "ass", "ssa", "webvtt", "vtt", "mov_text", "smi", "text"}
 MAX_CHARS = 120_000  # a feature's dialogue is ~40-80k characters
+NOT_NEAR_S = 300.0  # after "wrong scene", nothing within this of the wrong try
 LEAD_IN_S = 4.0  # play from a moment before the scene's first line
 SRT_TIME = re.compile(r"(\d+):(\d\d):(\d\d)[,.](\d{1,3})\s*-->")
 ASS_LINE = re.compile(r"^Dialogue:\s*[^,]*,(\d+):(\d\d):(\d\d)[.](\d\d),[^,]*,(?:[^,]*,){6}(.*)$")
@@ -280,9 +281,11 @@ class Scenes:
                     return True
         return False
 
-    async def dialogue(self, server: Any, rk: str, arrs: dict[str, Any] | None = None) -> list[tuple[float, str]] | None:
+    async def dialogue(self, server: Any, rk: str, arrs: dict[str, Any] | None = None,
+                       on_fetch: Any = None) -> list[tuple[float, str]] | None:
         """A movie's or episode's dialogue with times: kept, or from Plex, or fetched by Bazarr
-        first. `arrs`: Radarr/Sonarr by kind ("movie", "show"), to find Bazarr's ids."""
+        first. `arrs`: Radarr/Sonarr by kind ("movie", "show"), to find Bazarr's ids. `on_fetch`:
+        called (awaited) when Bazarr has to fetch subtitles, the slow part."""
         meta = await server.metadata(rk)
         if not meta:
             return None
@@ -290,6 +293,8 @@ class Scenes:
         if cache.exists():
             return [tuple(c) for c in json.loads(cache.read_text())]  # type: ignore[misc]
         st = english_text_file(meta)
+        if st is None and on_fetch is not None and self.bazarr is not None:
+            await on_fetch()
         if st is None and await self._ask_bazarr(server, meta, arrs or {}):
             log.info("scenes: no text subtitles for %s; asked Bazarr", meta.get("title"))
             loop = asyncio.get_running_loop()
@@ -308,15 +313,20 @@ class Scenes:
         return cues or None
 
     async def find(self, cues: list[tuple[float, str]], title: str, year: Any, scene: str, about: str = "",
-                   not_at: list[float] | None = None, maybe_not_here: bool = False) -> dict[str, Any] | None:
+                   not_at: list[float] | None = None, maybe_not_here: bool = False, note: str = "") -> dict[str, Any] | None:
         """Where `scene` starts: {"at": seconds to play from, "line": its first line} or None.
         `about`: the plot and who plays whom ("Leonardo DiCaprio as Kid"), so actors' names in
         what was said mean the characters in the dialogue. `not_at`: times already tried and wrong.
-        `maybe_not_here`: one of a few likely episodes, so None when it isn't in this one."""
+        `maybe_not_here`: one of a few likely episodes, so None when it isn't in this one. `note`:
+        what they said when the last try was wrong ("it's closer to the beginning")."""
         if not self.llm_url:
             return None
         runtime = clock(cues[-1][0]) if cues else "?"
-        wrong = ("Not at " + ", ".join(clock(t) for t in not_at) + ": they said that was the wrong scene.\n") if not_at else ""
+        if not_at:  # it can't pick near a wrong try again if it doesn't see it
+            cues = [c for c in cues if all(abs(c[0] - t) > NOT_NEAR_S for t in not_at)]
+        wrong = ("They said the scene at " + ", ".join(clock(t) for t in not_at) + " was the wrong one"
+                 + (f", in these words: “{note}”" if note else "") + ". Pick a different scene, not one within a few "
+                 "minutes of that, and follow what they said about where it is.\n") if not_at else ""
         ask = (f"{title}{f' ({year})' if year else ''}, about {runtime} long.\n{about.strip()}\n\n"
                "Below is its dialogue, each line with the time it's said (H:MM:SS).\n"
                f"Where does this scene start: “{scene}”?\n{wrong}"

@@ -207,8 +207,9 @@ async def test_wrong_scene_tries_again_and_this_is_the_scene_is_kept(tmp_path):
         d = D()
         act = VoiceActions(d)
         await act({"action": "scene", "id": "1721", "scene": "Clark flips out"}, "")
-        out = await act({"action": "scene", "wrong": True}, "")
-        assert "Not at 0:11:54" in asked[1] and "Clark flips out" in asked[1]
+        out = await act({"action": "scene", "wrong": True, "scene": "the bad pick"}, "no, it's closer to the start")
+        assert "They said the scene at 0:11:54 was the wrong one, in these words: “no, it's closer to the start”." in asked[1]
+        assert "Clark flips out" in asked[1] and "the bad pick" not in asked[1] and "0:12:00 If any" not in asked[1]
         assert d.played[-1] == ("1721", 1000) and "0:00:01" not in out["reply"]
 
         d.session = Session("1721", 4560000)  # they find it themselves, then say so

@@ -48,6 +48,11 @@ class VoiceActions:
     def __init__(self, d: Any):
         self.d = d  # the Daemon
         self._videos: dict[str, dict[str, Any]] = {}  # YouTube videos the agent has looked at, by id
+        self.doing: Any = None  # set by the voice service: tells the screen what a long step is doing
+
+    async def _doing(self, what: str) -> None:
+        if self.doing is not None:
+            await self.doing(what)
 
     async def __call__(self, intent: dict[str, Any], heard: str) -> dict[str, Any]:
         act = intent.get("action") or "unknown"
@@ -380,6 +385,7 @@ class VoiceActions:
                 said = up_next(eps, i.get("season"), i.get("episode"))
                 picks = [said] if said else []
             else:
+                await self._doing(f"Working out which episode of {t['title']}…")
                 picks = await scenes.pick_episodes(t["title"], eps, scene)
             return [{"id": str(e["ratingKey"]), "kind": "episode", "year": None,
                      "title": f"{t['title']} season {e.get('parentIndex')} episode {e.get('index')}"} for e in picks]
@@ -388,17 +394,20 @@ class VoiceActions:
             t["title"] = f"{meta.get('grandparentTitle')} season {meta.get('parentIndex')} episode {meta.get('index')}"
         return [t]
 
-    async def _find_in(self, t: dict[str, Any], scene: str, tried: list[float], maybe_not_here: bool) -> dict[str, Any] | str:
+    async def _find_in(self, t: dict[str, Any], scene: str, tried: list[float], maybe_not_here: bool,
+                       note: str = "") -> dict[str, Any] | str:
         """Where the scene is in `t` ({at, line}), or why not (a reply)."""
         scenes, server = self.d.scenes, self.d.server
-        cues = await scenes.dialogue(server, t["id"], getattr(self.d.reclinarr, "arrs", None) or {})
+        await self._doing(f"Reading {_name(t)}…")
+        cues = await scenes.dialogue(server, t["id"], getattr(self.d.reclinarr, "arrs", None) or {},
+                                     on_fetch=lambda: self._doing("Getting its subtitles first…"))
         if not cues:
             return f"{_name(t)} has no subtitles to search, so I can't find scenes in it."
         meta = await server.metadata(t["id"]) or {}
         if meta.get("grandparentRatingKey"):  # an episode: the show's cast too
             show = await server.metadata(str(meta["grandparentRatingKey"])) or {}
             meta = {**meta, "Role": (meta.get("Role") or []) + (show.get("Role") or [])}
-        found = await scenes.find(cues, t["title"], t.get("year"), scene, about(meta), tried, maybe_not_here)
+        found = await scenes.find(cues, t["title"], t.get("year"), scene, about(meta), tried, maybe_not_here, note)
         return found or f"Couldn't find that scene in {_name(t)}."
 
     async def do_scene(self, i, heard):
@@ -408,8 +417,9 @@ class VoiceActions:
         if scenes is None or server is None:
             return {"reply": "Scene search isn't set up.", "go": None}
         last = getattr(self, "_last_scene", None)
+        note = ""
         if (i.get("wrong") or i.get("wrong_episode")) and last:
-            scene = i.get("scene") or last["scene"]
+            scene, note = last["scene"], heard  # their own words about it ("closer to the beginning")
             if i.get("wrong_episode"):
                 if not last["others"]:
                     return {"reply": "I don't have another episode in mind. Say which season and episode.", "go": None}
@@ -427,7 +437,7 @@ class VoiceActions:
             if at is not None:
                 found: dict[str, Any] | str = {"at": at, "line": ""}
             else:
-                found = await self._find_in(t, scene, tried if n == 0 else [], len(options) > 1 and n < len(options) - 1)
+                found = await self._find_in(t, scene, tried if n == 0 else [], len(options) > 1 and n < len(options) - 1, note)
             if isinstance(found, dict):
                 self._last_scene = {"in": t, "scene": scene, "tried": (tried if n == 0 else []) + [found["at"]], "others": options[n + 1:]}
                 await self.d.play(t["id"], resume=True, at_ms=int(found["at"] * 1000))
