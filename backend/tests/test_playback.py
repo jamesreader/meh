@@ -624,3 +624,62 @@ async def test_an_upgrade_landing_mid_movie_carries_on_in_the_new_file(tmp_path)
         await until(lambda: s.ended)
         assert s.error == "loading failed"
         assert not any(c.url.path == "/:/scrobble" for c in calls)  # 1000 s in: not watched
+
+
+async def test_a_deploy_mid_movie_stops_it_and_plays_it_again_from_there(tmp_path, plex_transport):
+    """James, 2026-12-19: "pauses whatever I'm watching, deploys, reloads, and restarts whatever I'm
+    watching from where I was at". Held before the restart, back after, a few seconds early, with
+    the subtitles as they were."""
+    from mehd.app import Daemon, Hub
+    from mehd.config import Settings
+
+    transport, _ = plex_transport
+    async with FakeMpv(tmp_path / "mpv.sock", [dict(t) for t in GT_TRACKS]) as fake, \
+            httpx.AsyncClient(transport=transport) as http:
+        d = Daemon.__new__(Daemon)
+        d.settings = Settings(state_dir=tmp_path / "state", ui_dir=None, mpv_socket=tmp_path / "mpv.sock",
+                              shell_socket=None)
+        d.events, d._next_play, d.park, d.session = Hub(), None, None, None
+        d.last_played = 0.0
+        d.mpv = Mpv(tmp_path / "mpv.sock", spawn=False)
+        d.server = PlexServer(http, LOCAL, SERVER_TOKEN, IDENT)
+
+        class Prefs:
+            def get(self, k):
+                return {"subtitle_languages": ["en"], "match_frame_rate": False, "audio_passthrough": "off",
+                        "audio_channels": "auto"}[k]
+
+        class Display:
+            async def restore(self):
+                return False
+
+        class Switcher:
+            def front(self):
+                return "meh"
+
+        async def show(app):
+            return True
+
+        d.prefs, d.display, d.switcher, d.show = Prefs(), Display(), Switcher(), show
+        assert await d.hold_for_deploy() is None and await d.resume_after_deploy(wait=0) is None  # nothing on
+
+        s = await d.play("127876")
+        await fake.send({"event": "file-loaded", "playlist_entry_id": 1})
+        await until(lambda: s.ready or s.loaded)
+        await s.set_track("subtitle", None)  # James turned subtitles off
+        await fake.send({"event": "property-change", "id": 101, "name": "time-pos", "data": 1000.0})
+        await until(lambda: s.position_ms == 1_000_000)
+
+        held = await d.hold_for_deploy()
+        assert held and held["id"] == "127876" and held["position_ms"] == 995_000
+        assert held["keep"]["subtitle"] is None and d.session is None and s.ended
+        assert (tmp_path / "state" / "deploy-hold.json").exists()
+
+        back = await d.resume_after_deploy(wait=0)  # the new mehd, the UI up again
+        assert back["id"] == "127876" and not (tmp_path / "state" / "deploy-hold.json").exists()
+        assert "start=995.000" in fake.sent("loadfile")[-1][-1]
+        await fake.send({"event": "file-loaded", "playlist_entry_id": 2})
+        await until(lambda: ["sid", "no"] in [c[1:] for c in fake.sent("set_property")][-3:])
+        assert await d.resume_after_deploy(wait=0) is None  # once only
+        await d.session.end()
+        await d.mpv.close(quit_player=False)

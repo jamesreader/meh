@@ -112,7 +112,10 @@ class PlaybackSession:
     def continuing(self) -> bool:
         return self.ended and self.finished and self.auto_next and self.next is not None
 
-    async def start(self, rating_key: str, resume: bool = True) -> None:
+    async def start(self, rating_key: str, resume: bool = True, at_ms: int | None = None,
+                    keep: dict[str, Any] | None = None) -> None:
+        """Play it: from Plex's resume point (`resume`), or from `at_ms`, with `keep`'s tracks
+        (kept_tracks: after a deploy, what was on before)."""
         # checkFiles: the version whose file is really there (an upgrade may have just replaced one)
         meta = await self.server.metadata(rating_key, checkFiles=1)
         part, streams = part_streams(meta) if meta else (None, [])
@@ -132,7 +135,10 @@ class PlaybackSession:
             self.title = meta.get("title", "")
         self.duration_ms = int(meta.get("duration", 0) or part.get("duration", 0) or 0)
         offset_ms = int(meta.get("viewOffset", 0) or 0) if resume and meta.get("type") != "clip" else 0
+        if at_ms is not None:
+            offset_ms = at_ms
         self.position_ms = offset_ms
+        self._keep = keep
         self._check()
         await self.emit({"type": "playback", "state": "loading", **self.snapshot()})
 
@@ -339,12 +345,7 @@ class PlaybackSession:
         assert part is not None
         self._swapping = True
         try:
-            with contextlib.suppress(Exception):  # the tracks being watched, to pick again in the new file
-                t = await self.tracks()
-                aud = next((a for a in t["audio"] if a["selected"]), None)
-                sub = next((s for s in t["subtitle"] if s["selected"]), None)
-                self._keep = {"audio": aud["language"] if aud else None,
-                              "subtitle": (sub["language"], sub["forced"]) if sub else None}
+            self._keep = await self.kept_tracks()  # the tracks being watched, to pick again in the new file
             if self._entry_id is not None:
                 self._replaced.add(self._entry_id)
             old = self.part_id
@@ -434,12 +435,24 @@ class PlaybackSession:
                     await self.mpv.set("aid", a["id"])
                 if keep["subtitle"] is None:
                     await self.mpv.set("sid", "no")
-                elif s := next((x for x in t["subtitle"] if (x["language"], x["forced"]) == keep["subtitle"]), None):
+                elif s := next((x for x in t["subtitle"] if [x["language"], x["forced"]] == list(keep["subtitle"])), None):
                     await self.mpv.set("sid", s["id"])
                     await self.mpv.set("sub-visibility", True)
             await self.emit({"type": "tracks", "id": self.rating_key, **(await self.tracks())})
         except Exception as e:
             log.warning("track setup failed: %s", e)
+
+    async def kept_tracks(self) -> dict[str, Any] | None:
+        """The audio and subtitles on now, by language (and forced), to pick again in another file
+        or after a restart: setup_tracks applies them as `_keep`."""
+        try:
+            t = await self.tracks()
+        except Exception:
+            return None
+        aud = next((a for a in t["audio"] if a["selected"]), None)
+        sub = next((s for s in t["subtitle"] if s["selected"]), None)
+        return {"audio": aud["language"] if aud else None,
+                "subtitle": [sub["language"], sub["forced"]] if sub else None}
 
     async def tracks(self) -> dict[str, list[dict[str, Any]]]:
         track_list = await self.mpv.get("track-list") or []

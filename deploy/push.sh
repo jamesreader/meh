@@ -8,6 +8,10 @@
 # until nobody is using it (deploy/wait-idle.sh; MEH_DEPLOY_NOW=1 skips the wait). Only then does
 # any box change, so they all run the same build: James, 2026-12-19, "make sure all changes get
 # deployed to both boxes at the same time".
+#
+# Now (MEH_DEPLOY_NOW=1, `make deploy NOW=1`): whatever is playing stops first, the UI restarts with
+# the new build, and it plays again from where it was (mehd's /api/deploy/hold and /resume): James,
+# 2026-12-19, "pauses whatever I'm watching, deploys, reloads, and restarts whatever I'm watching".
 set -eu
 cd "$(dirname "$0")/.."
 [ $# -gt 0 ] || { echo "usage: $0 HOST... (an ssh host, or local)" >&2; exit 2; }
@@ -33,6 +37,22 @@ for h in "$@"; do
   else ssh -o BatchMode=yes "$h" "MEH_DEPLOY_NOW=${MEH_DEPLOY_NOW:-} sh -s" < deploy/wait-idle.sh; fi
 done
 
+api() {  # api HOST PATH [MAX_SECONDS]: POST to the box's mehd; its answer, or nothing if it's down
+  on "$1" "curl -fsS -m ${3:-10} -X POST 127.0.0.1:8765$2 2>/dev/null || true"
+}
+said() {  # said JSON KEY: the title in mehd's {"KEY": {"title": ...}} answer, or nothing
+  python3 -c 'import json, sys
+try: print((json.loads(sys.argv[1]).get(sys.argv[2]) or {}).get("title") or "")
+except ValueError: pass' "$1" "$2"
+}
+
+if [ -n "${MEH_DEPLOY_NOW:-}" ]; then
+  for h in "$@"; do
+    t=$(said "$(api "$h" /api/deploy/hold)" held)
+    [ -z "$t" ] || echo "$h: stopped $t, to play again after"
+  done
+fi
+
 for h in "$@"; do
   d=$(to "$h")
   on "$h" 'mkdir -p ~/meh/frontend ~/.config/systemd/user ~/.config/meh'
@@ -50,4 +70,16 @@ for h in "$@"; do
   echo "== $h: $(cat build/BUILD)"
   on "$h" 'sh ~/meh/deploy/finish.sh'
 done
-echo "MEH. $(cut -d' ' -f1 build/BUILD) is on: $*. A UI already up reloads itself, where it was, once nobody is using it."
+if [ -n "${MEH_DEPLOY_NOW:-}" ]; then
+  # the UI on the new build now (where it runs as a service), then what was playing, from where it was
+  for h in "$@"; do
+    on "$h" 'if systemctl --user is-active -q meh-ui; then systemctl --user restart meh-ui && echo "meh-ui restarted"; fi'
+  done
+  for h in "$@"; do
+    t=$(said "$(api "$h" /api/deploy/resume 120)" resumed)
+    [ -z "$t" ] || echo "$h: playing $t again"
+  done
+  echo "MEH. $(cut -d' ' -f1 build/BUILD) is on: $*."
+else
+  echo "MEH. $(cut -d' ' -f1 build/BUILD) is on: $*. A UI already up reloads itself, where it was, once nobody is using it."
+fi

@@ -56,7 +56,8 @@ class YouTubeSession(PlaybackSession):
             snap["trailer_park"] = self.queue.view()
         return snap
 
-    async def start(self, video_id: str, resume: bool = False, video: dict[str, Any] | None = None) -> None:  # type: ignore[override]
+    async def start(self, video_id: str, resume: bool = False, video: dict[str, Any] | None = None,  # type: ignore[override]
+                    at_ms: int | None = None) -> None:
         self.rating_key = video_id
         self._retried = False
         self.item = video or {"source": "youtube", "id": video_id, "type": "video", "title": "", "subtitle": ""}
@@ -80,7 +81,9 @@ class YouTubeSession(PlaybackSession):
             await self.mpv.set("ytdl-raw-options", f"cookies={cookies()},mark-watched=" if cookies() else "")
             await self.mpv.set("audio-spdif", "")
         self._check()
-        res = await self.mpv.load(watch_url(video_id), None, self.title)
+        if at_ms:
+            self.position_ms = at_ms
+        res = await self.mpv.load(watch_url(video_id), at_ms / 1000 if at_ms else None, self.title)
         if isinstance(res, dict) and isinstance(res.get("playlist_entry_id"), int):
             self._entry_id = res["playlist_entry_id"]
         self._check()

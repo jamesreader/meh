@@ -3,6 +3,7 @@
 import asyncio
 import collections
 import contextlib
+import json
 import re
 import logging
 import time
@@ -491,9 +492,10 @@ class Daemon:
 
     # ---- playback events ----------------------------------------------------------------------
 
-    async def play(self, rating_key: str, resume: bool = True) -> PlaybackSession:
-        """Play a Plex item, ending whatever plays now. LookupError: nothing playable; MpvError or
-        OSError: no player."""
+    async def play(self, rating_key: str, resume: bool = True, at_ms: int | None = None,
+                   keep: dict[str, Any] | None = None) -> PlaybackSession:
+        """Play a Plex item, ending whatever plays now (from `at_ms`, with `keep`'s tracks: see
+        PlaybackSession.start). LookupError: nothing playable; MpvError or OSError: no player."""
         if self.server is None:
             raise LookupError("Plex is not linked")
         self.park = None
@@ -508,13 +510,14 @@ class Daemon:
                                   channels=self.prefs.get("audio_channels"))
         self.session = session
         try:
-            await session.start(rating_key, resume=resume)
+            await session.start(rating_key, resume=resume, at_ms=at_ms, keep=keep)
         except BaseException as e:
             await self._failed(session, e)
             raise
         return session
 
-    async def play_youtube(self, video_id: str, video: dict[str, Any] | None = None) -> PlaybackSession:
+    async def play_youtube(self, video_id: str, video: dict[str, Any] | None = None,
+                           at_ms: int | None = None) -> PlaybackSession:
         """Play a YouTube video on the same player. MpvError or OSError: no player."""
         if self.session:
             await self.session.end()
@@ -524,7 +527,7 @@ class Daemon:
                                  http=self.http, sponsorblock=self.prefs.get("sponsorblock"), queue=self.park)
         self.session = session
         try:
-            await session.start(video_id, video=video)
+            await session.start(video_id, video=video, at_ms=at_ms)
         except BaseException as e:
             await self._failed(session, e)
             raise
@@ -612,6 +615,59 @@ class Daemon:
         session.auto_next = False  # Back in the last seconds of an episode: not on to the next one
         await session.end()
         return True
+
+    # ---- a deploy in the middle of a video (deploy/push.sh) ------------------------------------
+    # James, 2026-12-19: "pauses whatever I'm watching, deploys, reloads, and restarts whatever I'm
+    # watching from where I was at". The restart takes the player with it, so: stop, note it, play again.
+
+    HOLD_FOR = 15 * 60  # a hold older than this is a deploy that went wrong: no surprise video later
+    BACK_UP_MS = 5_000  # start a little before where it stopped, so nothing's missed
+
+    @property
+    def _hold_file(self):
+        return self.settings.state_dir / "deploy-hold.json"
+
+    async def hold_for_deploy(self) -> dict[str, Any] | None:
+        """Stop what's playing (Plex keeps its resume point) and note it, with where and which tracks,
+        for resume_after_deploy. Trailer Park doesn't come back. None: nothing to hold."""
+        s = self.session
+        if s is None or s.ended or self.park is not None or not s.rating_key:
+            return None
+        held = {"source": "youtube" if isinstance(s, YouTubeSession) else "plex", "id": s.rating_key,
+                "title": s.title, "video": s.item if isinstance(s, YouTubeSession) else None,
+                "position_ms": max(0, int(s.position_ms or 0) - self.BACK_UP_MS), "paused": s.paused,
+                "keep": None if isinstance(s, YouTubeSession) else await s.kept_tracks(), "at": time.time()}
+        self.settings.state_dir.mkdir(parents=True, exist_ok=True)
+        tmp = self._hold_file.with_suffix(".tmp")
+        tmp.write_text(json.dumps(held))
+        tmp.replace(self._hold_file)
+        await self.stop_playback()
+        log.info("held for a deploy: %s at %d s", held["title"], held["position_ms"] // 1000)
+        return held
+
+    async def resume_after_deploy(self, wait: float = 60) -> dict[str, Any] | None:
+        """Play what hold_for_deploy stopped, from where it was, once the restarted UI is up (its
+        shell's player and the page), so it plays under the UI as before. None: nothing held."""
+        try:
+            held = json.loads(self._hold_file.read_text())
+        except (OSError, ValueError):
+            return None
+        self._hold_file.unlink(missing_ok=True)
+        if time.time() - float(held.get("at") or 0) > self.HOLD_FOR:
+            return None
+        until = time.monotonic() + wait
+        while time.monotonic() < until and not (self.events.sockets and (
+                not self.mpv.shell_socket or await self.mpv.shell_up())):
+            await asyncio.sleep(0.5)
+        if held["source"] == "youtube":
+            await self.play_youtube(held["id"], held.get("video"), at_ms=held["position_ms"])
+        else:
+            await self.play(held["id"], at_ms=held["position_ms"], keep=held.get("keep"))
+        if held.get("paused"):
+            with contextlib.suppress(MpvError, OSError):
+                await self.mpv.set("pause", True)
+        log.info("back after the deploy: %s", held["title"])
+        return held
 
     async def on_player_message(self, args: list[str]) -> None:
         """script-message meh <what> from mpv's key bindings (player/input.conf)."""
@@ -1588,6 +1644,20 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
         else:
             raise HTTPException(404, f"unknown action {action!r}")
         return {"ok": True}
+
+    @app.post("/api/deploy/hold")
+    async def deploy_hold() -> dict[str, Any]:
+        """deploy/push.sh, before it restarts anything: stop what's playing and note it."""
+        return {"held": await daemon().hold_for_deploy()}
+
+    @app.post("/api/deploy/resume")
+    async def deploy_resume() -> dict[str, Any]:
+        """deploy/push.sh, once the new build is up: play it again from where it was."""
+        try:
+            return {"resumed": await daemon().resume_after_deploy()}
+        except (Cancelled, LookupError, MpvError, OSError) as e:
+            log.warning("didn't play again after the deploy: %s", e)
+            return {"resumed": None, "error": str(e) or type(e).__name__}
 
     # ---- settings and the test switch --------------------------------------------------------
 
