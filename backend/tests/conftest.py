@@ -295,6 +295,7 @@ class FakeMpv:
         self.track_list = track_list or []
         self.commands: list[list[Any]] = []
         self.props: dict[str, Any] = {"pause": False}
+        self.entries = 0  # mpv numbers each loadfile's playlist entry: 1, 2, ...
         self.writers: list[asyncio.StreamWriter] = []
         self.server: asyncio.base_events.Server | None = None
 
@@ -325,7 +326,8 @@ class FakeMpv:
                         if t["type"] == kind:
                             t["selected"] = t["id"] == cmd[2]
             elif cmd[0] == "loadfile":
-                data = {"playlist_entry_id": 1}
+                self.entries += 1
+                data = {"playlist_entry_id": self.entries}
             elif cmd[0] == "sub-add":
                 n = max([t["id"] for t in self.track_list if t["type"] == "sub"], default=0) + 1
                 self.track_list.append({"id": n, "type": "sub", "external": True, "external-filename": cmd[1],

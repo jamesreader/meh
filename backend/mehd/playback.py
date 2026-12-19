@@ -16,7 +16,7 @@ from typing import Any
 from . import tracks as tr
 from .display import RefreshMatcher
 from .player import Mpv
-from .plex import PlexServer, normalize_item, normalize_markers, part_streams
+from .plex import PlexServer, media_facts, normalize_item, normalize_markers, part_streams
 
 log = logging.getLogger(__name__)
 
@@ -83,6 +83,11 @@ class PlaybackSession:
         self._cache = False
         self._stalled = False
         self._first_pos: float | None = None
+        # An upgrade landing mid-movie (swap_if_replaced): the old file's playlist entries, whose
+        # end-file is the swap's and not the end of the movie, and the tracks to carry over.
+        self._replaced: set[int] = set()
+        self._swapping = False
+        self._keep: dict[str, Any] | None = None
 
     def snapshot(self) -> dict[str, Any]:
         return {
@@ -219,6 +224,8 @@ class PlaybackSession:
     def _ours(self, msg: dict[str, Any]) -> bool:
         """end-file/file-loaded for this session's file, not a late event from the previous one."""
         eid = msg.get("playlist_entry_id")
+        if eid in self._replaced:
+            return False
         return self._entry_id is None or eid is None or eid == self._entry_id
 
     async def _on_event(self, msg: dict[str, Any]) -> None:
@@ -257,10 +264,14 @@ class PlaybackSession:
             task = asyncio.create_task(self._transcode(), name=f"transcode-{self.rating_key}")
             self._messages.add(task)
             task.add_done_callback(self._messages.discard)
+        elif ev == "end-file" and self._ours(msg) and self._cut_short(msg):
+            # the file went away under us, most likely an upgrade replacing it: carry on in the new
+            # one if Plex has it, else end as we would have
+            task = asyncio.create_task(self._rescue(msg), name=f"rescue-{self.rating_key}")
+            self._messages.add(task)
+            task.add_done_callback(self._messages.discard)
         elif ev == "end-file" and self._ours(msg):
-            if msg.get("reason") == "error":
-                self.error = str(msg.get("file_error") or "it didn't open")
-            await self.end(stop_player=False, finished=msg.get("reason") == "eof")
+            await self._end_file(msg)
         elif ev == "ipc-closed":
             await self.end(stop_player=False)
         elif ev == "client-message" and self.on_message:
@@ -271,6 +282,93 @@ class PlaybackSession:
                 task = asyncio.create_task(self.on_message(args[1:]), name=f"mpv-message-{args[1:2]}")
                 self._messages.add(task)
                 task.add_done_callback(self._messages.discard)
+
+    async def _end_file(self, msg: dict[str, Any]) -> None:
+        if msg.get("reason") == "error":
+            self.error = str(msg.get("file_error") or "it didn't open")
+        await self.end(stop_player=False, finished=msg.get("reason") == "eof")
+
+    # ---- an upgrade landing mid-movie ----------------------------------------------------------
+    # James, 2026-12-19: "that mid-movie stream swap ... build that". Radarr replaces the file the
+    # moment a better copy is in, and deletes the old one (its recycle bin is off): the player loses
+    # its file mid-movie. Plex's change notice (Daemon.on_library_change) brings us here first; a
+    # file that ends early (_cut_short) is the fallback when that notice is late or missing.
+
+    def _cut_short(self, msg: dict[str, Any]) -> bool:
+        """An end-file that isn't the end of the movie: an error or an early EOF, mid-file."""
+        if not self.loaded or not self.reports or self.item.get("type") == "clip" or self.transcode:
+            return False
+        if msg.get("reason") not in ("error", "eof"):
+            return False
+        return bool(self.duration_ms) and self.position_ms < WATCHED_AT * self.duration_ms
+
+    async def _rescue(self, msg: dict[str, Any]) -> None:
+        try:
+            meta = await self.server.metadata(self.rating_key, checkFiles=1)
+            part, _ = part_streams(meta) if meta else (None, [])
+            if part is None and meta and meta.get("Media"):
+                # every copy gone, nothing new yet: Plex may not have looked (no notice reached it)
+                await self.emit({"type": "playback", "state": "buffering", "why": "upgrade", **self.snapshot()})
+                meta, part, _ = await self._await_replacement(self.rating_key)
+            # our own file still there: a real error (the network, the file), not an upgrade
+            if meta and part and part.get("id") != self.part_id and not self.ended:
+                await self._swap(meta)
+                return
+        except Exception as e:
+            log.warning("%s: no replacement for the file that went away: %s", self.rating_key, e)
+        await self._end_file(msg)
+
+    async def swap_if_replaced(self) -> bool:
+        """Plex's library changed: if the file playing has a better copy now (or was replaced by
+        one), carry on in it from the same second, same tracks. True if it swapped."""
+        if self.ended or not self.loaded or not self.reports or self.item.get("type") == "clip" or self._swapping:
+            return False
+        try:
+            meta = await self.server.metadata(self.rating_key, checkFiles=1)
+            part, _ = part_streams(meta) if meta else (None, [])
+            if not part or part.get("id") == self.part_id or self.ended or self._swapping:
+                return False
+            await self._swap(meta)
+            return True
+        except Exception as e:
+            log.warning("%s: couldn't switch to the new copy: %s", self.rating_key, e)
+            return False
+
+    async def _swap(self, meta: dict[str, Any]) -> None:
+        part, streams = part_streams(meta)
+        assert part is not None
+        self._swapping = True
+        try:
+            with contextlib.suppress(Exception):  # the tracks being watched, to pick again in the new file
+                t = await self.tracks()
+                aud = next((a for a in t["audio"] if a["selected"]), None)
+                sub = next((s for s in t["subtitle"] if s["selected"]), None)
+                self._keep = {"audio": aud["language"] if aud else None,
+                              "subtitle": (sub["language"], sub["forced"]) if sub else None}
+            if self._entry_id is not None:
+                self._replaced.add(self._entry_id)
+            old = self.part_id
+            self.part_id = part.get("id")
+            self.streams = streams
+            self.thumbs = part.get("indexes") == "sd"
+            self.markers = normalize_markers(meta) or self.markers
+            self.loaded = False
+            self._first_pos = None
+            self._stalled = True  # the picture holds until the new file moves (_moving says ready)
+            if self.transcode:  # the converted stream was of the old file
+                with contextlib.suppress(Exception):
+                    await self.server.stop_transcode(self.transcode)
+                self.transcode = None
+            await self.emit({"type": "playback", "state": "buffering", "why": "upgrade", **self.snapshot()})
+            res = await self.mpv.load(self.server.part_url(part["key"]), self.position_ms / 1000 or None, self.title)
+            if isinstance(res, dict) and isinstance(res.get("playlist_entry_id"), int):
+                self._entry_id = res["playlist_entry_id"]
+            facts = media_facts(meta) or {}
+            note = f"Now in {facts['resolution']}." if facts.get("resolution") else "Now playing the better copy."
+            log.info("%s: upgraded mid-play, part %s -> %s at %d ms", self.rating_key, old, self.part_id, self.position_ms)
+            await self.emit({"type": "playback", "state": "upgraded", "note": note, **self.snapshot()})
+        finally:
+            self._swapping = False
 
     async def _transcode(self) -> None:
         self.transcode = uuid.uuid4().hex
@@ -329,6 +427,16 @@ class PlaybackSession:
             aud = tr.pick_audio(t["audio"], sel_aud)
             if aud:
                 await self.mpv.set("aid", aud["id"])
+            if self._keep is not None:  # mid-movie upgrade: what was on before, where the new file has it
+                keep, self._keep = self._keep, None
+                a = next((x for x in t["audio"] if keep["audio"] and x["language"] == keep["audio"]), None)
+                if a:
+                    await self.mpv.set("aid", a["id"])
+                if keep["subtitle"] is None:
+                    await self.mpv.set("sid", "no")
+                elif s := next((x for x in t["subtitle"] if (x["language"], x["forced"]) == keep["subtitle"]), None):
+                    await self.mpv.set("sid", s["id"])
+                    await self.mpv.set("sub-visibility", True)
             await self.emit({"type": "tracks", "id": self.rating_key, **(await self.tracks())})
         except Exception as e:
             log.warning("track setup failed: %s", e)

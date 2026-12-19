@@ -24,7 +24,7 @@ export interface Look {
 
 export type LoadState =
   | { phase: "loading"; look: Look; since: number; id: string | null; n: number }
-  | { phase: "stall"; look: Look; why: "seek" | "cache"; n: number }
+  | { phase: "stall"; look: Look; why: "seek" | "cache" | "upgrade"; n: number }
   | { phase: "error"; look: Look; message: string; n: number }
   | { phase: "leaving"; look: Look; n: number };
 
@@ -149,7 +149,8 @@ export function onPlaybackEvent(e: PlaybackEvent): void {
     window.clearTimeout(stallTimer);
     stallTimer = window.setTimeout(() => {
       if (state && state.phase !== "leaving") return;
-      set({ phase: "stall", look: lookOf(e.item, why === "seek" ? `Jumping to ${clock(e.position_ms)}` : "Buffering"), why, n: ++seq });
+      const kicker = why === "seek" ? `Jumping to ${clock(e.position_ms)}` : why === "upgrade" ? "Switching to the better copy" : "Buffering";
+      set({ phase: "stall", look: lookOf(e.item, kicker), why, n: ++seq });
     }, STALL_MS);
     return;
   }

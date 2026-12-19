@@ -506,8 +506,10 @@ export interface PlaybackEvent extends Playing {
   type: "playback";
   // loading: mehd has the item, mpv doesn't have the file yet. ready: the first real frame, or the
   // picture moving again after a seek or a stall (buffering).
-  state: "loading" | "started" | "ready" | "buffering" | "playing" | "paused" | "stopping" | "ended" | "transcoding";
-  why?: "seek" | "cache";
+  // upgraded: a better copy landed mid-movie and it carries on in that one (note: "Now in 4K.")
+  state: "loading" | "started" | "ready" | "buffering" | "playing" | "paused" | "stopping" | "ended" | "transcoding" | "upgraded";
+  why?: "seek" | "cache" | "upgrade";
+  note?: string;
 }
 
 export type DaemonEvent =

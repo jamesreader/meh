@@ -287,7 +287,7 @@ async def test_a_video_that_wont_open_is_tried_once_more_with_hls_streams(tmp_pa
         await until(lambda: len(fake.sent("loadfile")) == 2)
         assert fake.props["ytdl-format"] == YTDL_FALLBACK and not s.ended
         # it fails again: now the session ends (back to MEH.)
-        await fake.send({"event": "end-file", "reason": "error", "playlist_entry_id": 1})
+        await fake.send({"event": "end-file", "reason": "error", "playlist_entry_id": 2})
         await until(lambda: s.ended)
         await mpv.close(quit_player=False)
 

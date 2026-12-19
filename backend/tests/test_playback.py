@@ -301,8 +301,8 @@ async def test_direct_play_failure_falls_back_to_plex_transcoding(tmp_path, plex
         assert "/video/:/transcode/universal/start.m3u8?" in url
         assert "path=%2Flibrary%2Fmetadata%2F127876" in url and "offset=2561" in url  # from the resume point
         assert not s.ended and s.snapshot()["transcoding"]
-        # a second failure ends it rather than looping
-        await fake.send({"event": "end-file", "reason": "error", "playlist_entry_id": 1})
+        # a second failure (the converted stream, mpv's entry 2) ends it rather than looping
+        await fake.send({"event": "end-file", "reason": "error", "playlist_entry_id": 2})
         await until(lambda: s.ended)
         assert any(c.url.path == "/video/:/transcode/universal/stop" for c in calls)
 
@@ -552,3 +552,75 @@ async def test_play_gives_up_when_the_file_never_comes_back(tmp_path):
             pass
         assert not fake.sent("loadfile")
 
+
+
+async def test_an_upgrade_landing_mid_movie_carries_on_in_the_new_file(tmp_path):
+    """Radarr replaces the file being watched (James, 2026-12-19: "that mid-movie stream swap"):
+    MEH. reopens the movie from the new file at the same second, with the tracks that were on."""
+    import copy
+
+    from .conftest import fake_plex
+
+    calls: list[httpx.Request] = []
+    base = fake_plex(calls)
+    now = {"parts": None}  # None: Plex as it was; else (gone part ids, new part id)
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        r = base(req)
+        if req.method == "GET" and req.url.path == "/library/metadata/127876" and now["parts"]:
+            gone, new = now["parts"]
+            body = r.json()
+            for m in body["MediaContainer"]["Metadata"]:
+                old = m["Media"][0]
+                fresh = copy.deepcopy(old)
+                fresh["Part"][0].update(id=new, key=f"/library/parts/{new}/1/upgrade.mkv")
+                for media in m["Media"]:
+                    for part in media["Part"]:
+                        if part["id"] in gone:
+                            part["exists"] = False
+                m["Media"] = [old, fresh]
+            return httpx.Response(200, json=body)
+        return r
+
+    events = []
+
+    async def emit(e):
+        events.append(e)
+
+    async with FakeMpv(tmp_path / "mpv.sock", [dict(t) for t in GT_TRACKS]) as fake, \
+            httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+        mpv = Mpv(tmp_path / "mpv.sock", spawn=False)
+        s = PlaybackSession(mpv, PlexServer(http, LOCAL, SERVER_TOKEN, IDENT), emit)
+        s.UPGRADE_POLL_S = 0.01
+        await s.start("127876")
+        await fake.send({"event": "file-loaded", "playlist_entry_id": 1})
+        await until(lambda: any(e.get("type") == "tracks" for e in events))
+        await s.set_track("subtitle", None)  # James turned subtitles off
+        await fake.send({"event": "property-change", "id": 101, "name": "time-pos", "data": 1000.0})
+        await until(lambda: s.position_ms == 1_000_000)
+
+        assert not await s.swap_if_replaced()  # a library change that isn't this movie: nothing
+        now["parts"] = ({555}, 777)  # the new copy is in, the old one deleted
+        assert await s.swap_if_replaced()
+        load = fake.sent("loadfile")[-1]
+        assert "/library/parts/777/1/upgrade.mkv" in load[1] and load[4].startswith("start=1000.000")
+        assert [e.get("why") for e in events if e.get("state") == "buffering"] == ["upgrade"]
+        assert [e["note"] for e in events if e.get("state") == "upgraded"] == ["Now in 4K."]
+        # the old file's end is the swap, not the end of the movie
+        await fake.send({"event": "end-file", "reason": "stop", "playlist_entry_id": 1})
+        await fake.send({"event": "file-loaded", "playlist_entry_id": 2})
+        await until(lambda: len([e for e in events if e.get("type") == "tracks"]) == 2)
+        assert not s.ended and fake.props["sid"] == "no"  # still off in the new file
+        assert not await s.swap_if_replaced()  # already in it
+
+        # no notice from Plex this time: the file just stops mid-movie, and the new one is there
+        now["parts"] = ({555, 777}, 888)
+        await fake.send({"event": "end-file", "reason": "error", "playlist_entry_id": 2})
+        await until(lambda: len(fake.sent("loadfile")) == 3)
+        assert "/library/parts/888/" in fake.sent("loadfile")[-1][1] and not s.ended
+        # a real error in a file that's still there ends the movie as before
+        await fake.send({"event": "file-loaded", "playlist_entry_id": 3})
+        await fake.send({"event": "end-file", "reason": "error", "file_error": "loading failed", "playlist_entry_id": 3})
+        await until(lambda: s.ended)
+        assert s.error == "loading failed"
+        assert not any(c.url.path == "/:/scrobble" for c in calls)  # 1000 s in: not watched

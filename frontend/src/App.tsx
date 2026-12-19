@@ -149,6 +149,7 @@ function Shell() {
       setToast(taglinesRef.current ? `It's here: ${e.title}. You seemed interested at the time.` : `It's here: ${e.title}.`);
     }
     if (e.type === "playback" && e.state === "transcoding") setToast("This file won't play directly. Plex is converting it.");
+    if (e.type === "playback" && e.state === "upgraded" && e.note) setToast(e.note);
     if (e.type === "link" && e.state === "linked") load();
   }, [nav, load]);
   useDaemonEvents(onEvent);

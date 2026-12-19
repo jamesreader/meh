@@ -433,6 +433,9 @@ class Daemon:
             log.info("library change: %s", e)
         if self.franchises is not None:
             self.franchises.invalidate()
+        if self.session is not None and not self.session.ended:
+            # the file playing may be the one that changed: an upgrade landing mid-movie
+            self.spawn(self.session.swap_if_replaced(), "upgrade-swap")
         await self.events.broadcast({"type": "library"})
 
     # ---- real idle ----------------------------------------------------------------------------
