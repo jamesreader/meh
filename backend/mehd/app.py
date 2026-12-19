@@ -41,7 +41,7 @@ from .remote import SwitchButton, TalkButton, is_reserved, key_label
 from .voice.actions import VoiceActions
 from .voice.service import Voice
 from .state import Prefs, StateStore
-from . import steamlib
+from . import remoteplay, steamlib
 from .pad import PadRemote
 from .steam import Steam
 from .titles import PlexIndex, TitleKey
@@ -251,6 +251,7 @@ class Daemon:
         self.later = WatchLater(self.state)
         self.switcher = switcher if switcher is not None else Switcher.from_env()
         self.steam = Steam(self.switcher, self._steam_front, list(settings.steam_cmd) or None)
+        self.steam_names = remoteplay.Names(settings.state_dir / "steam-names.json")  # games on his other PCs
         self.steam_installing: str | None = None  # the step Steam's install is on
         self.pad = PadRemote(self._pad_gate, self._pad_switch, self._pad_connected)
         self.switch_button = SwitchButton(self.flip, self._learned, settings.remote_name,
@@ -1580,13 +1581,20 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
 
     @app.get("/api/steam/games")
     async def steam_games() -> dict[str, Any]:
-        """The Games page: his installed games, the one played last first."""
+        """The Games page: his installed games, the one played last first; and the games on his
+        other PCs that Steam can stream from them, the PCs that are up first (mehd/remoteplay.py)."""
         d = daemon()
         if not d.steam.installed:
             raise HTTPException(404, "Steam isn't installed")
         root = steamlib.find_root()
         games = await asyncio.to_thread(steamlib.games, root) if root else []
-        return {"items": [steamlib.item(g) for g in games],
+        hosts: list[dict[str, Any]] = []
+        if root:
+            try:
+                hosts = await remoteplay.hosts(root, d.http, d.steam_names, {g["appid"] for g in games})
+            except Exception as e:
+                log.warning("games on other PCs: %s", e)
+        return {"items": [steamlib.item(g) for g in games], "hosts": hosts,
                 "signed_in": bool(root) and await asyncio.to_thread(steamlib.signed_in, root)}
 
     @app.post("/api/steam/games/{appid}")

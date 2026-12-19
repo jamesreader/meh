@@ -373,3 +373,11 @@ def no_real_controllers(monkeypatch):
 
     monkeypatch.setattr(mehd.pad, "pads", lambda: {})
     monkeypatch.setattr(mehd.pad, "Keyboard", no_keyboard)
+
+
+@pytest.fixture(autouse=True)
+def no_real_lan(monkeypatch):
+    """Never broadcast Steam's discovery on the test machine's network."""
+    import mehd.remoteplay
+
+    monkeypatch.setattr(mehd.remoteplay, "discover", lambda *a, **k: {})

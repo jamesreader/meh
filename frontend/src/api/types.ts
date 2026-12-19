@@ -13,6 +13,9 @@ export interface MediaItem {
   view_offset_ms: number;
   progress: number;
   watched: boolean;
+  /** A game on another PC (Steam Remote Play): its hostname, and whether it's up right now. */
+  host?: string;
+  online?: boolean;
   leaf_count?: number | null;
   viewed_leaf_count?: number | null;
   child_count?: number | null;
@@ -447,6 +450,19 @@ export interface Settings {
   tv_sleep_minutes?: number;
   /** The TV's Night picture from this time while something plays. */
   night_dim?: NightDim;
+}
+/** One of his other PCs, with the games Steam can stream from it. */
+export interface GameHost {
+  id: string;
+  hostname: string;
+  online: boolean;
+  busy: boolean;
+  items: MediaItem[];
+}
+export interface SteamGames {
+  items: MediaItem[];
+  hosts?: GameHost[];
+  signed_in: boolean;
 }
 export type NightDim = "off" | "22:00" | "23:00" | "00:00" | "01:00";
 export type Passthrough = "off" | "dd" | "ddp";

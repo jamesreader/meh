@@ -2,7 +2,7 @@ import { useEffect, useRef, useSyncExternalStore } from "react";
 import { demoApi, isDemo } from "./demo";
 import { report } from "../nav/idle";
 import type {
-  ArtKind, Artwork, DaemonEvent, Franchise, GroupAttr, GroupValue, Health, Hub, Letter, LibraryView, LinkState, MatchReport, MatchResults, MediaItem, PersonPage, PictureChange, PlayerTracks, Playing, ReclinarrSettings, SearchResults, Section, SectionPage, Settings, SettingsPatch, Slide, SortOption, SwitchStatus, TitleDetail, TitleState, TvMonitor, TvPicture, VideoState, VoiceStatus, YouTubeHome, YouTubePlaylist, YouTubeStatus,
+  ArtKind, Artwork, DaemonEvent, Franchise, GroupAttr, GroupValue, Health, Hub, Letter, LibraryView, LinkState, MatchReport, MatchResults, MediaItem, PersonPage, PictureChange, PlayerTracks, Playing, ReclinarrSettings, SearchResults, Section, SectionPage, Settings, SettingsPatch, Slide, SortOption, SteamGames, SwitchStatus, TitleDetail, TitleState, TvMonitor, TvPicture, VideoState, VoiceStatus, YouTubeHome, YouTubePlaylist, YouTubeStatus,
 } from "./types";
 
 export class ApiError extends Error {
@@ -219,7 +219,7 @@ export const liveApi = {
   flip: () => call<{ front: string | null }>("/api/switch", { method: "POST" }),
   reboot: () => call<{ ok: boolean }>("/api/system/reboot", { method: "POST" }),
   installSteam: () => call<{ state: "installing" | "installed" }>("/api/steam/install", { method: "POST" }),
-  steamGames: () => call<{ items: MediaItem[]; signed_in: boolean }>("/api/steam/games"),
+  steamGames: () => call<SteamGames>("/api/steam/games"),
   playGame: (appid: string) => call<{ launched: "launching" | "starting" }>(`/api/steam/games/${appid}`, { method: "POST" }),
   openSteam: () => call<{ opened: "shown" | "opening" | "starting" }>("/api/steam", { method: "POST" }),
   learnSwitch: () => call<Settings>("/api/switch/learn", { method: "POST" }),

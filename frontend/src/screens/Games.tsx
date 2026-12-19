@@ -1,7 +1,7 @@
 import { FocusContext, useFocusable } from "@noriginmedia/norigin-spatial-navigation";
 import { useCallback, useContext, useEffect, useState } from "react";
 import { api, useDaemonEvents } from "../api/client";
-import type { MediaItem, Section } from "../api/types";
+import type { MediaItem, Section, SteamGames } from "../api/types";
 import { Backdrop } from "../components/Backdrop";
 import { Hero } from "../components/Hero";
 import { MainNav, MenuContext, menuItemKey } from "../components/MainNav";
@@ -34,12 +34,14 @@ function BigPictureTile({ onPress }: { onPress: () => void }) {
 
 /**
  * Games (James, 2026-12-16: "direct launching an installed game from MEH."): his installed Steam
- * games, played last first; OK starts one, and quitting it comes back here. Everything else
- * (the store, games not installed) is Steam's own Big Picture.
+ * games, played last first; OK starts one, and quitting it comes back here. Then a row for each of
+ * his other PCs (2026-12-18: "games available to stream from other PCs on my network"): OK
+ * streams it from there with Steam Remote Play. Everything else (the store, games not installed
+ * anywhere) is Steam's own Big Picture.
  */
 export function Games({ sections, openSteam, toast }: { sections: Section[]; openSteam: () => void; toast: (m: string) => void }) {
   const copy = useCopy();
-  const [games, setGames] = useState<{ items: MediaItem[]; signed_in: boolean } | null>(null);
+  const [games, setGames] = useState<SteamGames | null>(null);
   const [failed, setFailed] = useState(false);
   const [hero, setHero] = useState<MediaItem | undefined>();
   const { ref, focusKey } = useFocusable<HTMLDivElement>({ focusKey: "games", trackChildren: true });
@@ -47,7 +49,8 @@ export function Games({ sections, openSteam, toast }: { sections: Section[]; ope
   const load = useCallback(() => {
     api.steamGames().then((g) => {
       setGames(g);
-      setHero((h) => (h ? g.items.find((it) => it.id === h.id) ?? g.items[0] : g.items[0]));
+      const all = [...g.items, ...(g.hosts ?? []).flatMap((pc) => pc.items)];
+      setHero((h) => (h ? all.find((it) => it.id === h.id) ?? all[0] : all[0]));
     }, () => setFailed(true));
   }, []);
   useEffect(load, [load]);
@@ -57,16 +60,23 @@ export function Games({ sections, openSteam, toast }: { sections: Section[]; ope
   });
 
   const play = (it: MediaItem) => {
+    if (it.host && !it.online) {
+      toast(`${it.host} is off, or Steam isn't running on it. Turn it on, then try again.`);
+      return;
+    }
+    const what = it.host ? `streaming ${it.title} from ${it.host}` : it.title;
     api.playGame(it.id.replace("steam:", "")).then(
-      (r) => toast(r.launched === "starting" ? `Starting Steam, then ${it.title}…` : `Starting ${it.title}…`),
+      (r) => toast(r.launched === "starting" ? `Starting Steam, then ${what}…` : it.host ? `Streaming ${it.title} from ${it.host}…` : `Starting ${it.title}…`),
       () => toast(`${it.title} didn't start.`),
     );
   };
 
   const items = games?.items ?? [];
-  useInitialFocus(games !== null || failed, items[0] ? cardKey("games", items[0]) : BIG_PICTURE);
+  const hosts = games?.hosts ?? [];
+  const first = items[0] ? cardKey("games", items[0]) : hosts[0] ? cardKey(`pc:${hosts[0].id}`, hosts[0].items[0]) : BIG_PICTURE;
+  useInitialFocus(games !== null || failed, first);
   const menu = useContext(MenuContext);
-  useBackToMenu((key) => (key.startsWith("games:") && items[0] ? cardKey("games", items[0]) : BIG_PICTURE), menuItemKey(menu, "games"));
+  useBackToMenu(() => first, menuItemKey(menu, "games"));
 
   return (
     <FocusContext.Provider value={focusKey}>
@@ -80,7 +90,11 @@ export function Games({ sections, openSteam, toast }: { sections: Section[]; ope
           {items.length > 0 && (
             <Row rowKey="games" title="Your games" items={items} onPress={play} onFocusItem={setHero} />
           )}
-          {games && items.length === 0 && (
+          {hosts.map((pc) => (
+            <Row key={pc.id} rowKey={`pc:${pc.id}`} title={pc.online ? `Stream from ${pc.hostname}` : `On ${pc.hostname} (off)`}
+              items={pc.items} onPress={play} onFocusItem={setHero} />
+          ))}
+          {games && items.length === 0 && hosts.length === 0 && (
             <p className="row-empty">
               {games.signed_in
                 ? "No games installed yet. Get some from the store in Big Picture; they show up here."

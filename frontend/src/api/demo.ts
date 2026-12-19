@@ -391,6 +391,16 @@ const DEMO_GAMES: MediaItem[] = [
   game("413150", "Stardew Valley", "Played 4 days ago · 1 GB"),
   game("1145360", "Hades", "Downloading · 25%", 0.25),
 ];
+const streamed = (appid: string, title: string, host: string, online: boolean, played = ""): MediaItem => ({
+  ...game(appid, title, online ? `Stream from ${host}${played ? ` · ${played}` : ""}` : `${host} is off`), host, online,
+});
+const DEMO_HOSTS = [
+  { id: "1", hostname: "lostandfound", online: true, busy: false, items: [
+    streamed("1778820", "TEKKEN 8", "lostandfound", true, "Played 2 days ago"),
+    streamed("1252330", "DEATHLOOP", "lostandfound", true, "Played in December"),
+  ] },
+  { id: "2", hostname: "den", online: false, busy: false, items: [streamed("1364780", "Street Fighter™ 6", "den", false)] },
+];
 
 export const demoApi: Api = {
   health: () => later({
@@ -768,7 +778,7 @@ export const demoApi: Api = {
   flip: () => later({ front: null }),
   reboot: () => later({ ok: true }),
   installSteam: () => later({ state: "installed" as const }),
-  steamGames: () => later({ signed_in: true, items: DEMO_GAMES }),
+  steamGames: () => later({ signed_in: true, items: DEMO_GAMES, hosts: DEMO_HOSTS }),
   playGame: (_appid: string) => later({ launched: "launching" as const }),
   openSteam: () => later({ opened: "starting" as const }),
   learnSwitch: () => {
