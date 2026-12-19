@@ -280,7 +280,7 @@ export function Settings({ sections, settings, onChange, server, toast }: Props)
               <h2>Game controller <span className="setting-now">{pad.enabled ? (pad.connected.length ? pad.connected.join(", ") : "None connected") : "Off"}</span></h2>
               <p>
                 A controller works as the remote: D-pad or left stick to move, A is OK, B is Back, Start is Play/Pause,
-                and the Xbox button goes to Steam. Turning a controller on turns the TV on, to MEH. In Steam it's Steam's.
+                Y searches the screen you're on, LB and RB change screens, and the Xbox button goes to Steam. Turning a controller on turns the TV on, to MEH. In Steam it's Steam's.
               </p>
             </div>
             <Button focusKey="set:pad" icon="gamepad" onPress={togglePad}>{pad.enabled ? "On" : "Off"}</Button>

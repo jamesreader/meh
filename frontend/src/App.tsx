@@ -4,10 +4,11 @@ import type { DaemonEvent, MediaItem, Section, Settings as SettingsT, TrailerCha
 import { GamesContext, MenuContext } from "./components/MainNav";
 import { touch } from "./nav/idle";
 import { COPY, PLAIN_TAGLINE, TaglinesContext, pickTagline } from "./copy";
-import { doesFocusableExist, setFocus } from "@noriginmedia/norigin-spatial-navigation";
+import { doesFocusableExist, getCurrentFocusKey, setFocus } from "@noriginmedia/norigin-spatial-navigation";
 import { isMenuKey, itemUnderFocus, pagePlay } from "./nav/focus";
 import { useBack, useMediaKeys } from "./nav/keys";
 import { NavProvider, restored, useNav, videoPlayer } from "./nav/router";
+import { useSearchKey } from "./nav/searchKey";
 import { Home } from "./screens/Home";
 import { Library } from "./screens/Library";
 import { Link } from "./screens/Link";
@@ -63,6 +64,7 @@ function Shell() {
   // which screen is up, for the frame probe's report (nav/frames.ts)
   const screenName = nav.top.route.name;
   useEffect(() => { document.documentElement.dataset.screen = screenName; }, [screenName]);
+  useSearchKey(); // a controller's Y: this screen's Search
 
   const load = useCallback(async () => {
     const started = Date.now();
@@ -165,7 +167,13 @@ function Shell() {
   // Back on a pushed screen goes back; on a tab it goes Home; on Home it does nothing.
   useBack(() => {
     if (nav.pop()) return;
-    if (nav.top.route.name !== "home") nav.root({ name: "home" });
+    if (nav.top.route.name === "home") return;
+    // On the menu, the highlight goes to Home too: the tab left highlighted would open itself again
+    // (a tab opens when it's highlighted), and Back would seem to do nothing.
+    const at = getCurrentFocusKey();
+    const home = isMenuKey(at) ? (at.startsWith("side:") ? "side:home" : "tab:home") : undefined;
+    if (home && doesFocusableExist(home)) setFocus(home);
+    nav.root({ name: "home" }, home);
   });
 
   // Every play puts the loading screen up on the press itself (player/loading.ts), before mehd

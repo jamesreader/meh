@@ -3,7 +3,8 @@ like in SBP", and "waking the box/TV when a controller is turned on and reconnec
 
 mehd reads each controller's evdev node and, while MEH. (or its video) has the screen, presses the
 keys the TV remote would on a virtual keyboard (uinput): the D-pad or left stick are the arrows,
-A is OK (Enter), B is Back (Esc), Start is Play/Pause. The Xbox button switches to Steam. While
+A is OK (Enter), B is Back (Esc), Start is Play/Pause, Y is the screen's Search (/). The Xbox button
+switches to Steam. While
 Steam has the screen the controller is Steam's alone. A controller that connects (turned on)
 wakes the TV to the box's input.
 
@@ -29,12 +30,15 @@ ABS_X, ABS_Y, ABS_HAT0X, ABS_HAT0Y = 0x00, 0x01, 0x10, 0x11
 BTN_SOUTH, BTN_EAST, BTN_NORTH, BTN_WEST = 0x130, 0x131, 0x133, 0x134
 BTN_TL, BTN_TR, BTN_SELECT, BTN_START, BTN_MODE = 0x136, 0x137, 0x13A, 0x13B, 0x13C
 KEY_ESC, KEY_ENTER, KEY_UP, KEY_LEFT, KEY_RIGHT, KEY_DOWN, KEY_PLAYPAUSE = 1, 28, 103, 105, 106, 108, 164
-KEY_PAGEUP, KEY_PAGEDOWN = 104, 109
+KEY_PAGEUP, KEY_PAGEDOWN, KEY_SLASH = 104, 109, 53
 
 # controller button -> remote key
 # the shoulder buttons: the menu's previous and next tab (James, 2026-12-18: "use the shoulder buttons
 # to slide between tabs"); PageUp/PageDown, which nothing else in MEH. uses
-BUTTONS = {BTN_SOUTH: KEY_ENTER, BTN_EAST: KEY_ESC, BTN_START: KEY_PLAYPAUSE, BTN_TL: KEY_PAGEUP, BTN_TR: KEY_PAGEDOWN}
+# Y (BTN_WEST, 0x134, under both xpad and Bluetooth's hid-microsoft) opens the screen's own Search
+# (James, 2026-12-19): "/", the web's usual search key, which nothing else in MEH. uses
+BUTTONS = {BTN_SOUTH: KEY_ENTER, BTN_EAST: KEY_ESC, BTN_START: KEY_PLAYPAUSE, BTN_TL: KEY_PAGEUP, BTN_TR: KEY_PAGEDOWN,
+           BTN_WEST: KEY_SLASH}
 SWITCH = BTN_MODE  # the Xbox button: over to Steam
 HAT = {(ABS_HAT0X, -1): KEY_LEFT, (ABS_HAT0X, 1): KEY_RIGHT, (ABS_HAT0Y, -1): KEY_UP, (ABS_HAT0Y, 1): KEY_DOWN}
 STICK_ON, STICK_OFF = 0.6, 0.35  # of full tilt: press past this, let go under that
@@ -76,7 +80,7 @@ def pads(proc: Path = Path("/proc/bus/input/devices")) -> dict[str, str]:
 class Keyboard:
     """A virtual keyboard that presses the remote's keys."""
 
-    KEYS = (KEY_ESC, KEY_ENTER, KEY_UP, KEY_LEFT, KEY_RIGHT, KEY_DOWN, KEY_PLAYPAUSE, KEY_PAGEUP, KEY_PAGEDOWN)
+    KEYS = (KEY_ESC, KEY_ENTER, KEY_UP, KEY_LEFT, KEY_RIGHT, KEY_DOWN, KEY_PLAYPAUSE, KEY_PAGEUP, KEY_PAGEDOWN, KEY_SLASH)
 
     def __init__(self, path: str = "/dev/uinput"):
         self.fd = os.open(path, os.O_WRONLY | os.O_NONBLOCK)

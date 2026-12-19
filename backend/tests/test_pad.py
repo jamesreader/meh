@@ -2,8 +2,9 @@ import asyncio
 import os
 
 from mehd import pad as padmod
-from mehd.pad import (ABS_HAT0X, ABS_HAT0Y, ABS_X, ABS_Y, BTN_EAST, BTN_MODE, BTN_SOUTH, BTN_START, BTN_TL, BTN_TR, EV_ABS, EV_KEY,
-                      KEY_DOWN, KEY_ENTER, KEY_PAGEDOWN, KEY_PAGEUP, KEY_ESC, KEY_LEFT, KEY_PLAYPAUSE, KEY_RIGHT, KEY_UP, Pad, PadRemote, pads)
+from mehd.pad import (ABS_HAT0X, ABS_HAT0Y, ABS_X, ABS_Y, BTN_EAST, BTN_MODE, BTN_SOUTH, BTN_START, BTN_TL, BTN_TR, BTN_WEST, EV_ABS, EV_KEY,
+                      KEY_DOWN, KEY_ENTER, KEY_PAGEDOWN, KEY_PAGEUP, KEY_ESC, KEY_LEFT, KEY_PLAYPAUSE, KEY_RIGHT, KEY_SLASH, KEY_UP, Pad, PadRemote,
+                      pads)
 from mehd.remote import EVENT
 
 PROC = '''I: Bus=0005 Vendor=045e Product=0b13 Version=0523
@@ -91,13 +92,17 @@ async def test_presses_become_remote_keys_only_while_meh_has_the_screen(tmp_path
         send((EV_KEY, BTN_TL, 1), (EV_KEY, BTN_TL, 0), (EV_KEY, BTN_TR, 1), (EV_KEY, BTN_TR, 0))
         await _until(lambda: len(kb.keys) == 16)
         assert kb.keys[12:] == [(KEY_PAGEUP, True), (KEY_PAGEUP, False), (KEY_PAGEDOWN, True), (KEY_PAGEDOWN, False)]
+        # Y: the screen's own Search
+        send((EV_KEY, BTN_WEST, 1), (EV_KEY, BTN_WEST, 0))
+        await _until(lambda: len(kb.keys) == 18)
+        assert kb.keys[16:] == [(KEY_SLASH, True), (KEY_SLASH, False)]
         send((EV_KEY, BTN_MODE, 1), (EV_KEY, BTN_MODE, 0))
         await _until(lambda: switched == [1])
         # Steam has the screen: the controller is Steam's alone
         meh_front["v"] = False
         send((EV_KEY, BTN_SOUTH, 1), (EV_KEY, BTN_SOUTH, 0), (EV_KEY, BTN_MODE, 1))
         await asyncio.sleep(0.2)
-        assert len(kb.keys) == 16 and switched == [1]
+        assert len(kb.keys) == 18 and switched == [1]
         # a second controller turns on: the TV wakes
         fifo2 = tmp_path / "event14"
         os.mkfifo(fifo2)
