@@ -37,6 +37,7 @@ log = logging.getLogger(__name__)
 MAX_ROUNDS = 6
 COMPACT_AT = 32_000  # characters of conversation (about 9k tokens; the model takes 262k): fold the old turns
 KEEP_TURNS = 4  # the last few turns stay word for word
+TOOL_MAX = 14_000  # a tool's answer as the agent sees it (about: cast and ten minutes of dialogue)
 TOOL_KEPT = 1_500  # a finished turn's tool answers (title lists) kept this long
 IDLE_S = 2 * 3600  # this long without a word and the conversation starts over
 
@@ -53,8 +54,9 @@ Do what they asked with the tools: call as many as it takes, in the order it sho
 - Anything else on YouTube: youtube (play it if they asked to play or watch; or find_youtube to choose).
 - get never downloads by itself: it opens the title's page with Get It one press away.
 - search only puts results on screen for them to browse. To play something, play it (by title, or find_titles then its id): don't search first.
+- A question about what's on or any title ("who's that guy?", "what did he just say?", "is this based on a true story?", "what else has she been in?"): look first (on_screen for who's on screen right now; about for the cast, details and what was said; look_up for anything else), then answer from what you found. Never say you don't know without looking: about first, then look_up if that doesn't say. Don't tell them what happens later in what's playing unless they ask for that.
 - Not something the TV can do: do nothing and say so.
-When you're done, answer with one short sentence for the TV's speech bubble: what you did, or the answer to a question they asked (name a few titles when that's the answer). They can't answer back, so never ask a question. No markdown, no lists."""
+When you're done, answer for the TV's speech bubble: one short sentence for what you did, up to three for the answer to a question (name a few titles when that's the answer). They can't answer back, so never ask a question. No markdown, no lists."""
 
 TOOLS: list[dict[str, Any]] = [
     {"name": "control", "description": "Player, TV and screen commands.",
@@ -105,10 +107,16 @@ TOOLS: list[dict[str, Any]] = [
      "parameters": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]}},
     {"name": "ambience", "description": "Play a cozy background video from the household's hand-picked lists, at random, matching the mood (rain, thunderstorm, snow, fireplace, jazz, christmas, ocean...; empty for any).",
      "parameters": {"type": "object", "properties": {"mood": {"type": "string"}}}},
+    {"name": "about", "description": "What the library knows about a title (no id or title: what's playing): its details, the whole cast with who plays whom, and for what's playing, where they are and the last ten minutes of dialogue up to now. For questions about it (who plays..., what did he just say, why is she...).",
+     "parameters": {"type": "object", "properties": {"id": {"type": "string"}, "title": {"type": "string"}}}},
+    {"name": "on_screen", "description": "Look at the TV's picture right now: who's on screen (by the cast list and the lines just said), or their question about the picture. For \"who's that?\", \"who's the guy in the hat?\", \"what is that thing?\". What it says is the only word on what's on screen.",
+     "parameters": {"type": "object", "properties": {"question": {"type": "string", "description": "their question about the picture, as they asked it"}}}},
+    {"name": "look_up", "description": "Look something up on Wikipedia: what the library doesn't know (a true story? where it was filmed? the song? an actor's other films?).",
+     "parameters": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]}},
     {"name": "trailers", "description": "Trailer Park: a run of movie trailers.",
      "parameters": {"type": "object", "properties": {"channel": {"type": "string", "enum": [c["id"] for c in TRAILER_CHANNELS]}}}},
 ]
-LOOKING = {"find_titles", "find_youtube"}
+LOOKING = {"find_titles", "find_youtube", "about", "on_screen", "look_up"}
 PLAYING = {"play", "scene", "youtube", "ambience", "trailers"}  # once something plays, the screen stays on it
 
 
@@ -124,7 +132,7 @@ def intent_for(name: str, args: dict[str, Any]) -> dict[str, Any]:
 Act = Callable[[dict[str, Any], str], Awaitable[dict[str, Any]]]
 
 
-THOUGHT = re.compile(r"^(the user|user|they|i think|i should|i need|i'll|i will|let me|it seems|it sounds|seems|okay|ok,|so,|we need)\b", re.I)
+THOUGHT = re.compile(r"^(the user|user\b|they (want|asked|said|would like|are asking|'re asking|mean)|i think|i should|i need to|i'll|i will|let me|it seems they|we need)", re.I)
 NUDGE = "Do it now with one of the tools; don't describe it or ask."
 NOT_GOT = "Sorry, I didn't get that. Try saying it another way."
 
@@ -145,6 +153,9 @@ def step_label(name: str, args: dict[str, Any]) -> str | None:
     return {
         "find_titles": "Looking through your library…",
         "find_youtube": "Searching YouTube…",
+        "about": "Looking it up…",
+        "on_screen": "Looking at the screen…",
+        "look_up": "Checking Wikipedia…",
         "play": f"Starting {title}…" if title else "Starting it…",
         "open": f"Opening {title}…" if title else None,
         "scene": f"Finding the scene in {title}…" if title else "Finding the scene…",
@@ -316,7 +327,7 @@ async def run(http: httpx.AsyncClient, url: str, model: str, text: str, act: Act
             else:
                 result = {"error": f"no tool {name}"}
             messages.append({"role": "tool", "tool_call_id": c.get("id") or name,
-                             "content": json.dumps(result, ensure_ascii=False)[:6000]})
+                             "content": json.dumps(result, ensure_ascii=False)[:TOOL_MAX]})
         if not looked and not failed:  # it only did things, and they worked: that's the answer, no round trip to say so
             return done(" ".join(replies) or spoken(msg.get("content") or "") or "Done.")
         if failed:

@@ -440,7 +440,7 @@ export function Player({ toast }: { toast: (m: string) => void }) {
     if (!shown) return;
     const onKey = (e: KeyboardEvent) => {
       const at = getCurrentFocusKey() ?? "";
-      if (e.key === "ArrowDown" && !castOpen && cast.length && /^pl:(subs|audio|back30|pause|fwd30|video)$/.test(at)) {
+      if (e.key === "ArrowDown" && !castOpen && cast.length && /^pl:(subs|audio|back30|pause|fwd30|video|who|dim)$/.test(at)) {
         setCastOpen(true);
         window.setTimeout(() => setFocus("pl-cast:0"), 0);
       } else if (e.key === "ArrowUp" && at.startsWith("pl-cast:")) {
@@ -536,6 +536,9 @@ export function Player({ toast }: { toast: (m: string) => void }) {
               <Button focusKey="pl:fwd30" icon="fwd30" onPress={() => api.player("fwd30").then(refresh)}>Forward 30 s</Button>
             </div>
             <div className="player-side player-side-end">
+              {!isVideo && !park && <Button focusKey="pl:who" icon="who" onPress={() => void api.who().catch(() => toast("Who's on screen needs the LLM."))}>
+                Who's on screen
+              </Button>}
               {pic?.available && (
                 <Button focusKey="pl:dim" icon="dim" onPress={() => void toggleDim()}>
                   {picBusy ? (dimmed ? "Brightening…" : "Dimming…") : dimmed ? "Brighten" : "Dim"}

@@ -212,6 +212,8 @@ export const liveApi = {
   voiceListen: () => call<VoiceStatus>("/api/voice/listen", { method: "POST" }),
   voiceStop: () => call<VoiceStatus>("/api/voice/stop", { method: "POST" }),
   voiceSay: (text: string) => call<{ reply: string }>("/api/voice/say", json("POST", { text })),
+  /** Who's on screen: the answer comes as a voice answer (bubble, and said out loud when that's on) */
+  who: () => call<{ reply: string }>("/api/player/who", json("POST", {})),
   learnTalk: () => call<VoiceStatus>("/api/voice/learn", { method: "POST" }),
   cancelTalkLearn: () => call<VoiceStatus>("/api/voice/learn", { method: "DELETE" }),
   clearTalkKey: () => call<VoiceStatus>("/api/voice/key", { method: "DELETE" }),

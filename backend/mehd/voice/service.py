@@ -138,6 +138,22 @@ class Voice:
             return out
         return await self.say(text)
 
+    async def ask(self, text: str, doing: str, work: Callable[[], Awaitable[str]]) -> dict[str, Any]:
+        """A question answered without the agent working out what it is (the player's Who's on
+        screen button): shown and said like a voice answer, and part of the conversation, so
+        "what else has he been in?" follows on."""
+        await self.emit({"type": "voice", "state": "thinking", "heard": text, "doing": doing})
+        try:
+            reply = await work()
+        except Exception:
+            log.exception("voice: %r failed", text)
+            reply = "That didn't work."
+        context_for = getattr(self.act, "context", None)
+        self.convo.note(agent.turn_text(text, context_for() if context_for else ""), reply)
+        out = {"type": "voice", "state": "done", "heard": text, "intent": {"action": "ask"}, "reply": reply, "go": None}
+        await self._tell(out)
+        return out
+
     async def say(self, text: str) -> dict[str, Any]:
         """Act on words (from speech-to-text, or typed for a test)."""
         out = await self._say(text)

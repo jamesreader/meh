@@ -1508,6 +1508,17 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
         """Act on words as if they'd been said (typed tests, and the demo)."""
         return await daemon().voice.say(req.text)
 
+    @app.post("/api/player/who")
+    async def player_who() -> dict[str, Any]:
+        """Who's on screen: the picture, the cast and the lines just said, to the vision model.
+        The answer shows (and is said) like a voice answer."""
+        d = daemon()
+        if not d.settings.llm_url:
+            raise HTTPException(409, "no LLM (MEH_LLM_URL)")
+        knowledge = d.voice.act.knowledge
+        return await d.voice.ask("Who's on screen?", "Looking at the screen…",
+                                 lambda: knowledge.on_screen(d.settings.llm_url, d.settings.llm_model))
+
     @app.post("/api/voice/hear")
     async def voice_hear(request: Request) -> dict[str, Any]:
         """Act on a recording (a WAV body), as if it had come from the mic."""

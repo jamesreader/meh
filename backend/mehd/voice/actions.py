@@ -16,6 +16,7 @@ from ..scenes import about, find_quote, quote_of
 from ..titles import TitleKey
 from .agent import clock, now_line
 from .intent import rules
+from .knowledge import Knowledge
 from .resolve import best_title, sounds_like, up_next
 
 log = logging.getLogger(__name__)
@@ -50,6 +51,7 @@ class VoiceActions:
         self.d = d  # the Daemon
         self._videos: dict[str, dict[str, Any]] = {}  # YouTube videos the agent has looked at, by id
         self.doing: Any = None  # set by the voice service: tells the screen what a long step is doing
+        self.knowledge = Knowledge(d)  # questions about what's on
 
     async def _doing(self, what: str) -> None:
         if self.doing is not None:
@@ -108,6 +110,13 @@ class VoiceActions:
                      "minutes": round((v.get("duration_ms") or 0) / 60000)} for v in found]
         if name == "find_titles":
             return await self._find_titles(a)
+        if name == "about":
+            return await self.knowledge.about(a)
+        if name == "look_up":
+            return await self.knowledge.look_up(str(a.get("query") or ""))
+        if name == "on_screen":
+            settings = getattr(self.d, "settings", None)
+            return {"answer": await self.knowledge.on_screen(settings.llm_url, settings.llm_model, str(a.get("question") or ""))}
         return {"error": f"no tool {name}"}
 
     async def _find_titles(self, a: dict[str, Any]) -> Any:

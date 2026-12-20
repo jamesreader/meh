@@ -461,6 +461,12 @@ export const demoApi: Api = {
     return later(voice, 10);
   },
   voiceStop: () => later(voice, 10),
+  who: () => {
+    dispatchEvent({ type: "voice", state: "thinking", heard: "Who's on screen?", doing: "Looking at the screen…" });
+    setTimeout(() => dispatchEvent({ type: "voice", state: "done", heard: "Who's on screen?", go: null,
+      reply: "That's Metamorpho, played by Anthony Carrigan, in the pocket universe prison." }), 2500);
+    return later({ reply: "" }, 10);
+  },
   voiceSay: (text) => {
     demoListen(text);
     return later({ reply: "" }, 10);

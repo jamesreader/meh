@@ -20,6 +20,7 @@ from ..titles import key_for
 PLEX_TV = "https://plex.tv"
 DISCOVER = "https://discover.provider.plex.tv"
 LIBRARY_ID = "com.plexapp.plugins.library"
+CAST_SHOWN = 100  # everyone, near enough (Superman's Metamorpho is 57th of 92)
 
 
 @dataclass(frozen=True)
@@ -776,7 +777,7 @@ def normalize_detail(m: dict[str, Any]) -> dict[str, Any]:
         rating=m.get("audienceRating") or m.get("rating"),
         genres=_tags(m, "Genre", 4),
         directors=_tags(m, "Director", 3),
-        cast=[normalize_person(r) for r in (m.get("Role") or [])[:16] if r.get("tag")],
+        cast=[normalize_person(r) for r in (m.get("Role") or [])[:CAST_SHOWN] if r.get("tag")],
         media=media_facts(m),
         part_id=part.get("id") if part else None,
         audio_tracks=[s for s in streams if s["kind"] == "audio"],
