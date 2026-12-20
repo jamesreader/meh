@@ -365,6 +365,46 @@ async def test_next_previous_and_autoplay_go_along_the_row_it_was_played_from():
     assert played == [("vid00000002", d.row_queue)]
 
 
+async def test_a_video_keeps_its_row_through_a_deploy(tmp_path):
+    """A deploy stops the video and plays it again: Next, Previous and autoplay still go along its row."""
+    from mehd.app import Daemon
+    from mehd.youtube.queue import RowQueue
+    from mehd.youtube.session import YouTubeSession
+
+    class Settings:
+        state_dir = tmp_path
+
+    class Events:
+        sockets = {1}
+
+    class Mpv:
+        shell_socket = None
+
+    d = Daemon.__new__(Daemon)
+    d.settings, d.events, d.mpv, d.park = Settings(), Events(), Mpv(), None
+    d.row_queue = RowQueue([v(1), v(2), v(3)], "vid00000002")
+    s = YouTubeSession.__new__(YouTubeSession)
+    s.ended, s.rating_key, s.title, s.item, s.position_ms, s.paused = False, "vid00000002", "Two", v(2), 60_000, False
+    d.session = s
+
+    async def stop_playback():
+        d.session, d.row_queue = None, None
+
+    played = []
+
+    async def play_youtube(vid, video=None, at_ms=None, row=None):
+        played.append((vid, at_ms, row))
+
+    d.stop_playback, d.play_youtube = stop_playback, play_youtube
+    held = await d.hold_for_deploy()
+    assert [x["id"] for x in held["row"]] == ["vid00000001", "vid00000002", "vid00000003"]
+
+    await d.resume_after_deploy(wait=0)
+    (vid, at_ms, row), = played
+    assert vid == "vid00000002" and at_ms == 55_000
+    assert row.peek(1)["id"] == "vid00000003" and row.peek(-1)["id"] == "vid00000001"
+
+
 async def test_next_and_previous_episode():
     from mehd.app import Daemon
     from mehd.playback import PlaybackSession

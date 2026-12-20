@@ -722,15 +722,17 @@ class Daemon:
         return self.settings.state_dir / "deploy-hold.json"
 
     async def hold_for_deploy(self) -> dict[str, Any] | None:
-        """Stop what's playing (Plex keeps its resume point) and note it, with where and which tracks,
-        for resume_after_deploy. Trailer Park doesn't come back. None: nothing to hold."""
+        """Stop what's playing (Plex keeps its resume point) and note it, with where, which tracks and
+        (YouTube) the row it was played from, for resume_after_deploy. Trailer Park doesn't come back.
+        None: nothing to hold."""
         s = self.session
         if s is None or s.ended or self.park is not None or not s.rating_key:
             return None
         held = {"source": "youtube" if isinstance(s, YouTubeSession) else "plex", "id": s.rating_key,
                 "title": s.title, "video": s.item if isinstance(s, YouTubeSession) else None,
                 "position_ms": max(0, int(s.position_ms or 0) - self.BACK_UP_MS), "paused": s.paused,
-                "keep": None if isinstance(s, YouTubeSession) else await s.kept_tracks(), "at": time.time()}
+                "keep": None if isinstance(s, YouTubeSession) else await s.kept_tracks(), "at": time.time(),
+                "row": self.row_queue.items if isinstance(s, YouTubeSession) and self.row_queue else None}
         self.settings.state_dir.mkdir(parents=True, exist_ok=True)
         tmp = self._hold_file.with_suffix(".tmp")
         tmp.write_text(json.dumps(held))
@@ -753,8 +755,9 @@ class Daemon:
         while time.monotonic() < until and not (self.events.sockets and (
                 not self.mpv.shell_socket or await self.mpv.shell_up())):
             await asyncio.sleep(0.5)
-        if held["source"] == "youtube":
-            await self.play_youtube(held["id"], held.get("video"), at_ms=held["position_ms"])
+        if held["source"] == "youtube":  # with its row: Next, Previous and autoplay still go along it
+            row = RowQueue(held["row"], held["id"]) if held.get("row") else None
+            await self.play_youtube(held["id"], held.get("video"), at_ms=held["position_ms"], row=row)
         else:
             await self.play(held["id"], at_ms=held["position_ms"], keep=held.get("keep"))
         if held.get("paused"):
