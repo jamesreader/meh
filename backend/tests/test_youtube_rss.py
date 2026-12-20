@@ -36,7 +36,7 @@ def test_a_channel_feed_becomes_meh_items_newest_first():
     assert [v["id"] for v in items] == ["aaaaaaaaaa2", "aaaaaaaaaa1"]
     v = items[0]
     assert v["channel_id"] == "UCabc" and v["channel"] == "Level1Techs" and v["title"] == "New one"
-    assert v["subtitle"] == "Level1Techs · 12.3K views · 1 day ago"
+    assert v["subtitle"] == "Level1Techs · 12.3K views" and v["timestamp"]
     assert v["still"] == "https://i.ytimg.com/vi/aaaaaaaaaa2/hq720.jpg"
 
 

@@ -29,6 +29,7 @@ export interface MediaItem {
   extra_kind?: string;
   aired?: string | null; // YYYY-MM-DD
   channel?: string; // YouTube: who posted it
+  timestamp?: number | null; // YouTube: when it was posted (Unix seconds); the card shows how long ago
   channel_id?: string | null;
 }
 

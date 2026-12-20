@@ -12,6 +12,19 @@ export function clock(ms: number): string {
   return h ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
 }
 
+/** How long ago a YouTube video was posted, from its Unix time: "today", "3 days ago", "6 years ago". */
+export function ago(ts: number | null | undefined, now = Date.now()): string | null {
+  if (!ts) return null;
+  const days = (now / 1000 - ts) / 86400;
+  for (const [size, unit] of [[365, "year"], [30, "month"], [7, "week"], [1, "day"]] as const) {
+    if (days >= size) {
+      const n = Math.floor(days / size);
+      return `${n} ${unit}${n > 1 ? "s" : ""} ago`;
+    }
+  }
+  return "today";
+}
+
 export function channels(n: number | null | undefined): string {
   if (!n) return "";
   return n === 6 ? "5.1" : n === 8 ? "7.1" : n === 2 ? "Stereo" : n === 1 ? "Mono" : `${n} ch`;

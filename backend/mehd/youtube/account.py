@@ -206,6 +206,20 @@ class GoogleAccount:
                 out[it["id"]] = iso_seconds((it.get("contentDetails") or {}).get("duration") or "")
         return out
 
+    async def posted(self, video_ids: list[str]) -> dict[str, float]:
+        """When each video was posted, as Unix time (one API unit per 50)."""
+        from .posted import parse
+        pages = await asyncio.gather(*(
+            self.api("GET", "/videos", params={"part": "snippet", "id": ",".join(video_ids[i:i + 50]),
+                                              "maxResults": 50, "fields": "items(id,snippet/publishedAt)"})
+            for i in range(0, len(video_ids), 50)))
+        out: dict[str, float] = {}
+        for d in pages:
+            for it in d.get("items") or []:
+                if ts := parse((it.get("snippet") or {}).get("publishedAt") or ""):
+                    out[it["id"]] = ts
+        return out
+
     async def save_to(self, playlist_id: str, video_id: str) -> None:
         await self.api("POST", "/playlistItems", params={"part": "snippet"}, json={
             "snippet": {"playlistId": playlist_id, "resourceId": {"kind": "youtube#video", "videoId": video_id}}})

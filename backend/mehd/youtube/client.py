@@ -125,17 +125,6 @@ def _views(n: int | None) -> str | None:
     return f"{n} views"
 
 
-def _age(ts: float | None) -> str | None:
-    if not ts:
-        return None
-    days = (time.time() - ts) / 86400
-    for size, unit in ((365, "year"), (30, "month"), (7, "week"), (1, "day")):
-        if days >= size:
-            n = int(days // size)
-            return f"{n} {unit}{'s' if n > 1 else ''} ago"
-    return "today"
-
-
 def normalize_video(e: dict[str, Any]) -> dict[str, Any]:
     """A YouTube video as a MEH. item (the UI's MediaItem)."""
     duration = int((e.get("duration") or 0) * 1000)
@@ -145,7 +134,8 @@ def normalize_video(e: dict[str, Any]) -> dict[str, Any]:
         "id": e["id"],
         "type": "video",
         "title": e.get("title") or "",
-        "subtitle": " · ".join(x for x in (channel, _views(e.get("view_count")), _age(e.get("timestamp"))) if x),
+        # when it was posted is drawn from `timestamp` by the UI, on the picture (2026-12-19)
+        "subtitle": " · ".join(x for x in (channel, _views(e.get("view_count"))) if x),
         "summary": (e.get("description") or "")[:400],
         "poster": None,
         "still": _thumb(e),

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { MediaItem } from "../api/types";
 import { useTile } from "../nav/browse";
-import { clock } from "../util";
+import { ago, clock } from "../util";
 import { isYouTubePlaceholder, youTubeFallback } from "./ytpic";
 
 export type CardVariant = "poster" | "landscape";
@@ -59,6 +59,7 @@ export function Card({ item, focusKey, onPress, onFocusItem, onArrowPress, varia
         {mark?.flag && <div className="card-flag">{mark.flag}</div>}
         {mark?.ghost && <div className="card-ghost-note">Not in your library</div>}
         {item.type === "video" && item.duration_ms > 0 && <div className="card-duration">{clock(item.duration_ms)}</div>}
+        {item.type === "video" && item.timestamp ? <div className="card-posted">{ago(item.timestamp)}</div> : null}
         {films && (
           <div className="card-badge card-films" aria-label={`${films.have} of ${films.all} films in your library`}>
             {films.have === films.all ? films.all : `${films.have}/${films.all}`}

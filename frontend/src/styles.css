@@ -202,10 +202,12 @@ h1, h2, h3 { margin: 0; }
 }
 .card-films { color: #fff; font-weight: 750; padding: 0 0.5rem; box-sizing: border-box; font-variant-numeric: tabular-nums; }
 .card-count { background: var(--accent); color: var(--accent-ink); font-weight: 750; padding: 0 0.45rem; box-sizing: border-box; }
-.card-duration {
+.card-duration, .card-posted {
   position: absolute; right: 0.5rem; bottom: 0.5rem; padding: 0.1rem 0.45rem; border-radius: 0.35rem;
   font-size: 0.95rem; font-weight: 650; background: rgb(0 0 0 / 0.78); color: #fff; font-variant-numeric: tabular-nums;
 }
+/* when a YouTube video was posted (James: "a lot of shit on here is old af ... I need to know") */
+.card-posted { right: auto; left: 0.5rem; }
 /* no coloured squares (James): a plain dark card until its picture loads */
 .park-tile { display: flex; flex-direction: column; justify-content: flex-end; padding: 1.2rem 1.4rem; box-sizing: border-box; }
 /* the tile's trailer picture under its name, darkened toward the bottom so the name reads */

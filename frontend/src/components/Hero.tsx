@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../api/client";
 import type { MediaItem } from "../api/types";
-import { duration } from "../util";
+import { ago, duration } from "../util";
 
 /** The lead actors, text only (James). An episode gets its show's; fetched once focus settles. */
 function useStarring(item: MediaItem | undefined): string[] {
@@ -32,6 +32,7 @@ export function Hero({ item }: { item: MediaItem | undefined }) {
         <h1>{item.title}</h1>
         <div className="hero-meta">
           {item.subtitle && <span>{item.subtitle}</span>}
+          {item.type === "video" && item.timestamp ? <span>{ago(item.timestamp)}</span> : null}
           {item.content_rating && <span className="pill">{item.content_rating}</span>}
           {item.duration_ms > 0 && (
             <span>{item.progress > 0 ? `${duration(left)} left` : duration(item.duration_ms)}</span>

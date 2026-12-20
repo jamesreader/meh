@@ -56,6 +56,7 @@ from .windows import Switcher
 from .youtube import (TRAILER_CHANNELS, GoogleAccount, NotSignedIn, ParkThumbs, TrailerPark, WatchLater, YouTube,
                       YouTubeSession, is_trailer)
 from .youtube.lists import Lists
+from .youtube.posted import Posted
 from .youtube.rss import ChannelFeeds, channel_rows
 from .youtube.rss import warm as youtube_warm
 
@@ -265,6 +266,7 @@ class Daemon:
                                     load=lambda: self.state.get("google"), save=lambda t: self.state.update(google=t))
         self.channel_feeds = ChannelFeeds(self.http)
         self.yt_lists = Lists(stars=settings.state_dir / "youtube-stars.json")
+        self.posted = Posted(settings.state_dir / "youtube-posted.json", self.google.posted, lambda: self.google.signed_in)
         self.scenes = Scenes(self.http, settings.state_dir / "dialogue", settings.llm_url, settings.llm_model,
                              Bazarr(self.http, settings.bazarr_url, settings.bazarr_key)
                              if settings.bazarr_url and settings.bazarr_key else None,
@@ -1180,7 +1182,10 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
 
     async def yt(coro: Any) -> Any:
         try:
-            return await coro
+            got = await coro
+            if isinstance(got, list):
+                await daemon().posted.fill(got)
+            return got
         except PermissionError as e:
             raise HTTPException(403, str(e))
         except RuntimeError as e:
@@ -1262,12 +1267,15 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
         rows[at:at] = d.yt_lists.rows("youtube")
         d.spawn(d.park_thumbs.warm(), "park-thumbs")  # the tiles' pictures, found while he looks
         park = [{"id": c["id"], "title": c["title"], "thumb": f"/api/youtube/park/{c['id']}/thumb"} for c in TRAILER_CHANNELS]
+        await d.posted.fill(*(r["items"] for r in rows))
         return {**yt_view(), "rows": rows, "trailer_park": park, "channels": channels, "playlists": playlists}
 
     @app.get("/api/youtube/lists")
     async def youtube_lists(place: Literal["home", "youtube"] = "home") -> dict[str, Any]:
         """The hand-picked lists for Home (or YouTube's tab): read from the box, no YouTube call."""
-        return {"rows": daemon().yt_lists.rows(place)}
+        rows = daemon().yt_lists.rows(place)
+        await daemon().posted.fill(*(r["items"] for r in rows))
+        return {"rows": rows}
 
     @app.get("/api/youtube/park/{cid}/thumb")
     async def park_thumb(cid: str) -> Response:
@@ -1324,7 +1332,9 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
 
     @app.get("/api/youtube/later")
     async def youtube_later() -> dict[str, Any]:
-        return {"items": daemon().later.items()}
+        items = daemon().later.items()
+        await daemon().posted.fill(items)
+        return {"items": items}
 
     @app.post("/api/youtube/later")
     async def youtube_later_add(req: YouTubePlay) -> dict[str, Any]:

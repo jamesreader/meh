@@ -214,9 +214,11 @@ let settings: Settings = {
 function video(n: number, title: string, channel: string, mins: number): MediaItem {
   return {
     source: "youtube", id: `demo${String(n).padStart(7, "0")}`, type: "video", title, channel, channel_id: `UCdemo${n}`,
-    subtitle: `${channel} · ${(n * 37) % 900 + 12}K views · ${n % 6 + 1} days ago`, summary: "A demo YouTube video.",
+    subtitle: `${channel} · ${(n * 37) % 900 + 12}K views`, summary: "A demo YouTube video.",
     poster: null, still: art(title, 640, 360), backdrop: art(title, 1920, 1080, false), duration_ms: mins * 60_000,
     view_offset_ms: 0, progress: 0, watched: false,
+    // posted anywhere from a day to six years ago
+    timestamp: Math.floor(Date.now() / 1000) - [1, 9, 40, 200, 800, 2200][n % 6] * 86400,
   };
 }
 /** A hand-picked list (~/.config/meh/youtube-lists.json on the box): long fireplace videos. */

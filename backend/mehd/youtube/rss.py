@@ -17,7 +17,7 @@ from typing import Any
 
 import httpx
 
-from .client import _age, _views, still
+from .client import _views, still
 
 log = logging.getLogger(__name__)
 
@@ -48,7 +48,7 @@ def parse(xml: str | bytes) -> list[dict[str, Any]]:
         out.append({
             "source": "youtube", "id": vid, "type": "video",
             "title": e.findtext("a:title", default="", namespaces=NS),
-            "subtitle": " · ".join(x for x in (channel, _views(views), _age(ts)) if x),
+            "subtitle": " · ".join(x for x in (channel, _views(views)) if x),
             "summary": (e.findtext("media:group/media:description", default="", namespaces=NS) or "")[:400],
             "poster": None, "still": pic, "backdrop": pic,
             "duration_ms": 0, "view_offset_ms": 0, "progress": 0, "watched": False,
