@@ -33,8 +33,8 @@ done
 # nobody using any of them: nothing playing, and no press for 5 min (or the screensaver up, or the TV off)
 for h in "$@"; do
   echo "== $h"
-  if [ "$h" = local ]; then MEH_DEPLOY_NOW="${MEH_DEPLOY_NOW:-}" sh deploy/wait-idle.sh
-  else ssh -o BatchMode=yes "$h" "MEH_DEPLOY_NOW=${MEH_DEPLOY_NOW:-} sh -s" < deploy/wait-idle.sh; fi
+  if [ "$h" = local ]; then MEH_DEPLOY_NOW="${MEH_DEPLOY_NOW:-}" MEH_IDLE_MAX_S="${MEH_IDLE_MAX_S:-21600}" sh deploy/wait-idle.sh
+  else ssh -o BatchMode=yes "$h" "MEH_DEPLOY_NOW=${MEH_DEPLOY_NOW:-} MEH_IDLE_MAX_S=${MEH_IDLE_MAX_S:-21600} sh -s" < deploy/wait-idle.sh; fi
 done
 
 api() {  # api HOST PATH [MAX_SECONDS]: POST to the box's mehd; its answer, or nothing if it's down
