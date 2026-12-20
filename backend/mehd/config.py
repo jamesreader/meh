@@ -45,6 +45,9 @@ class Settings:
     llm_model: str = "default"
     stt_url: str | None = None  # speech to text, OpenAI-style /v1 (Granite Speech on the home LLM box)
     voice_mic: str | None = None  # the mic: a PipeWire node name (or ALSA device); unset = the default source
+    tts_url: str | None = None  # spoken replies: OpenAI-style /v1 with /audio/speech (Drama 3 on the home LLM box)
+    tts_model: str = "drama-3"
+    tts_style: str = ""  # a stage direction before each reply, for Drama 3 ("[calm female voice]")
     voice_household: str | None = None  # who lives with the TV, for the voice agent ("Sam and Alex"); kept off the repo
     # Radarr/Sonarr webhooks: a second listener (e.g. 0.0.0.0:8766) that serves only the webhook,
     # and only to requests carrying the token. Without a token it doesn't start.
@@ -91,4 +94,7 @@ class Settings:
             stt_url=os.environ.get("MEH_STT_URL") or None,
             voice_mic=os.environ.get("MEH_VOICE_MIC") or None,
             voice_household=os.environ.get("MEH_VOICE_HOUSEHOLD") or None,
+            tts_url=os.environ.get("MEH_TTS_URL") or None,
+            tts_model=os.environ.get("MEH_TTS_MODEL") or "drama-3",
+            tts_style=os.environ.get("MEH_TTS_STYLE") or "",
         )

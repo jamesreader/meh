@@ -107,6 +107,8 @@ export function Settings({ sections, settings, onChange, server, toast }: Props)
   const games = settings.games ?? { enabled: false, installed: false, installing: null };
   const pad = settings.pad ?? { enabled: false, connected: [] };
   const togglePad = async () => onChange(await api.patchSettings({ pad_remote: !pad.enabled }));
+  const spoken = settings.spoken_replies ?? { enabled: false, available: false };
+  const toggleSpoken = async () => onChange(await api.patchSettings({ spoken_replies: !spoken.enabled }));
   const toggleGames = async () => {
     if (games.installing) return;
     if (!games.enabled && !games.installed) setInstallAsk(true);
@@ -386,12 +388,20 @@ export function Settings({ sections, settings, onChange, server, toast }: Props)
                   ? <>Hold the voice remote's talk button and say it: “play Gran Turismo”, “get me Dune Part Three”, “turn it up”, “skip ahead five minutes”. Talk button: <strong>{voice.talk.label ?? "not set"}</strong></>
                   : "Needs a speech-to-text server (MEH_STT_URL in the box's env file)."}
               </p>
+              {voice?.available && spoken.available && (
+                <p>Spoken replies: <strong>{spoken.enabled ? "On" : "Off"}</strong>. MEH. says its answer out loud too, and turns down what's playing while it talks.</p>
+              )}
               {voice?.talk.learning && <p className="setting-live">Press the remote's talk button…</p>}
               {talkError && <p className="setting-error">{talkError}</p>}
             </div>
             {voice?.available && (
               <div className="setting-actions">
                 <Button focusKey="set:talk" icon="mic" onPress={() => void api.voiceListen().catch(() => undefined)}>Try it</Button>
+                {spoken.available && (
+                  <Button focusKey="set:spoken" icon="audio" onPress={() => void toggleSpoken()}>
+                    {spoken.enabled ? "Spoken replies off" : "Spoken replies on"}
+                  </Button>
+                )}
                 <Button focusKey="set:talkkey" icon={voice.talk.learning ? "close" : "remote"} onPress={() => void learnTalk()}>
                   {voice.talk.learning ? "Cancel" : voice.talk.key ? "Change talk button" : "Set talk button"}
                 </Button>

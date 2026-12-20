@@ -61,7 +61,8 @@ class Prefs:
         # it an option better yet)"), or speeding up the longer it's held
         "held_pace": "steady",
         "games": False,  # Games in the menu (Steam): off until he turns it on in Settings
-        "pad_remote": True,  # a game controller works as the remote in MEH. and wakes the TV
+        "pad_remote": True,
+        "spoken_replies": False,  # the voice reply said out loud too (needs MEH_TTS_URL)  # a game controller works as the remote in MEH. and wakes the TV
         # the TV off after this long with nothing playing (0: never), and dimmed from this time
         # while something plays ("off": never): mehd/tv/auto.py
         "tv_sleep_minutes": 60,

@@ -30,13 +30,15 @@ Emit = Callable[[dict[str, Any]], Awaitable[None]]
 class Voice:
     def __init__(self, http: httpx.AsyncClient, stt_url: str | None, act: Act, emit: Emit,
                  llm_url: str | None = None, llm_model: str = "default", mic: str | None = None,
-                 chunks: Callable[[], AsyncIterator[bytes]] | None = None, household: str | None = None):
+                 chunks: Callable[[], AsyncIterator[bytes]] | None = None, household: str | None = None,
+                 speak: Callable[[str], None] | None = None, hush: Callable[[], None] | None = None):
         self.http = http
         self.stt_url = stt_url
         self.llm_url, self.llm_model = llm_url, llm_model
         self.household = household
         self.act = act
         self.emit = emit
+        self.speak, self.hush = speak, hush  # say a reply out loud; stop saying it
         self.chunks = chunks or (lambda: mic_chunks(mic))
         self.utterance: Utterance | None = None
         self._task: asyncio.Task | None = None
@@ -52,15 +54,23 @@ class Voice:
 
     # ---- the talk button and the UI's Talk ----------------------------------------------------
 
+    async def _tell(self, out: dict[str, Any]) -> None:
+        """A finished turn (done or error) to the screen, and out loud when that's on."""
+        await self.emit(out)
+        if self.speak and out.get("reply"):
+            self.speak(out["reply"])
+
     async def press(self, hands_free: bool = False) -> None:
         """Start listening; pressed again while listening, stop."""
+        if self.hush:
+            self.hush()  # talking over it: it stops
         if self.utterance is not None:
             self.utterance.stop()
             return
         if self.busy:  # still working out the last one
             return
         if not self.available:
-            await self.emit({"type": "voice", "state": "error", "reply": "Voice needs a speech-to-text server (MEH_STT_URL)."})
+            await self._tell({"type": "voice", "state": "error", "reply": "Voice needs a speech-to-text server (MEH_STT_URL)."})
             return
         self._pressed_at = time.monotonic()
         self.utterance = Utterance(self.chunks(), hands_free=hands_free)
@@ -95,18 +105,18 @@ class Voice:
                 pcm = await u.record(self._level)
             except OSError as e:
                 log.warning("voice: no mic: %s", e)
-                await self.emit({"type": "voice", "state": "error", "reply": "No microphone found."})
+                await self._tell({"type": "voice", "state": "error", "reply": "No microphone found."})
                 return
             finally:
                 self.utterance = None
             log.info("voice: %.1fs of sound, ended: %s", len(pcm) / 32000, u.ended or "stopped")
             if not u.heard_speech or len(pcm) < MIN_SPEECH_S * 32000:
-                await self.emit({"type": "voice", "state": "error", "reply": "Didn't hear anything."})
+                await self._tell({"type": "voice", "state": "error", "reply": "Didn't hear anything."})
                 return
             await self.hear(wav_bytes(boost(pcm)))
         except Exception:
             log.exception("voice failed")
-            await self.emit({"type": "voice", "state": "error", "reply": "Something went wrong. Try again."})
+            await self._tell({"type": "voice", "state": "error", "reply": "Something went wrong. Try again."})
 
     # ---- from sound, or from words ------------------------------------------------------------
 
@@ -118,11 +128,11 @@ class Voice:
         except Exception as e:
             log.warning("voice: speech-to-text failed: %s", e)
             out = {"type": "voice", "state": "error", "reply": "Couldn't reach speech-to-text."}
-            await self.emit(out)
+            await self._tell(out)
             return out
         if not text:
             out = {"type": "voice", "state": "error", "reply": "Didn't catch that."}
-            await self.emit(out)
+            await self._tell(out)
             return out
         return await self.say(text)
 
@@ -149,7 +159,7 @@ class Voice:
                 meant = done.pop("intent")
                 log.info("voice: %r -> %s -> %s (%.2fs)", text, meant, done.get("reply"), time.monotonic() - t0)
                 out = {"type": "voice", "state": "done", "heard": text, "intent": meant, **done}
-                await self.emit(out)
+                await self._tell(out)
                 return out
         if meant is None:
             meant = intents.rules(text)
@@ -160,5 +170,5 @@ class Voice:
             done = {"reply": "That didn't work.", "go": None}
         log.info("voice: %r -> %s -> %s (%.2fs)", text, meant, done.get("reply"), time.monotonic() - t0)
         out = {"type": "voice", "state": "done", "heard": text, "intent": meant, **done}
-        await self.emit(out)
+        await self._tell(out)
         return out

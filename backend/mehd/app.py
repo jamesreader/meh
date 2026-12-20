@@ -42,6 +42,7 @@ from . import fuzzy, screensaver
 from .remote import SwitchButton, TalkButton, is_reserved, key_label
 from .scenes import Bazarr, Moments, Scenes
 from .subfiles import SubtitleFiles
+from .voice.tts import Speaker
 from .tvmaze import TVmaze
 from .voice.actions import VoiceActions
 from .voice.service import Voice
@@ -177,6 +178,7 @@ class SettingsPatch(BaseModel):
     held_pace: Literal["slow", "steady", "quick", "speedup"] | None = None
     games: bool | None = None
     pad_remote: bool | None = None
+    spoken_replies: bool | None = None
     tv_sleep_minutes: Literal[0, 30, 60, 120] | None = None
     night_dim: Literal["off", "22:00", "23:00", "00:00", "01:00"] | None = None
 
@@ -276,9 +278,11 @@ class Daemon:
         self.pad = PadRemote(self._pad_gate, self._pad_switch, self._pad_connected)
         self.switch_button = SwitchButton(self.flip, self._learned, settings.remote_name,
                                           **({"listener_factory": listener_factory} if listener_factory else {}))
+        self.speaker = Speaker(self.http, settings.tts_url, settings.tts_model, settings.tts_style) if settings.tts_url else None
         self.voice = Voice(self.http, settings.stt_url, VoiceActions(self), self.events.broadcast,
                            llm_url=settings.llm_url, llm_model=settings.llm_model, mic=settings.voice_mic,
-                           household=settings.voice_household)
+                           household=settings.voice_household, speak=self.speak, hush=self.hush)
+        self._ducked_from: float | None = None
         self.talk_button = TalkButton(lambda: self.voice.press(), self.voice.release, self._talk_learned, settings.remote_name,
                                       taken=lambda: {self.prefs.get("switch_key")} - {None},
                                       **({"listener_factory": listener_factory} if listener_factory else {}))
@@ -425,6 +429,29 @@ class Daemon:
             return (await self.http.head(url, timeout=5)).status_code == 200
         except httpx.HTTPError:
             return False
+
+    def speak(self, reply: str) -> None:
+        """The voice reply out loud, when Spoken replies is on."""
+        if self.speaker and self.prefs.get("spoken_replies"):
+            self.speaker.say(reply, self._duck)
+
+    def hush(self) -> None:
+        if self.speaker:
+            self.speaker.stop()
+
+    async def _duck(self, down: bool) -> None:
+        """What's playing, turned down while MEH. talks and back up after."""
+        if down:
+            if self.session is None or self.session.ended:
+                return
+            with contextlib.suppress(Exception):
+                vol = float(await self.mpv.get("volume"))
+                await self.mpv.set("volume", round(vol * 0.3))
+                self._ducked_from = vol
+        elif self._ducked_from is not None:
+            vol, self._ducked_from = self._ducked_from, None
+            with contextlib.suppress(Exception):
+                await self.mpv.set("volume", vol)
 
     def spawn(self, work: Any, name: str) -> None:
         """Fire-and-forget work, kept from the GC until it's done."""
@@ -761,6 +788,8 @@ class Daemon:
         await self.nightly.close()
         if self.subfiles:
             await self.subfiles.close()
+        if self.speaker:
+            await self.speaker.close()
         await self.tv_auto.close()
         if self.live:
             await self.live.close()
@@ -1702,6 +1731,8 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
             "games": {"enabled": prefs["games"], "installed": d.steam.installed, "installing": d.steam_installing},
             # a game controller as the remote (and turning one on wakes the TV)
             "pad": {"enabled": prefs["pad_remote"], "connected": d.pad.connected},
+            # the voice reply said out loud (MEH_TTS_URL)
+            "spoken_replies": {"enabled": prefs["spoken_replies"], "available": d.speaker is not None},
             # the TV on its own (mehd/tv/auto.py)
             "tv_sleep_minutes": prefs["tv_sleep_minutes"],
             "night_dim": prefs["night_dim"],
@@ -1837,6 +1868,12 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
                   "screensaver", "screensaver_minutes", "animations", "held_pace", "tv_sleep_minutes", "night_dim"):
             if values.get(k) is not None:
                 d.prefs.update(**{k: values[k]})
+        if values.get("spoken_replies") is not None:
+            d.prefs.update(spoken_replies=values["spoken_replies"])
+            if values["spoken_replies"]:
+                d.speak("Spoken replies are on.")
+            else:
+                d.hush()
         if values.get("pad_remote") is not None:
             d.prefs.update(pad_remote=values["pad_remote"])
             if values["pad_remote"] and d.run_background:

@@ -467,6 +467,8 @@ export interface Settings {
   games?: { enabled: boolean; installed: boolean; installing: string | null };
   /** A game controller as the remote in MEH. (and turning one on wakes the TV). */
   pad?: { enabled: boolean; connected: string[] };
+  /** The voice reply said out loud too (needs a speech server, MEH_TTS_URL). */
+  spoken_replies?: { enabled: boolean; available: boolean };
   /** The TV off after this long with nothing playing (0: never). */
   tv_sleep_minutes?: number;
   /** The TV's Night picture from this time while something plays. */
@@ -493,6 +495,7 @@ export type SettingsPatch = Partial<Pick<Settings, "taglines" | "menu" | "match_
   switch_key?: number | null;
   games?: boolean;
   pad_remote?: boolean;
+  spoken_replies?: boolean;
   tv_sleep_minutes?: number;
   night_dim?: NightDim;
 };
