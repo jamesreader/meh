@@ -1,7 +1,9 @@
 """Spoken replies: the voice bubble's reply said out loud, through an OpenAI-style
 /audio/speech endpoint (Drama 3 on the home LLM box), played on the box with pw-play.
 
-One reply at a time: a new one, or pressing the talk button, cuts the last one off. While it
+One reply at a time: a new one, or pressing the talk button, cuts the last one off. A long one (a
+movie's story) is said a few sentences at a time, back to back, the next piece made while one
+plays: the first is heard in seconds, and no piece runs into Drama 3's length cap. While it
 talks, what's playing is turned down a little (both mix in PipeWire) and back up after. A failure is only logged: the
 reply is on screen anyway.
 """
@@ -25,6 +27,18 @@ SEED = 4242
 # Without a reference clip Drama 3 makes up a new voice for each reply, whatever the direction and
 # seed (the text changes the draw). With one (VOICE.wav, and what it says in VOICE.txt) it clones it.
 FRAMES_PER_CHAR = 2.5  # n_predict: Drama 3 stops at 512 frames (~23 s) unless told more; ~1 frame per 46 ms
+PIECE_CHARS = 300  # a long reply is said in pieces of whole sentences, about this long
+
+
+def pieces(text: str, most: int = PIECE_CHARS) -> list[str]:
+    """`text` in pieces of whole sentences, each at most `most` long (a longer sentence is a piece of its own)."""
+    out: list[str] = []
+    for s in re.split(r"(?<=[.!?])\s+", text):
+        if out and len(out[-1]) + 1 + len(s) <= most:
+            out[-1] += " " + s
+        elif s:
+            out.append(s)
+    return out
 
 
 def speakable(reply: str) -> str:
@@ -91,21 +105,33 @@ class Speaker:
 
     async def _say(self, text: str, duck: Callable[[bool], Awaitable[None]] | None) -> None:
         ducked = False
+        parts = pieces(text)
+
+        def make(part: str) -> asyncio.Task:
+            t = asyncio.create_task(self.audio(part))
+            t.add_done_callback(lambda t: t.cancelled() or t.exception())  # one left unheard: no warning
+            return t
+        coming: asyncio.Task | None = make(parts[0])
         with tempfile.NamedTemporaryFile(suffix=".wav", prefix="meh-say-") as f:
             try:
-                wav = await self.audio(text)
-                Path(f.name).write_bytes(wav)
-                if duck:
-                    await duck(True)
-                    ducked = True
-                self._proc = await asyncio.create_subprocess_exec(
-                    self.player, f.name, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
-                await self._proc.wait()
+                for i in range(len(parts)):
+                    assert coming is not None
+                    wav = await coming
+                    coming = make(parts[i + 1]) if i + 1 < len(parts) else None
+                    Path(f.name).write_bytes(wav)
+                    if duck and not ducked:
+                        await duck(True)
+                        ducked = True
+                    self._proc = await asyncio.create_subprocess_exec(
+                        self.player, f.name, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
+                    await self._proc.wait()
             except asyncio.CancelledError:
                 raise
             except Exception as e:
-                log.info("speak: %r didn't get said: %s", text, e)
+                log.info("speak: %r didn't get (all) said: %s", text[:80], e)
             finally:
+                if coming is not None:
+                    coming.cancel()
                 if self._proc and self._proc.returncode is None:
                     with contextlib.suppress(ProcessLookupError):
                         self._proc.kill()

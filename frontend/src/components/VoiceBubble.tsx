@@ -9,6 +9,9 @@ type Phase = "idle" | "listening" | "thinking" | "done" | "error";
 const LINGER_MS = 4000;
 const PER_CHAR_MS = 60; // a longer reply stays up longer, to be read from the couch
 const MOST_MS = 10000;
+const LONG_CHARS = 300; // a movie's story: up as long as it takes to say it (~14 characters a second)
+const LONG_PER_CHAR_MS = 75;
+const LONG_MOST_MS = 150_000;
 
 /**
  * What voice is doing, over everything (video too): Listening (with the mic's level), then what
@@ -61,7 +64,8 @@ export function VoiceBubble() {
     if (e.heard) setHeard(e.heard);
     setReply(e.reply || null);
     if (e.state === "done" && e.go) go(e.go);
-    const linger = Math.min(MOST_MS, LINGER_MS + (e.reply || "").length * PER_CHAR_MS);
+    const n = (e.reply || "").length;
+    const linger = n > LONG_CHARS ? Math.min(LONG_MOST_MS, LINGER_MS + n * LONG_PER_CHAR_MS) : Math.min(MOST_MS, LINGER_MS + n * PER_CHAR_MS);
     hide.current = window.setTimeout(() => setPhase("idle"), linger);
   });
   useEffect(() => () => window.clearTimeout(hide.current), []);

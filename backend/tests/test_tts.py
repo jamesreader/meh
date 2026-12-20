@@ -6,7 +6,7 @@ import stat
 import httpx
 
 from mehd.voice.service import Voice
-from mehd.voice.tts import SEED, Speaker, speakable
+from mehd.voice.tts import SEED, Speaker, pieces, speakable
 
 
 def test_speakable():
@@ -40,6 +40,36 @@ async def test_a_reply_is_said_with_the_same_direction_and_seed_and_playback_duc
     assert asked[0]["input"] == "[female voice, calm] Paused." and asked[0]["seed"] == SEED
     assert asked[0]["response_format"] == "wav" and asked[0]["n_predict"] > 200
     assert played.read_bytes() == b"RIFFwav"
+    assert ducks == [True, False]
+
+
+def test_a_long_reply_is_said_in_pieces_of_whole_sentences():
+    story = "Paul's family takes over Arrakis. " * 20
+    parts = pieces(story.strip(), 100)
+    assert len(parts) == 10 and all(len(p) <= 100 and p.endswith("Arrakis.") for p in parts)
+    assert " ".join(parts) == story.strip()
+    assert pieces("Paused.") == ["Paused."] and pieces("x" * 400 + ". Then.", 100) == ["x" * 400 + ".", "Then."]
+
+
+async def test_a_long_reply_plays_piece_after_piece_with_one_duck(tmp_path):
+    asked, ducks = [], []
+
+    def handler(req):
+        asked.append(json.loads(req.content)["input"])
+        return httpx.Response(200, content=f"RIFF{len(asked)}".encode())
+
+    async def duck(down):
+        ducks.append(down)
+
+    log = tmp_path / "played"
+    script = tmp_path / "play"
+    script.write_text(f'#!/bin/sh\ncat "$1" >> {log}; echo >> {log}\n')
+    script.chmod(script.stat().st_mode | stat.S_IEXEC)
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+        sp = Speaker(http, "http://tts/v1", player=str(script))
+        sp.say("Paul's family takes over Arrakis. " * 30, duck)
+        await sp._task
+    assert len(asked) == 4 and log.read_text().split() == ["RIFF1", "RIFF2", "RIFF3", "RIFF4"]
     assert ducks == [True, False]
 
 
