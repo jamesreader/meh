@@ -59,6 +59,8 @@ from .youtube.lists import Lists
 from .youtube.rss import ChannelFeeds, channel_rows
 from .youtube.rss import warm as youtube_warm
 
+DUCK = 0.7  # mpv volume while MEH. talks over what's playing (cubic: about 9 dB down)
+
 log = logging.getLogger(__name__)
 
 # Library views: Plex sort keys look like titleSort, addedAt, episode.addedAt.
@@ -440,13 +442,14 @@ class Daemon:
             self.speaker.stop()
 
     async def _duck(self, down: bool) -> None:
-        """What's playing, turned down while MEH. talks and back up after."""
+        """What's playing, turned down a little while MEH. talks (both mix in PipeWire) and back up
+        after. mpv's volume is cubic: 70% is about 9 dB down; 30% was near silence."""
         if down:
             if self.session is None or self.session.ended:
                 return
             with contextlib.suppress(Exception):
                 vol = float(await self.mpv.get("volume"))
-                await self.mpv.set("volume", round(vol * 0.3))
+                await self.mpv.set("volume", round(vol * DUCK))
                 self._ducked_from = vol
         elif self._ducked_from is not None:
             vol, self._ducked_from = self._ducked_from, None

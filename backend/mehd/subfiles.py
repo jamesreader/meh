@@ -5,10 +5,13 @@ Runs only on the box that can read Plex's files (the media host), and only with
 MEH_SUBTITLE_FILES=1 there. For each episode and movie with an English (or unlabelled) text
 subtitle built in and no text subtitle file beside it, ffmpeg copies the track to "<name>.en.srt",
 one file at a time at low priority, and Plex is asked to look at the item again. Shows first, then
-movies, the ones watched most lately first. Both read the same disks, so it waits while Plex is
-streaming anything (and stops a copy under way when streaming starts), and an MKV is read at
-50 MB/s at most: a MEH. box playing straight from Plex doesn't show up as a Plex stream. What's done or failed is kept in
-state/subtitle-files.json; the library is looked over again every 6 hours for new arrivals.
+movies, the ones watched most lately first. A copy reads the whole video (the subtitles are spread
+through it) from the same disks Plex streams from, so it runs at full speed only while Plex isn't
+streaming, and waits (stopping a copy under way) while it is. Streaming is seen in Plex itself
+moving through a video file it has open: a MEH. box playing straight from Plex isn't listed in
+Plex's /status/sessions, and a paused one holds its file open without moving. What's done or
+failed is kept in state/subtitle-files.json; the library is looked over again every 6 hours for new
+arrivals.
 """
 from __future__ import annotations
 
@@ -31,8 +34,38 @@ BUSY_WAIT_S = 300
 WATCH_S = 30
 MIN_CUES = 20
 STOPPED = "failed: ffmpeg 255"  # what a copy cut short by a restart was once kept as
-RATE = 50 * 1024 * 1024  # bytes a second read from an MKV, leaving room for a 4K stream from the same disks
-CHUNK = 4 * 1024 * 1024
+VIDEO = (".mkv", ".mp4", ".m4v", ".avi", ".mov", ".ts", ".m2ts", ".wmv", ".webm", ".mpg")
+STREAMERS = ("Plex Media Serv", "Plex Transcoder")  # /proc comm (cut at 15 characters); not the scanner
+SAMPLE_S = 8.0  # how long to watch Plex's open files for movement
+MOVED = 256 * 1024  # bytes read in that time that count as streaming
+HOLD_S = 120.0  # streaming seen this recently still counts (a player reads ahead in bursts)
+
+
+def plex_reads() -> dict[str, int] | None:
+    """Where Plex is in each video file it has open ({"pid:fd": byte offset}), read from /proc on
+    this box; None when no Plex process can be seen here."""
+    found, out = False, {}
+    for pid in os.listdir("/proc"):
+        if not pid.isdigit():
+            continue
+        try:
+            if Path(f"/proc/{pid}/comm").read_text().strip() not in STREAMERS:
+                continue
+            found = True
+            for fd in os.listdir(f"/proc/{pid}/fd"):
+                with contextlib.suppress(OSError):
+                    if os.readlink(f"/proc/{pid}/fd/{fd}").lower().endswith(VIDEO):
+                        for line in Path(f"/proc/{pid}/fdinfo/{fd}").read_text().splitlines():
+                            if line.startswith("pos:"):
+                                out[f"{pid}:{fd}"] = int(line.split()[1])
+        except OSError:
+            continue
+    return out if found else None
+
+
+def moving(before: dict[str, int], after: dict[str, int]) -> bool:
+    """Plex read on through some open video (a file opened in between counts once it's well in)."""
+    return any(pos - before.get(key, 0) >= MOVED for key, pos in after.items())
 
 
 def built_in(meta: dict[str, Any]) -> list[tuple[str, int]]:
@@ -58,8 +91,9 @@ def beside(video: str) -> Path:
 
 
 class SubtitleFiles:
-    def __init__(self, d: Any, state_path: Path, ffmpeg: str = "ffmpeg", rate: float = RATE):
-        self.d, self.path, self.ffmpeg, self.rate = d, state_path, ffmpeg, rate
+    def __init__(self, d: Any, state_path: Path, ffmpeg: str = "ffmpeg", reads: Any = plex_reads):
+        self.d, self.path, self.ffmpeg, self.reads = d, state_path, ffmpeg, reads
+        self._seen_streaming = -HOLD_S
         self.done: dict[str, str] = {}  # video file -> what happened ("copied", "failed: ...")
         self.now: str | None = None
         self.pending = 0
@@ -117,34 +151,22 @@ class SubtitleFiles:
         return keys
 
     async def _streaming(self) -> bool:
-        """Plex is streaming to some app, or this box is playing something."""
+        """Plex is streaming a video (to MEH. or any other app), or this box is playing one."""
         session = getattr(self.d, "session", None)
-        if session is not None and not getattr(session, "ended", True):
+        if session is not None and not getattr(session, "ended", True) and not getattr(session, "paused", False):
             return True
-        with contextlib.suppress(Exception):
+        before = self.reads()
+        if before is not None:  # Plex runs here: watch it read
+            await asyncio.sleep(SAMPLE_S)
+            after = self.reads() or {}
+            now = time.monotonic()
+            if moving(before, after):
+                self._seen_streaming = now
+            return now - self._seen_streaming < HOLD_S
+        with contextlib.suppress(Exception):  # Plex is elsewhere: what it lists as streams
             mc = await self.d.server._get("/status/sessions")
             return int(mc.get("size") or 0) > 0
         return False
-
-    @staticmethod
-    async def _feed(video: str, stdin: asyncio.StreamWriter, rate: float) -> None:
-        """The file into ffmpeg at `rate` bytes a second at most."""
-        started, sent = time.monotonic(), 0
-        f = await asyncio.to_thread(open, video, "rb")
-        try:
-            while chunk := await asyncio.to_thread(f.read, CHUNK):
-                stdin.write(chunk)
-                await stdin.drain()
-                sent += len(chunk)
-                ahead = sent / rate - (time.monotonic() - started)
-                if ahead > 0:
-                    await asyncio.sleep(ahead)
-        except (BrokenPipeError, ConnectionResetError):
-            pass  # ffmpeg stopped reading (it failed, or was stopped)
-        finally:
-            f.close()
-            with contextlib.suppress(Exception):
-                stdin.close()
 
     async def pass_once(self) -> int:
         """One look over the library; returns how many files were written."""
@@ -190,21 +212,16 @@ class SubtitleFiles:
         tmp.parent.mkdir(parents=True, exist_ok=True)
         tmp.unlink(missing_ok=True)
         limit = 3600.0
-        # An MKV can be read front to back from a pipe, so it's fed at a capped rate; anything else
-        # (an MP4 may keep its index at the end) is read by ffmpeg itself.
-        piped = video.lower().endswith(".mkv")
-        cmd = [self.ffmpeg, "-v", "error", "-y", "-threads", "1", *(["-i", "pipe:0"] if piped else ["-nostdin", "-i", video]),
+        cmd = [self.ffmpeg, "-nostdin", "-v", "error", "-y", "-threads", "1", "-i", video,
                "-map", f"0:{index}", "-c:s", "srt", str(tmp)]
         if shutil.which("ionice"):
             cmd = ["ionice", "-c3", *cmd]
         if shutil.which("nice"):
             cmd = ["nice", "-n", "15", *cmd]
         proc = await asyncio.create_subprocess_exec(*cmd, stdout=asyncio.subprocess.DEVNULL,
-                                                    stderr=asyncio.subprocess.PIPE,
-                                                    stdin=asyncio.subprocess.PIPE if piped else asyncio.subprocess.DEVNULL)
-        feeder = asyncio.ensure_future(self._feed(video, proc.stdin, self.rate)) if piped and proc.stdin else None
+                                                    stderr=asyncio.subprocess.PIPE)
         with contextlib.suppress(OSError):
-            limit = os.path.getsize(video) / self.rate * 2 + 300
+            limit = os.path.getsize(video) / (20 * 1024 * 1024) + 300  # well under 20 MB/s: stuck
         started = time.monotonic()
         waiter = asyncio.ensure_future(proc.wait())
         try:
@@ -221,10 +238,6 @@ class SubtitleFiles:
                 proc.kill()
                 with contextlib.suppress(Exception):
                     await proc.wait()
-            if feeder:
-                feeder.cancel()
-                with contextlib.suppress(asyncio.CancelledError, Exception):
-                    await feeder
             if proc.returncode != 0:
                 tmp.unlink(missing_ok=True)
         err = (await proc.stderr.read()).decode(errors="replace").strip() if proc.stderr else ""

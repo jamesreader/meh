@@ -2,7 +2,7 @@
 /audio/speech endpoint (Drama 3 on the home LLM box), played on the box with pw-play.
 
 One reply at a time: a new one, or pressing the talk button, cuts the last one off. While it
-talks, what's playing is turned down (ducked) and back up after. A failure is only logged: the
+talks, what's playing is turned down a little (both mix in PipeWire) and back up after. A failure is only logged: the
 reply is on screen anyway.
 """
 from __future__ import annotations

@@ -5,7 +5,11 @@ import stat
 import pytest
 
 from mehd import subfiles
-from mehd.subfiles import SubtitleFiles, beside, built_in
+from mehd.subfiles import SubtitleFiles, beside, built_in, moving
+
+
+def no_plex():
+    return None  # Plex isn't on this box: its /status/sessions decides
 
 
 def episode(file, streams):
@@ -76,7 +80,7 @@ async def test_a_pass_writes_the_file_beside_the_video_and_asks_plex_to_look(tmp
         "4": {"kind": 4, "meta": episode(str(vids / "gone.mkv"), [srt])},  # not readable from this box
     })
     order = []
-    sf = SubtitleFiles(D(server), tmp_path / "state" / "subtitle-files.json", ffmpeg=fake_ffmpeg(tmp_path))
+    sf = SubtitleFiles(D(server), tmp_path / "state" / "subtitle-files.json", ffmpeg=fake_ffmpeg(tmp_path), reads=no_plex)
     real = sf.copy
 
     async def copy(video, index):
@@ -97,7 +101,7 @@ async def test_a_pass_writes_the_file_beside_the_video_and_asks_plex_to_look(tmp
 async def test_a_bad_copy_is_kept_as_failed_and_leaves_nothing_beside_the_video(tmp_path):
     v = tmp_path / "v.mkv"
     v.write_bytes(b"x")
-    sf = SubtitleFiles(D(Server({})), tmp_path / "s.json", ffmpeg=fake_ffmpeg(tmp_path, cues=3))
+    sf = SubtitleFiles(D(Server({})), tmp_path / "s.json", ffmpeg=fake_ffmpeg(tmp_path, cues=3), reads=no_plex)
     assert await sf.copy(str(v), 2) == "failed: hardly any lines"
     assert not beside(str(v)).exists()
 
@@ -107,31 +111,9 @@ async def test_a_copy_stops_when_plex_starts_streaming(tmp_path, monkeypatch):
     v = tmp_path / "v.mkv"
     v.write_bytes(b"x")
     server = Server({}, streaming=True)
-    sf = SubtitleFiles(D(server), tmp_path / "s.json", ffmpeg=fake_ffmpeg(tmp_path, sleep=5))
+    sf = SubtitleFiles(D(server), tmp_path / "s.json", ffmpeg=fake_ffmpeg(tmp_path, sleep=5), reads=no_plex)
     assert await sf.copy(str(v), 2) == "busy"
     assert not beside(str(v)).exists()
-
-
-async def test_an_mkv_is_fed_no_faster_than_the_cap(tmp_path):
-    import time
-
-    v = tmp_path / "v.mkv"
-    v.write_bytes(b"x" * 1_000_000)
-    got = bytearray()
-
-    class Writer:
-        def write(self, b):
-            got.extend(b)
-
-        async def drain(self):
-            pass
-
-        def close(self):
-            pass
-
-    t = time.monotonic()
-    await SubtitleFiles._feed(str(v), Writer(), rate=2_000_000)
-    assert len(got) == 1_000_000 and time.monotonic() - t >= 0.45
 
 
 async def test_a_copy_cut_short_by_a_restart_is_tried_again(tmp_path):
@@ -142,6 +124,31 @@ async def test_a_copy_cut_short_by_a_restart_is_tried_again(tmp_path):
     script.chmod(script.stat().st_mode | stat.S_IEXEC)
     state = tmp_path / "s.json"
     state.write_text(json.dumps({"/a.mkv": "failed: ffmpeg 255: ", "/b.mkv": "copied", "/c.mkv": "failed: hardly any lines"}))
-    sf = SubtitleFiles(D(Server({})), state, ffmpeg=str(script))
+    sf = SubtitleFiles(D(Server({})), state, ffmpeg=str(script), reads=no_plex)
     assert sf.done == {"/b.mkv": "copied", "/c.mkv": "failed: hardly any lines"}
     assert await sf.copy(str(v), 2) == "busy"
+
+
+def test_moving_is_plex_reading_on_through_a_video():
+    assert moving({"1:5": 1_000_000}, {"1:5": 9_000_000})  # playing
+    assert not moving({"1:5": 1_000_000}, {"1:5": 1_000_000})  # paused: open, not moving
+    assert not moving({}, {"1:7": 4096})  # a scan peeking at a header
+    assert moving({}, {"1:7": 5_000_000})  # opened and well into it
+
+
+async def test_streaming_is_seen_in_plex_reading_and_held_a_while(tmp_path, monkeypatch):
+    monkeypatch.setattr(subfiles, "SAMPLE_S", 0)
+    pos = {"n": 0}
+
+    def reads():
+        pos["n"] += step["by"]
+        return {"9:4": pos["n"]}
+    step = {"by": 0}
+    sf = SubtitleFiles(D(Server({}, streaming=True)), tmp_path / "s.json", reads=reads)
+    assert not await sf._streaming()  # Plex is here and still: /status/sessions isn't asked
+    step["by"] = 10_000_000
+    assert await sf._streaming()
+    step["by"] = 0
+    assert await sf._streaming()  # a player reads ahead in bursts: still streaming for a while
+    sf._seen_streaming -= subfiles.HOLD_S
+    assert not await sf._streaming()
