@@ -30,11 +30,18 @@ export function mergeHubs(old: Hub[], fresh: Hub[]): Hub[] {
   });
 }
 
+/**
+ * Home's rows as last shown, so coming back (from a video, say) shows them at once and focus lands
+ * where it was. It used to start empty: focus went to the first card until the YouTube rows came
+ * back, then jumped to the card it was on (James, 2026-12-19). They're refreshed as before.
+ */
+const shown: { hubs: Hub[] | null; lists: Hub[]; yt: Hub | null } = { hubs: null, lists: [], yt: null };
+
 /** Continue Watching, On Deck, Recently Added, under a hero that follows focus. */
 export function Home({ sections }: { sections: Section[] }) {
   const nav = useNav();
   const copy = useCopy();
-  const [hubs, setHubs] = useState<Hub[] | null>(null);
+  const [hubs, setHubs] = useState<Hub[] | null>(shown.hubs);
   const [failed, setFailed] = useState(false);
   const { ref, focusKey } = useFocusable<HTMLDivElement>({ focusKey: "home", trackChildren: true });
 
@@ -48,13 +55,18 @@ export function Home({ sections }: { sections: Section[] }) {
 
   // The hand-picked YouTube lists (2026-12-19), second, under Plex's first row: read from the box,
   // so they're up at once
-  const [lists, setLists] = useState<Hub[]>([]);
+  const [lists, setLists] = useState<Hub[]>(shown.lists);
   useEffect(() => {
     api.youtubeLists("home").then((r) => setLists(r.rows.map((x) => ({ ...x, more: false }) as Hub)), () => undefined);
   }, [version]);
 
   // One row from YouTube's tab under Plex's (his Recommended, or new trailers), once Plex's are up
-  const [yt, setYt] = useState<Hub | null>(null);
+  const [yt, setYt] = useState<Hub | null>(shown.yt);
+  useEffect(() => {
+    shown.hubs = hubs;
+    shown.lists = lists;
+    shown.yt = yt;
+  }, [hubs, lists, yt]);
   useEffect(() => {
     if (hubs === null) return;
     api.youtubeHome().then((h) => {
