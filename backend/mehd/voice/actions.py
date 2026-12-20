@@ -396,7 +396,7 @@ class VoiceActions:
                             self._fetching = t["title"]
             if not picks:
                 await self._doing(f"Working out which episode of {t['title']}…")
-                picks = await scenes.pick_episodes(t["title"], eps, scene)
+                picks = await scenes.pick_episodes(t["title"], eps, scene, await scenes.guide(server, t["id"], eps))
             if not picks:
                 self._unsure = f"Couldn't tell which episode of {t['title']} that is. Say the season and episode."
             return [{"id": str(e["ratingKey"]), "kind": "episode", "year": None, "near": e.get("near"),

@@ -27,6 +27,7 @@ from typing import Any
 import httpx
 
 from .llm import ask_json
+from .tvmaze import summaries as tvmaze_summaries
 
 log = logging.getLogger(__name__)
 
@@ -282,9 +283,11 @@ class Bazarr:
 
 class Scenes:
     def __init__(self, http: httpx.AsyncClient, cache_dir: Path, llm_url: str | None, llm_model: str = "default",
-                 bazarr: Bazarr | None = None, wait_s: float = 45.0, moments: Moments | None = None):
+                 bazarr: Bazarr | None = None, wait_s: float = 45.0, moments: Moments | None = None,
+                 tvmaze: Any = None):
         self.http, self.cache_dir = http, cache_dir
         self.llm_url, self.llm_model, self.bazarr, self.wait_s = llm_url, llm_model, bazarr, wait_s
+        self.tvmaze = tvmaze  # tvmaze.TVmaze: fuller episode summaries, to pick the episode
         self.moments = moments or Moments(cache_dir / "moments.json")
 
     async def fetch_show(self, server: Any, show_rk: str, arrs: dict[str, Any]) -> bool:
@@ -321,12 +324,30 @@ class Scenes:
         e, h = max(hits, key=lambda x: x[1][1])
         return {**e, "near": h[0]}, missing
 
-    async def pick_episodes(self, show: str, episodes: list[dict[str, Any]], scene: str) -> list[dict[str, Any]]:
+    async def guide(self, server: Any, show_rk: str, episodes: list[dict[str, Any]]) -> dict[str, str]:
+        """TVmaze's summary of each episode (by ratingKey), when it's on; {} when it can't say."""
+        if self.tvmaze is None:
+            return {}
+        try:
+            return tvmaze_summaries(episodes, await self.tvmaze.episodes(await server.metadata(show_rk) or {}))
+        except Exception as e:
+            log.info("scenes: no TVmaze guide: %s", e)
+            return {}
+
+    async def pick_episodes(self, show: str, episodes: list[dict[str, Any]], scene: str,
+                            guide: dict[str, str] | None = None) -> list[dict[str, Any]]:
         """The episodes of `show` most likely to have the scene, likeliest first (up to 3), from
-        what the LLM knows of the show and Plex's episode titles and summaries."""
+        what the LLM knows of the show and the episode titles and summaries (Plex's, and TVmaze's
+        in `guide` where it says more)."""
         if not self.llm_url or not episodes:
             return []
-        listing = "\n".join(f"S{e.get('parentIndex')}E{e.get('index')} “{e.get('title')}”: {(e.get('summary') or '')[:220]}"
+
+        def summary(e: dict[str, Any]) -> str:
+            mine, theirs = (e.get("summary") or "")[:260], (guide or {}).get(str(e.get("ratingKey")), "")[:260]
+            if theirs and SequenceMatcher(None, mine.lower(), theirs.lower()).ratio() < 0.6:
+                return f"{mine} / {theirs}" if mine else theirs
+            return mine or theirs
+        listing = "\n".join(f"S{e.get('parentIndex')}E{e.get('index')} “{e.get('title')}”: {summary(e)}"
                              for e in episodes)[:MAX_CHARS]
         said = await ask_json(self.http, self.llm_url, self.llm_model, max_tokens=150, timeout=90, prompt=(
             f"Which episode of {show} has this: “{scene}”?\n"

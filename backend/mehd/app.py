@@ -41,6 +41,7 @@ from .nightly import Nightly
 from . import fuzzy, screensaver
 from .remote import SwitchButton, TalkButton, is_reserved, key_label
 from .scenes import Bazarr, Moments, Scenes
+from .tvmaze import TVmaze
 from .voice.actions import VoiceActions
 from .voice.service import Voice
 from .state import Prefs, StateStore
@@ -261,7 +262,8 @@ class Daemon:
         self.scenes = Scenes(self.http, settings.state_dir / "dialogue", settings.llm_url, settings.llm_model,
                              Bazarr(self.http, settings.bazarr_url, settings.bazarr_key)
                              if settings.bazarr_url and settings.bazarr_key else None,
-                             moments=Moments(settings.state_dir / "moments.json"))
+                             moments=Moments(settings.state_dir / "moments.json"),
+                             tvmaze=TVmaze(self.http, settings.state_dir / "tvmaze") if settings.tvmaze else None)
         self.google_link: asyncio.Task | None = None
         self.park: TrailerPark | None = None  # Trailer Park, while it's on
         self.later = WatchLater(self.state)
