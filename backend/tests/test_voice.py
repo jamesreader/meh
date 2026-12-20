@@ -398,9 +398,10 @@ async def test_the_agents_own_notes_never_reach_the_screen():
     assert out["reply"] == agent.NOT_GOT and len(seen) == 2
 
 
-async def test_a_correction_sees_what_was_asked_just_before():
-    """"no, I said the dude that makes the sun": the agent is told what they asked a moment ago and
-    what MEH. did, so it redoes that (the same movie's scene) instead of searching for "Sun"."""
+async def test_the_agent_remembers_the_conversation():
+    """"no, I said the dude that makes the sun": the agent sees the turns before (what they said,
+    what it called and what came of it), so it redoes the scene instead of searching for "Sun".
+    Quick commands ("pause") are part of the conversation too."""
     handler, seen = llm_turns([("scene", {"title": "Superman", "scene": "in prison with the dude that makes the sign"})],
                               [("scene", {"title": "Superman", "scene": "in prison with the guy who makes the sun", "wrong": True})])
     acted = []
@@ -412,18 +413,70 @@ async def test_a_correction_sees_what_was_asked_just_before():
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
         v = Voice(http, "http://stt/v1", act, lambda e: asyncio.sleep(0), llm_url="http://llm/v1")
         await v.say("play superman from the scene where he's in prison with the dude that makes the sign")
-        assert "Just before" not in seen[0][-1]["content"]
+        assert len(seen[0]) == 2  # system, what they said
+        await v.say("pause")
         await v.say("no, I said the dude that makes the sun")
-        asked = seen[1][-1]["content"]
-        assert "Just before" in asked and "makes the sign" in asked and "Superman (2025) from 1:53:53." in asked
-        assert asked.index("Just before") < asked.index("They said: “no, I said")
-        assert "Correcting what they asked just before" in seen[1][0]["content"]
-        v._last = (v._last[0] - 1000, *v._last[1:])  # long ago: not a correction any more
-        handler2, seen2 = llm_turns([("control", {"command": "pause"})])
-    async with httpx.AsyncClient(transport=httpx.MockTransport(handler2)) as http:
-        v.http = http
-        await v.say("hold everything for a second")
-        assert "Just before" not in seen2[0][-1]["content"]
+        sent = seen[1]
+        assert [m["role"] for m in sent] == ["system", "user", "assistant", "tool", "assistant", "user", "assistant", "user"]
+        assert "makes the sign" in sent[1]["content"] and sent[2]["tool_calls"][0]["function"]["name"] == "scene"
+        assert "1:53:53" in sent[3]["content"] and sent[4]["content"] == "Superman (2025) from 1:53:53."
+        assert "pause" in sent[5]["content"] and sent[7]["content"].endswith("They said: “no, I said the dude that makes the sun”")
+        assert "This is a conversation" in sent[0]["content"]
+
+
+async def test_a_long_conversation_is_folded_into_a_summary():
+    handler, seen = llm_turns("Earlier they watched 300 and paused it.", [("control", {"command": "pause"})])
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+        c = agent.Conversation(compact_at=2000, keep_turns=2)
+        for n in range(6):
+            c.add([{"role": "user", "content": f"They said: “turn {n}” " + "x" * 400}, {"role": "assistant", "content": f"did {n}"}])
+        c.fold_later(http, "http://llm/v1", "default")
+        await c.settle()
+        assert c.summary == "Earlier they watched 300 and paused it." and len(c.turns) == 2
+        assert "turn 0" in seen[0][1]["content"] and "turn 4" not in seen[0][1]["content"]
+        msgs = c.messages("SYSTEM")
+        assert msgs[0]["content"] == "SYSTEM\n\nEarlier in this conversation: Earlier they watched 300 and paused it."
+        assert "turn 4" in msgs[1]["content"]
+        c.fold_later(http, "http://llm/v1", "default")  # under the mark now: nothing to do
+        assert c._folding.done() and len(seen) == 1
+
+    def down(req):
+        return httpx.Response(503)
+    async with httpx.AsyncClient(transport=httpx.MockTransport(down)) as http:
+        c = agent.Conversation(compact_at=1000, keep_turns=1)
+        for n in range(4):
+            c.add([{"role": "user", "content": f"It's 7 PM.\nThey said: “turn {n}” " + "y" * 400}, {"role": "assistant", "content": f"did {n}"}])
+        await c.fold(http, "http://llm/v1", "default")  # the LLM's down: one line a turn
+        assert "They said: “turn 0” " in c.summary and "→ did 2" in c.summary and len(c.turns) == 1
+
+
+def test_a_conversation_starts_over_after_a_quiet_while():
+    c = agent.Conversation(idle_s=60)
+    c.note("They said: “pause”", "Paused.")
+    assert len(c.messages("S")) == 3
+    c.last_at -= 61
+    assert c.messages("S") == [{"role": "system", "content": "S"}]
+
+
+async def test_a_step_that_failed_gets_another_go():
+    handler, seen = llm_turns([("play", {"title": "Superman Returns"})],
+                              [("find_titles", {"query": "superman"})],
+                              [("play", {"id": "33385"})])
+    played = []
+
+    async def act(i, heard):
+        played.append(i)
+        if i.get("title"):
+            return {"reply": "Couldn't find “Superman Returns”.", "go": {"name": "search"}}
+        return {"reply": "Playing Superman (2025).", "go": None}
+
+    async def look(name, args):
+        return [{"id": "33385", "title": "Superman", "year": 2025}]
+    act.look = look
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+        out = await agent.run(http, "http://llm/v1", "default", "play the new superman", act)
+    assert len(seen) == 3 and out["reply"] == "Playing Superman (2025)." and out["go"] is None
+    assert "Couldn't find" in seen[1][-1]["content"]
 
 
 async def test_when_the_llm_is_down_a_sentence_it_cant_place_says_so():

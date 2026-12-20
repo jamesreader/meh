@@ -8,13 +8,22 @@ themselves (each becomes an intent for VoiceActions, the one way MEH. plays, pau
 looking tools (find_titles, find_youtube) answer it with data, so it can choose ("a funny 90s
 movie we haven't seen"), and it goes round again. It ends with one short line for the bubble.
 
-Everyday commands ("pause", "louder") never get here: intent.quick matches them on the spot.
+It remembers the conversation (Conversation): every turn so far, what was said, what it did and
+what came of it, so "no, I said sun" or "now the next one" mean something. Long before that gets
+big, the older turns are folded into a short summary by the LLM, and the last few stay word for
+word. After two quiet hours it starts over.
+
+Everyday commands ("pause", "louder") never get here: intent.quick matches them on the spot, but
+they go into the conversation too.
 """
 
+import asyncio
+import contextlib
 import datetime as dt
 import json
 import logging
 import re
+import time
 from collections.abc import Awaitable, Callable
 from typing import Any
 
@@ -25,13 +34,19 @@ from ..youtube.trailers import CHANNELS as TRAILER_CHANNELS
 
 log = logging.getLogger(__name__)
 
-MAX_ROUNDS = 4
+MAX_ROUNDS = 6
+COMPACT_AT = 32_000  # characters of conversation (about 9k tokens; the model takes 262k): fold the old turns
+KEEP_TURNS = 4  # the last few turns stay word for word
+TOOL_KEPT = 1_500  # a finished turn's tool answers (title lists) kept this long
+IDLE_S = 2 * 3600  # this long without a word and the conversation starts over
 
 SYSTEM = """You are the voice of MEH., the TV media center in {household}'s living room: their Plex library of movies and shows, YouTube, and Radarr/Sonarr for getting what they don't have. Someone pressed the remote's mic and said something. It comes from speech-to-text, so fix obvious mishearings ("doon" is Dune; a word that makes no sense where it is may be one that sounds like it, "sign" for "sun"), and a word spelled out letter by letter is that word.
 Do what they asked with the tools: call as many as it takes, in the order it should happen. Use what's on now (below) for "this", "it", "the movie".
 - Named a title: play / open / get it by title (keep every part of it: sequel numbers, "Part Three", subtitles); a show's season and episode if said ("the next episode of X" is just play X: it picks up where they are). Never decide yourself that something isn't in their library: the tools know, so call them.
 - "play", "put on", "watch", "start" mean play it; "find", "show me", "pull up" mean open it.
-- Correcting what they asked just before (shown below when there was something: "no, I said...", "I meant...", "not that, the one where..."): do that same request again with the correction, never something new built from the corrected word alone. A scene: scene again with the same title, the corrected moment and wrong.
+- This is a conversation: what they said before and what you did are above, each with the time and what was on. "It", "that one", "the next one", "again" can mean what came up before.
+- Correcting what they asked just before ("no, I said...", "I meant...", "not that, the one where..."): do that same request again with the correction, never something new built from the corrected word alone. A scene: scene again with the same title, the corrected moment and wrong.
+- A step that didn't work ("Couldn't find..."): try another way if there is one (find_titles to look, a different title), or say so.
 - A moment in a movie or show ("from the scene where...", "the episode of The Office where..."): scene, with the movie's or show's title in title (left out only for what's playing now) and just the moment in scene. "That's the wrong scene" / "not that one": scene with wrong; "wrong episode": scene with wrong_episode. "This is the scene where..." about what's on now: remember_scene. A time ("from the 15 minute mark") is play with start_at_seconds instead.
 - Want something without naming it ("a funny 90s movie", "something scary we haven't seen", "that Jim Carrey movie about the TV show"): find_titles first, choose the best match for what they asked, then play it by its id. Don't ask back: choose.
 - Cozy background videos (fireplaces, rain and thunderstorms, snow, cozy jazz, Christmas ambience; the household's hand-picked lists): ambience with the mood.
@@ -141,19 +156,110 @@ def step_label(name: str, args: dict[str, Any]) -> str | None:
     }.get(name)
 
 
+FAILED = re.compile(r"^(couldn't|can't|that didn't|not sure|nothing|i don't|no )", re.I)
+COMPACT = """Below is a conversation between the household and their TV's voice assistant (MEH.), as messages and tool calls. Write a short summary for the assistant to carry on from: what they asked for and what MEH. did (titles with years, seasons and episodes, scene times, YouTube videos), what they corrected or didn't like, and what's on now. Plain sentences, under 120 words, oldest first. Only what happened."""
+
+
+class Conversation:
+    """The voice agent's memory: every turn's messages (what they said, its tool calls and their
+    answers, what it said back), with the older ones folded into a summary once it gets long."""
+
+    def __init__(self, compact_at: int = COMPACT_AT, keep_turns: int = KEEP_TURNS, idle_s: float = IDLE_S):
+        self.compact_at, self.keep_turns, self.idle_s = compact_at, keep_turns, idle_s
+        self.summary = ""
+        self.turns: list[list[dict[str, Any]]] = []
+        self.last_at = 0.0
+        self._folding: asyncio.Task | None = None
+
+    def messages(self, system: str) -> list[dict[str, Any]]:
+        """The system prompt (with the summary, when there is one) and every turn kept."""
+        if time.monotonic() - self.last_at > self.idle_s:
+            self.summary, self.turns = "", []
+        sys_msg = system + (f"\n\nEarlier in this conversation: {self.summary}" if self.summary else "")
+        return [{"role": "system", "content": sys_msg}] + [m for t in self.turns for m in t]
+
+    def add(self, turn: list[dict[str, Any]]) -> None:
+        """A finished turn; its long tool answers cut down (the summary says what came of them)."""
+        kept = []
+        for m in turn:
+            if m.get("role") == "tool" and len(m.get("content") or "") > TOOL_KEPT:
+                m = {**m, "content": m["content"][:TOOL_KEPT] + "…"}
+            kept.append(m)
+        self.turns.append(kept)
+        self.last_at = time.monotonic()
+
+    def note(self, said: str, reply: str) -> None:
+        """A turn done without the agent ("pause"): it still happened."""
+        self.add([{"role": "user", "content": said}, {"role": "assistant", "content": reply}])
+
+    def size(self) -> int:
+        return len(self.summary) + sum(len(json.dumps(m, ensure_ascii=False)) for t in self.turns for m in t)
+
+    def fold_later(self, http: httpx.AsyncClient, url: str, model: str) -> None:
+        """Past COMPACT_AT, fold the older turns into the summary, in the background."""
+        if self.size() > self.compact_at and len(self.turns) > self.keep_turns and not (self._folding and not self._folding.done()):
+            self._folding = asyncio.create_task(self.fold(http, url, model), name="voice-fold")
+
+    async def settle(self) -> None:
+        """Wait for a fold under way, so a turn sees the conversation as it'll be."""
+        if self._folding and not self._folding.done():
+            with contextlib.suppress(Exception):
+                await self._folding
+
+    async def fold(self, http: httpx.AsyncClient, url: str, model: str) -> None:
+        old, n = self.turns[:-self.keep_turns], len(self.turns) - self.keep_turns
+        if n <= 0:
+            return
+        lines = [f"(Summary so far: {self.summary})"] if self.summary else []
+        for m in (m for t in old for m in t):
+            if m.get("role") == "user":
+                lines.append(f"Them: {m.get('content')}")
+            elif m.get("role") == "assistant":
+                for c in m.get("tool_calls") or []:
+                    lines.append(f"MEH. called {c['function'].get('name')} {c['function'].get('arguments')}")
+                if m.get("content"):
+                    lines.append(f"MEH.: {m['content']}")
+            elif m.get("role") == "tool":
+                lines.append(f"  → {str(m.get('content'))[:400]}")
+        try:
+            msg = await chat(http, url, {"model": model, "temperature": 0, "max_tokens": 300, "messages": [
+                {"role": "system", "content": COMPACT}, {"role": "user", "content": "\n".join(lines)}]}, timeout=30)
+            summary = re.sub(r"<think>.*?(</think>|$)", "", msg.get("content") or "", flags=re.S | re.I).strip()
+        except Exception as e:
+            log.warning("voice agent: couldn't fold the conversation (%s); keeping just what was said", e)
+            summary = ""
+        if not summary:  # the LLM's down: what they said and what MEH. answered, one line a turn
+            gist = []
+            for t in old:
+                said = next((m["content"] for m in t if m.get("role") == "user"), "")
+                did = next((m["content"] for m in reversed(t) if m.get("role") == "assistant" and m.get("content")), "")
+                gist.append(f"{said.splitlines()[-1] if said else ''} → {did}")
+            summary = " ".join(filter(None, [self.summary, *gist]))[-3000:]
+        self.summary = summary
+        self.turns = self.turns[n:]
+        log.info("voice agent: folded %d turns into %d characters of summary", n, len(summary))
+
+
 async def run(http: httpx.AsyncClient, url: str, model: str, text: str, act: Act,
               context: str = "", hints: list[str] | None = None, household: str | None = None,
-              doing: Callable[[str], Awaitable[None]] | None = None, before: str = "") -> dict[str, Any]:
+              doing: Callable[[str], Awaitable[None]] | None = None,
+              convo: Conversation | None = None) -> dict[str, Any]:
     """Understand `text` and do it. {"reply", "go", "intent": {"action": "agent", "steps": [...]}}.
     Raises when the LLM can't be reached, so the caller can fall back to simple rules. `doing`:
-    told what each step is, for the screen. `before`: what they asked just before and what MEH.
-    did, so "no, I said sun" corrects it instead of starting something new."""
-    said = "\n\n".join(x for x in (context, before, f"They said: “{text}”") if x)
+    told what each step is, for the screen. `convo`: the conversation so far, which this turn joins."""
+    convo = convo if convo is not None else Conversation()
+    await convo.settle()
+    said = turn_text(text, context)
     if hints:
         said += ("\n(Titles in their library that sound close to what they said: " + "; ".join(hints)
                  + ". If one is clearly what they meant, use it exactly.)")
-    messages: list[dict[str, Any]] = [{"role": "system", "content": SYSTEM.format(household=household or "the household")},
-                                      {"role": "user", "content": said}]
+    messages = convo.messages(SYSTEM.format(household=household or "the household")) + [{"role": "user", "content": said}]
+    start = len(messages) - 1
+
+    def done(reply: str, final_said: bool = False) -> dict[str, Any]:
+        turn = messages[start:] + ([] if final_said else [{"role": "assistant", "content": reply}])
+        convo.add(turn)
+        return {"reply": reply, "go": go, "intent": {"action": "agent", "steps": steps}}
     tools = [{"type": "function", "function": t} for t in TOOLS]
     look = getattr(act, "look", None)
     steps: list[dict[str, Any]] = []
@@ -166,9 +272,9 @@ async def run(http: httpx.AsyncClient, url: str, model: str, text: str, act: Act
                                          "messages": messages}, timeout=20)
         except Exception:
             if not steps:
-                raise  # nothing done yet: the caller falls back to simple rules
+                raise  # nothing done yet: the caller falls back to simple rules (and notes the turn)
             log.warning("voice agent: the LLM stopped answering after %s", steps, exc_info=True)
-            return {"reply": " ".join(replies) or "That didn't work.", "go": go, "intent": {"action": "agent", "steps": steps}}
+            return done(" ".join(replies) or "That didn't work.")
         calls = msg.get("tool_calls") or []
         if not calls:
             reply = spoken(msg.get("content") or "")
@@ -177,10 +283,9 @@ async def run(http: httpx.AsyncClient, url: str, model: str, text: str, act: Act
                 log.info("voice agent: answered %r instead of acting; asking again", (msg.get("content") or "")[:200])
                 messages += [{"role": "assistant", "content": msg.get("content") or ""}, {"role": "user", "content": NUDGE}]
                 continue
-            return {"reply": reply or " ".join(replies) or (NOT_GOT if not steps else "Done."), "go": go,
-                    "intent": {"action": "agent", "steps": steps}}
+            return done(reply or " ".join(replies) or (NOT_GOT if not steps else "Done."))
         messages.append({"role": "assistant", "content": msg.get("content") or "", "tool_calls": calls})
-        looked = False
+        looked = failed = False
         for c in calls:
             name = c.get("function", {}).get("name", "")
             try:
@@ -205,16 +310,23 @@ async def run(http: httpx.AsyncClient, url: str, model: str, text: str, act: Act
                     out = {"reply": "That didn't work.", "go": None}
                 if out.get("reply"):
                     replies.append(out["reply"])
+                    failed = failed or bool(FAILED.match(out["reply"]))
                 go = out["go"] if out.get("go") else None if name in PLAYING else go
                 result = {"done": out.get("reply") or "done"}
             else:
                 result = {"error": f"no tool {name}"}
             messages.append({"role": "tool", "tool_call_id": c.get("id") or name,
                              "content": json.dumps(result, ensure_ascii=False)[:6000]})
-        if not looked:  # it only did things: what they did is the answer, no round trip to say so
-            return {"reply": " ".join(replies) or spoken(msg.get("content") or "") or "Done.", "go": go,
-                    "intent": {"action": "agent", "steps": steps}}
-    return {"reply": " ".join(replies) or "I couldn't work that out.", "go": go, "intent": {"action": "agent", "steps": steps}}
+        if not looked and not failed:  # it only did things, and they worked: that's the answer, no round trip to say so
+            return done(" ".join(replies) or spoken(msg.get("content") or "") or "Done.")
+        if failed:
+            replies = [r for r in replies if not FAILED.match(r)]  # it gets another go; its last word says how that went
+    return done(" ".join(replies) or "I couldn't work that out.")
+
+
+def turn_text(text: str, context: str = "") -> str:
+    """What a turn's user message says: when, what was on, and what they said."""
+    return f"{context}\nThey said: “{text}”" if context else f"They said: “{text}”"
 
 
 def now_line(now: dt.datetime | None = None) -> str:

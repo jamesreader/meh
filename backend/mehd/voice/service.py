@@ -22,7 +22,6 @@ log = logging.getLogger(__name__)
 
 TAP_S = 0.4  # a press shorter than this is a tap: keep listening until the speaking stops
 MIN_SPEECH_S = 0.3
-LAST_S = 180.0  # what they asked this recently can be corrected ("no, I said sun")
 DOWN = "The assistant isn't answering right now, so only simple commands work. Try again in a minute."
 
 Act = Callable[[dict[str, Any], str], Awaitable[dict[str, Any]]]
@@ -45,7 +44,7 @@ class Voice:
         self.utterance: Utterance | None = None
         self._task: asyncio.Task | None = None
         self._pressed_at = 0.0
-        self._last: tuple[float, str, str] | None = None  # when, what they said, what MEH. did
+        self.convo = agent.Conversation()  # what's been said and done, for the agent
 
     @property
     def available(self) -> bool:
@@ -139,19 +138,11 @@ class Voice:
             return out
         return await self.say(text)
 
-    def _before(self) -> str:
-        """The last thing they asked, if it was just now, for the agent to correct."""
-        if self._last is None or time.monotonic() - self._last[0] > LAST_S:
-            return ""
-        at, text, reply = self._last
-        return (f"Just before ({round(time.monotonic() - at)} seconds ago) they said: “{text}”. "
-                f"MEH. did: {reply}")
-
     async def say(self, text: str) -> dict[str, Any]:
         """Act on words (from speech-to-text, or typed for a test)."""
         out = await self._say(text)
-        if out.get("reply"):
-            self._last = (time.monotonic(), text, out["reply"])
+        if self.llm_url:
+            self.convo.fold_later(self.http, self.llm_url, self.llm_model)
         return out
 
     async def _say(self, text: str) -> dict[str, Any]:
@@ -171,7 +162,7 @@ class Voice:
                 done = await agent.run(self.http, self.llm_url, self.llm_model, text, self.act,
                                        context_for() if context_for else "",
                                        await hints_for(text) if hints_for else [], self.household, doing,
-                                       self._before())
+                                       self.convo)
             except Exception as e:
                 log.warning("voice: the LLM didn't answer (%s); using simple rules", e)
                 down = True
@@ -194,6 +185,9 @@ class Voice:
             if down and str(done.get("reply") or "").startswith("Couldn't find"):
                 done = {"reply": DOWN, "go": None}  # the simple rules took the whole sentence for a title
         log.info("voice: %r -> %s -> %s (%.2fs)", text, meant, done.get("reply"), time.monotonic() - t0)
+        if done.get("reply"):  # done without the agent: still part of the conversation
+            context_for = getattr(self.act, "context", None)
+            self.convo.note(agent.turn_text(text, context_for() if context_for else ""), done["reply"])
         out = {"type": "voice", "state": "done", "heard": text, "intent": meant, **done}
         await self._tell(out)
         return out
