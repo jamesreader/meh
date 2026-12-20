@@ -5,8 +5,9 @@ Runs only on the box that can read Plex's files (the media host), and only with
 MEH_SUBTITLE_FILES=1 there. For each episode and movie with an English (or unlabelled) text
 subtitle built in and no text subtitle file beside it, ffmpeg copies the track to "<name>.en.srt",
 one file at a time at low priority, and Plex is asked to look at the item again. Shows first, then
-movies, the ones watched most lately first. It waits while Plex is streaming anything, and stops a
-copy that's under way when streaming starts (both read the same disks). What's done or failed is kept in
+movies, the ones watched most lately first. Both read the same disks, so it waits while Plex is
+streaming anything (and stops a copy under way when streaming starts), and an MKV is read at
+50 MB/s at most: a MEH. box playing straight from Plex doesn't show up as a Plex stream. What's done or failed is kept in
 state/subtitle-files.json; the library is looked over again every 6 hours for new arrivals.
 """
 from __future__ import annotations
@@ -28,8 +29,9 @@ log = logging.getLogger(__name__)
 AGAIN_S = 6 * 3600
 BUSY_WAIT_S = 300
 WATCH_S = 30
-COPY_TIMEOUT_S = 20 * 60
 MIN_CUES = 20
+RATE = 50 * 1024 * 1024  # bytes a second read from an MKV, leaving room for a 4K stream from the same disks
+CHUNK = 4 * 1024 * 1024
 
 
 def built_in(meta: dict[str, Any]) -> list[tuple[str, int]]:
@@ -55,8 +57,8 @@ def beside(video: str) -> Path:
 
 
 class SubtitleFiles:
-    def __init__(self, d: Any, state_path: Path, ffmpeg: str = "ffmpeg"):
-        self.d, self.path, self.ffmpeg = d, state_path, ffmpeg
+    def __init__(self, d: Any, state_path: Path, ffmpeg: str = "ffmpeg", rate: float = RATE):
+        self.d, self.path, self.ffmpeg, self.rate = d, state_path, ffmpeg, rate
         self.done: dict[str, str] = {}  # video file -> what happened ("copied", "failed: ...")
         self.now: str | None = None
         self.pending = 0
@@ -113,10 +115,34 @@ class SubtitleFiles:
         return keys
 
     async def _streaming(self) -> bool:
+        """Plex is streaming to some app, or this box is playing something."""
+        session = getattr(self.d, "session", None)
+        if session is not None and not getattr(session, "ended", True):
+            return True
         with contextlib.suppress(Exception):
             mc = await self.d.server._get("/status/sessions")
             return int(mc.get("size") or 0) > 0
         return False
+
+    @staticmethod
+    async def _feed(video: str, stdin: asyncio.StreamWriter, rate: float) -> None:
+        """The file into ffmpeg at `rate` bytes a second at most."""
+        started, sent = time.monotonic(), 0
+        f = await asyncio.to_thread(open, video, "rb")
+        try:
+            while chunk := await asyncio.to_thread(f.read, CHUNK):
+                stdin.write(chunk)
+                await stdin.drain()
+                sent += len(chunk)
+                ahead = sent / rate - (time.monotonic() - started)
+                if ahead > 0:
+                    await asyncio.sleep(ahead)
+        except (BrokenPipeError, ConnectionResetError):
+            pass  # ffmpeg stopped reading (it failed, or was stopped)
+        finally:
+            f.close()
+            with contextlib.suppress(Exception):
+                stdin.close()
 
     async def pass_once(self) -> int:
         """One look over the library; returns how many files were written."""
@@ -161,35 +187,44 @@ class SubtitleFiles:
         tmp = self.path.parent / "subtitle-copy.srt"
         tmp.parent.mkdir(parents=True, exist_ok=True)
         tmp.unlink(missing_ok=True)
-        cmd = [self.ffmpeg, "-nostdin", "-v", "error", "-y", "-threads", "1", "-i", video,
+        limit = 3600.0
+        # An MKV can be read front to back from a pipe, so it's fed at a capped rate; anything else
+        # (an MP4 may keep its index at the end) is read by ffmpeg itself.
+        piped = video.lower().endswith(".mkv")
+        cmd = [self.ffmpeg, "-v", "error", "-y", "-threads", "1", *(["-i", "pipe:0"] if piped else ["-nostdin", "-i", video]),
                "-map", f"0:{index}", "-c:s", "srt", str(tmp)]
         if shutil.which("ionice"):
             cmd = ["ionice", "-c3", *cmd]
         if shutil.which("nice"):
             cmd = ["nice", "-n", "15", *cmd]
         proc = await asyncio.create_subprocess_exec(*cmd, stdout=asyncio.subprocess.DEVNULL,
-                                                    stderr=asyncio.subprocess.PIPE)
+                                                    stderr=asyncio.subprocess.PIPE,
+                                                    stdin=asyncio.subprocess.PIPE if piped else asyncio.subprocess.DEVNULL)
+        feeder = asyncio.ensure_future(self._feed(video, proc.stdin, self.rate)) if piped and proc.stdin else None
+        with contextlib.suppress(OSError):
+            limit = os.path.getsize(video) / self.rate * 2 + 300
         started = time.monotonic()
         waiter = asyncio.ensure_future(proc.wait())
         try:
             while True:
                 done, _ = await asyncio.wait({waiter}, timeout=WATCH_S)
-                if not done:
-                    if await self._streaming():
-                        proc.kill()
-                        await proc.wait()
-                        return "busy"
-                    if time.monotonic() - started > COPY_TIMEOUT_S:
-                        proc.kill()
-                        await proc.wait()
-                        return "failed: took too long"
-                else:
+                if done:
                     break
+                if await self._streaming():
+                    return "busy"
+                if time.monotonic() - started > limit:
+                    return "failed: took too long"
         finally:
             if proc.returncode is None:
                 proc.kill()
                 with contextlib.suppress(Exception):
                     await proc.wait()
+            if feeder:
+                feeder.cancel()
+                with contextlib.suppress(asyncio.CancelledError, Exception):
+                    await feeder
+            if proc.returncode != 0:
+                tmp.unlink(missing_ok=True)
         err = (await proc.stderr.read()).decode(errors="replace").strip() if proc.stderr else ""
         if proc.returncode != 0:
             tmp.unlink(missing_ok=True)

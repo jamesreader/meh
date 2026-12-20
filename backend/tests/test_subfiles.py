@@ -110,3 +110,25 @@ async def test_a_copy_stops_when_plex_starts_streaming(tmp_path, monkeypatch):
     sf = SubtitleFiles(D(server), tmp_path / "s.json", ffmpeg=fake_ffmpeg(tmp_path, sleep=5))
     assert await sf.copy(str(v), 2) == "busy"
     assert not beside(str(v)).exists()
+
+
+async def test_an_mkv_is_fed_no_faster_than_the_cap(tmp_path):
+    import time
+
+    v = tmp_path / "v.mkv"
+    v.write_bytes(b"x" * 1_000_000)
+    got = bytearray()
+
+    class Writer:
+        def write(self, b):
+            got.extend(b)
+
+        async def drain(self):
+            pass
+
+        def close(self):
+            pass
+
+    t = time.monotonic()
+    await SubtitleFiles._feed(str(v), Writer(), rate=2_000_000)
+    assert len(got) == 1_000_000 and time.monotonic() - t >= 0.45
