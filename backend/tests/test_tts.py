@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import json
 import stat
 
@@ -69,3 +70,33 @@ async def test_the_voice_reply_is_spoken_and_a_press_stops_it():
     v._task = asyncio.get_running_loop().create_future()  # still busy: press only hushes
     await v.press()
     assert hushed == [1]
+
+
+async def test_a_voice_clip_is_sent_with_every_reply_and_dropped_if_the_server_cant_clone(tmp_path):
+    (tmp_path / "voice.wav").write_bytes(b"RIFFref")
+    (tmp_path / "voice.txt").write_text("Hi, I'm the voice of your media center.\n")
+    asked = []
+
+    def clones(req):
+        asked.append(json.loads(req.content))
+        return httpx.Response(200, content=b"RIFFwav")
+    async with httpx.AsyncClient(transport=httpx.MockTransport(clones)) as http:
+        sp = Speaker(http, "http://tts/v1", voice=tmp_path / "voice.wav")
+        await sp.audio("Paused.")
+        await sp.audio("Turning it up.")
+    assert [a["speaker_ref_text"] for a in asked] == ["Hi, I'm the voice of your media center."] * 2
+    assert all(base64.b64decode(a["speaker_ref_b64"]) == b"RIFFref" for a in asked)
+
+    asked.clear()
+
+    def cant(req):
+        body = json.loads(req.content)
+        asked.append(body)
+        if "speaker_ref_b64" in body:
+            return httpx.Response(400, json={"error": {"message": 'this model has no voice encoder, "speaker_ref" cannot be used'}})
+        return httpx.Response(200, content=b"RIFFwav")
+    async with httpx.AsyncClient(transport=httpx.MockTransport(cant)) as http:
+        sp = Speaker(http, "http://tts/v1", voice=tmp_path / "voice.wav")
+        assert await sp.audio("Paused.") == b"RIFFwav"
+        await sp.audio("Again.")
+    assert ["speaker_ref_b64" in a for a in asked] == [True, False, False]

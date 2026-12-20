@@ -280,7 +280,8 @@ class Daemon:
         self.pad = PadRemote(self._pad_gate, self._pad_switch, self._pad_connected)
         self.switch_button = SwitchButton(self.flip, self._learned, settings.remote_name,
                                           **({"listener_factory": listener_factory} if listener_factory else {}))
-        self.speaker = Speaker(self.http, settings.tts_url, settings.tts_model, settings.tts_style) if settings.tts_url else None
+        self.speaker = Speaker(self.http, settings.tts_url, settings.tts_model, settings.tts_style,
+                               voice=settings.tts_voice) if settings.tts_url else None
         self.voice = Voice(self.http, settings.stt_url, VoiceActions(self), self.events.broadcast,
                            llm_url=settings.llm_url, llm_model=settings.llm_model, mic=settings.voice_mic,
                            household=settings.voice_household, speak=self.speak, hush=self.hush)

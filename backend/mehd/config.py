@@ -48,6 +48,7 @@ class Settings:
     tts_url: str | None = None  # spoken replies: OpenAI-style /v1 with /audio/speech (Drama 3 on the home LLM box)
     tts_model: str = "drama-3"
     tts_style: str = ""  # a stage direction before each reply, for Drama 3 ("[calm female voice]")
+    tts_voice: Path | None = None  # a clip to clone the voice from, with its transcript beside it as .txt
     voice_household: str | None = None  # who lives with the TV, for the voice agent ("Sam and Alex"); kept off the repo
     # Radarr/Sonarr webhooks: a second listener (e.g. 0.0.0.0:8766) that serves only the webhook,
     # and only to requests carrying the token. Without a token it doesn't start.
@@ -97,4 +98,5 @@ class Settings:
             tts_url=os.environ.get("MEH_TTS_URL") or None,
             tts_model=os.environ.get("MEH_TTS_MODEL") or "drama-3",
             tts_style=os.environ.get("MEH_TTS_STYLE") or "",
+            tts_voice=Path(os.environ["MEH_TTS_VOICE"]).expanduser() if os.environ.get("MEH_TTS_VOICE") else None,
         )

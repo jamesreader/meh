@@ -8,6 +8,7 @@ reply is on screen anyway.
 from __future__ import annotations
 
 import asyncio
+import base64
 import contextlib
 import logging
 import re
@@ -20,7 +21,9 @@ import httpx
 
 log = logging.getLogger(__name__)
 
-SEED = 4242  # the same voice each time (Drama 3 picks one at random without a reference clip)
+SEED = 4242
+# Without a reference clip Drama 3 makes up a new voice for each reply, whatever the direction and
+# seed (the text changes the draw). With one (VOICE.wav, and what it says in VOICE.txt) it clones it.
 FRAMES_PER_CHAR = 2.5  # n_predict: Drama 3 stops at 512 frames (~23 s) unless told more; ~1 frame per 46 ms
 
 
@@ -35,10 +38,16 @@ def speakable(reply: str) -> str:
 
 class Speaker:
     def __init__(self, http: httpx.AsyncClient, url: str, model: str = "drama-3", style: str = "",
-                 player: str = "pw-play"):
+                 player: str = "pw-play", voice: Path | None = None):
         self.http, self.url, self.model, self.style, self.player = http, url.rstrip("/"), model, style, player
         self._task: asyncio.Task | None = None
         self._proc: asyncio.subprocess.Process | None = None
+        self._voice: tuple[str, str] | None = None  # (wav as base64, its transcript)
+        if voice and voice.is_file() and voice.with_suffix(".txt").is_file():
+            self._voice = (base64.b64encode(voice.read_bytes()).decode(),
+                           voice.with_suffix(".txt").read_text().strip())
+        elif voice:
+            log.warning("speak: no voice clip at %s (and its .txt), each reply gets its own voice", voice)
 
     @property
     def available(self) -> bool:
@@ -46,9 +55,16 @@ class Speaker:
 
     async def audio(self, text: str) -> bytes:
         said = f"{self.style} {text}".strip() if self.style else text
-        r = await self.http.post(f"{self.url}/audio/speech", timeout=60, json={
-            "model": self.model, "input": said, "response_format": "wav", "seed": SEED,
-            "n_predict": min(3500, int(len(said) * FRAMES_PER_CHAR) + 200)})
+        body = {"model": self.model, "input": said, "response_format": "wav", "seed": SEED,
+                "n_predict": min(3500, int(len(said) * FRAMES_PER_CHAR) + 200)}
+        if self._voice:
+            body["speaker_ref_b64"], body["speaker_ref_text"] = self._voice
+        r = await self.http.post(f"{self.url}/audio/speech", timeout=60, json=body)
+        if r.status_code == 400 and self._voice and "speaker_ref" in r.text:
+            # this server can't clone (an mmproj without the speaker encoder): speak without it
+            log.warning("speak: the TTS server can't use the voice clip, speaking without it: %s", r.text[:200])
+            self._voice = None
+            return await self.audio(text)
         r.raise_for_status()
         return r.content
 
