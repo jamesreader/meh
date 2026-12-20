@@ -132,3 +132,16 @@ async def test_an_mkv_is_fed_no_faster_than_the_cap(tmp_path):
     t = time.monotonic()
     await SubtitleFiles._feed(str(v), Writer(), rate=2_000_000)
     assert len(got) == 1_000_000 and time.monotonic() - t >= 0.45
+
+
+async def test_a_copy_cut_short_by_a_restart_is_tried_again(tmp_path):
+    v = tmp_path / "v.mkv"
+    v.write_bytes(b"x")
+    script = tmp_path / "ffmpeg"
+    script.write_text("#!/bin/sh\nexit 255\n")
+    script.chmod(script.stat().st_mode | stat.S_IEXEC)
+    state = tmp_path / "s.json"
+    state.write_text(json.dumps({"/a.mkv": "failed: ffmpeg 255: ", "/b.mkv": "copied", "/c.mkv": "failed: hardly any lines"}))
+    sf = SubtitleFiles(D(Server({})), state, ffmpeg=str(script))
+    assert sf.done == {"/b.mkv": "copied", "/c.mkv": "failed: hardly any lines"}
+    assert await sf.copy(str(v), 2) == "busy"

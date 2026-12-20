@@ -30,6 +30,7 @@ AGAIN_S = 6 * 3600
 BUSY_WAIT_S = 300
 WATCH_S = 30
 MIN_CUES = 20
+STOPPED = "failed: ffmpeg 255"  # what a copy cut short by a restart was once kept as
 RATE = 50 * 1024 * 1024  # bytes a second read from an MKV, leaving room for a 4K stream from the same disks
 CHUNK = 4 * 1024 * 1024
 
@@ -64,7 +65,8 @@ class SubtitleFiles:
         self.pending = 0
         self._task: asyncio.Task | None = None
         with contextlib.suppress(OSError, ValueError):
-            self.done = json.loads(self.path.read_text())
+            # a copy cut short by a restart isn't a failure: it's tried again
+            self.done = {k: v for k, v in json.loads(self.path.read_text()).items() if not v.startswith(STOPPED)}
 
     def start(self) -> None:
         if shutil.which(self.ffmpeg):
@@ -226,8 +228,9 @@ class SubtitleFiles:
             if proc.returncode != 0:
                 tmp.unlink(missing_ok=True)
         err = (await proc.stderr.read()).decode(errors="replace").strip() if proc.stderr else ""
+        if proc.returncode == 255 or (proc.returncode or 0) < 0:
+            return "busy"  # stopped by a signal (mehd restarting): tried again on the next pass
         if proc.returncode != 0:
-            tmp.unlink(missing_ok=True)
             return f"failed: ffmpeg {proc.returncode}: {err[-200:]}"
         try:
             text = tmp.read_text(encoding="utf-8", errors="replace")
