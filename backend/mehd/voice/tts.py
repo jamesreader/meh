@@ -27,7 +27,10 @@ SEED = 4242
 # Without a reference clip Drama 3 makes up a new voice for each reply, whatever the direction and
 # seed (the text changes the draw). With one (VOICE.wav, and what it says in VOICE.txt) it clones it.
 FRAMES_PER_CHAR = 2.5  # n_predict: Drama 3 stops at 512 frames (~23 s) unless told more; ~1 frame per 46 ms
-PIECE_CHARS = 300  # a long reply is said in pieces of whole sentences, about this long
+# A long reply is said in pieces of whole sentences, about this long. Drama 3 makes one piece at a time
+# at 1.1-2.4x the length of its speech (daedalus, 2026-12-20), so each piece waits that much longer than
+# the last one takes to play: short pieces make that a pause between sentences, not a long silence.
+PIECE_CHARS = 180
 
 
 def pieces(text: str, most: int = PIECE_CHARS) -> list[str]:

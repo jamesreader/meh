@@ -69,7 +69,7 @@ async def test_a_long_reply_plays_piece_after_piece_with_one_duck(tmp_path):
         sp = Speaker(http, "http://tts/v1", player=str(script))
         sp.say("Paul's family takes over Arrakis. " * 30, duck)
         await sp._task
-    assert len(asked) == 4 and log.read_text().split() == ["RIFF1", "RIFF2", "RIFF3", "RIFF4"]
+    assert len(asked) == 6 and log.read_text().split() == [f"RIFF{n}" for n in range(1, 7)]
     assert ducks == [True, False]
 
 
