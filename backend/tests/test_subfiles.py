@@ -1,3 +1,4 @@
+import asyncio
 import json
 import os
 import stat
@@ -152,3 +153,13 @@ async def test_streaming_is_seen_in_plex_reading_and_held_a_while(tmp_path, monk
     assert await sf._streaming()  # a player reads ahead in bursts: still streaming for a while
     sf._seen_streaming -= subfiles.HOLD_S
     assert not await sf._streaming()
+
+
+async def test_a_look_soon_after_the_last_compares_with_it_instead_of_waiting(tmp_path, monkeypatch):
+    monkeypatch.setattr(subfiles, "SAMPLE_S", 0.2)
+    sf = SubtitleFiles(D(Server({})), tmp_path / "s.json", reads=lambda: {"9:4": 0})
+    assert not await sf._streaming()  # first look: waits SAMPLE_S
+    await asyncio.sleep(0.25)
+    t = asyncio.get_running_loop().time()
+    assert not await sf._streaming()
+    assert asyncio.get_running_loop().time() - t < 0.1  # compared with the last look, no wait

@@ -94,6 +94,7 @@ class SubtitleFiles:
     def __init__(self, d: Any, state_path: Path, ffmpeg: str = "ffmpeg", reads: Any = plex_reads):
         self.d, self.path, self.ffmpeg, self.reads = d, state_path, ffmpeg, reads
         self._seen_streaming = -HOLD_S
+        self._last_look: tuple[dict[str, int] | None, float] = (None, 0.0)  # Plex's reads when last looked
         self.done: dict[str, str] = {}  # video file -> what happened ("copied", "failed: ...")
         self.now: str | None = None
         self.pending = 0
@@ -155,11 +156,15 @@ class SubtitleFiles:
         session = getattr(self.d, "session", None)
         if session is not None and not getattr(session, "ended", True) and not getattr(session, "paused", False):
             return True
-        before = self.reads()
-        if before is not None:  # Plex runs here: watch it read
-            await asyncio.sleep(SAMPLE_S)
-            after = self.reads() or {}
+        after = self.reads()
+        if after is not None:  # Plex runs here: watch it read, against the last look if that was a while ago
+            before, at = self._last_look
+            if before is None or not SAMPLE_S <= time.monotonic() - at <= HOLD_S:
+                before = after
+                await asyncio.sleep(SAMPLE_S)
+                after = self.reads() or {}
             now = time.monotonic()
+            self._last_look = (after, now)
             if moving(before, after):
                 self._seen_streaming = now
             return now - self._seen_streaming < HOLD_S
