@@ -278,7 +278,7 @@ function Shell() {
           {toast && <div className="toast">{toast}</div>}
           <LoadingOverlay taglines={taglines} />
           <VoiceBubble />
-          <Screensaver enabled={settings.screensaver && !away} minutes={settings.screensaver_minutes} ready={boot === "ready"} />
+          <Screensaver enabled={settings.screensaver && !away} minutes={settings.screensaver_minutes} ready={boot === "ready"} opens={settings.screensaver_opens === true} />
         </div>
        </GamesContext.Provider>
       </MenuContext.Provider>

@@ -225,6 +225,7 @@ export function Settings({ sections, settings, onChange, server, toast }: Props)
   const toggleAnimations = async () => onChange(await api.patchSettings({ animations: !settings.animations }));
   const nextHeld = async () => onChange(await api.patchSettings({ held_pace: cycle(HELD, settings.held_pace ?? "steady") }));
   const toggleSaver = async () => onChange(await api.patchSettings({ screensaver: !settings.screensaver }));
+  const toggleSaverOpens = async () => onChange(await api.patchSettings({ screensaver_opens: !settings.screensaver_opens }));
   const nextWait = async () => onChange(await api.patchSettings({ screensaver_minutes: next(SAVER_WAITS, settings.screensaver_minutes) }));
   const nextSleep = async () => onChange(await api.patchSettings({ tv_sleep_minutes: next(SLEEPS, settings.tv_sleep_minutes ?? 0) }));
   const nextDim = async () => onChange(await api.patchSettings({ night_dim: cycle(DIM, settings.night_dim ?? "off") }));
@@ -262,13 +263,16 @@ export function Settings({ sections, settings, onChange, server, toast }: Props)
           <section className="setting">
             <div className="setting-text">
               <h2>Screensaver <span className="setting-now">{settings.screensaver ? `After ${settings.screensaver_minutes} min` : "Off"}</span></h2>
-              <p>Backdrops from your library, mostly new and unwatched, after {settings.screensaver_minutes} minutes with no button pressed, or paused that long. Never while something plays. Any button wakes it; OK opens the title on screen. By voice: “start the screensaver”.</p>
+              <p>Backdrops from your library, mostly new and unwatched, after {settings.screensaver_minutes} minutes with no button pressed, or paused that long. Never while something plays. Any button wakes it; with “OK opens” on, OK opens the title on screen instead. By voice: “start the screensaver”.</p>
             </div>
             <div className="setting-actions">
               <Button focusKey="set:saver" icon={settings.screensaver ? "on" : "off"} onPress={toggleSaver} className={`toggle${settings.screensaver ? " on" : ""}`}>
                 {settings.screensaver ? "On" : "Off"}
               </Button>
               <Button focusKey="set:saverwait" icon="clock" onPress={nextWait}>{settings.screensaver_minutes} min</Button>
+              <Button focusKey="set:saveropens" icon={settings.screensaver_opens ? "on" : "off"} onPress={toggleSaverOpens} className={`toggle${settings.screensaver_opens ? " on" : ""}`}>
+                {settings.screensaver_opens ? "OK opens" : "OK only wakes"}
+              </Button>
               <Button focusKey="set:saverpreview" icon="image" onPress={startScreensaver}>Preview now</Button>
             </div>
           </section>

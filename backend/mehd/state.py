@@ -57,6 +57,9 @@ class Prefs:
         "youtube_autoplay": True,  # the next video in the row starts when one ends (James, 2026-12-19)
         "screensaver": True,  # backdrops from the library after a while with no key pressed (or paused that long)
         "screensaver_minutes": 5,
+        # OK on the screensaver opens the title it shows; off, every button only wakes it (Kara didn't
+        # like being sent off to a title page: James, 2026-12-20)
+        "screensaver_opens": False,
         "animations": True,  # focus moves slide, focus rings ease (James, 2026-12-16); off: they jump
         # a held arrow's pace: one steady pace (James: "consistent instead of accelerating (or make
         # it an option better yet)"), or speeding up the longer it's held

@@ -31,11 +31,11 @@ type PlayState = { state: "none" | "playing" | "paused"; since: number };
 
 /**
  * Backdrops from the library after a while with no key pressed on any screen, or with a video
- * paused that long (Plex's way); never while something plays. The first press only wakes it,
- * except OK, which opens the title on screen. Under it, everything stays as it was: the same
+ * paused that long (Plex's way); never while something plays. The first press only wakes it (with
+ * `opens`, OK opens the title on screen instead). Under it, everything stays as it was: the same
  * focus, a paused film still paused at the same spot.
  */
-export function Screensaver({ enabled, minutes, ready }: { enabled: boolean; minutes: number; ready: boolean }) {
+export function Screensaver({ enabled, minutes, ready, opens = false }: { enabled: boolean; minutes: number; ready: boolean; opens?: boolean }) {
   const nav = useNav();
   const [on, setOn] = useState(false);
   const play = useRef<PlayState>({ state: "none", since: Date.now() });
@@ -67,14 +67,14 @@ export function Screensaver({ enabled, minutes, ready }: { enabled: boolean; min
     return () => clearInterval(t);
   }, [enabled, ready, on, minutes]);
 
-  // Up: the next press wakes it. OK opens the title on screen.
+  // Up: the next press wakes it. With `opens`, OK opens the title on screen.
   useEffect(() => {
     setSaverUp(on); // mehd: a deploy may go ahead now
     if (!on) return;
     onWake((key) => {
       setOn(false);
       const s = current.current;
-      if (key === "Enter" && s) nav.push({ name: "title", id: s.id });
+      if (opens && key === "Enter" && s) nav.push({ name: "title", id: s.id });
     });
     // once it has faded in, the page under it stops being drawn (light on the GPU)
     const t = window.setTimeout(() => document.documentElement.classList.add("ss-up"), FADE_IN_MS + 200);
@@ -83,7 +83,7 @@ export function Screensaver({ enabled, minutes, ready }: { enabled: boolean; min
       window.clearTimeout(t);
       document.documentElement.classList.remove("ss-up");
     };
-  }, [on, nav]);
+  }, [on, nav, opens]);
 
   useDaemonEvents((e) => {
     if (e.type === "playback") {

@@ -62,6 +62,9 @@ def test_screensaver_endpoint_and_settings(tmp_path, plex_transport):
         s = c.patch("/api/settings", json={"screensaver": False, "screensaver_minutes": 10}).json()
         assert s["screensaver"] is False and s["screensaver_minutes"] == 10
         assert c.patch("/api/settings", json={"screensaver_minutes": 0}).status_code == 422
+        # OK only wakes it, unless they turn "OK opens" on (Kara didn't like being sent to a title page)
+        assert s["screensaver_opens"] is False
+        assert c.patch("/api/settings", json={"screensaver_opens": True}).json()["screensaver_opens"] is True
 
 
 def test_start_the_screensaver_by_voice():

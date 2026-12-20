@@ -463,6 +463,7 @@ export interface Settings {
   youtube_autoplay?: boolean; // the next video in the row starts when one ends
   screensaver: boolean;
   screensaver_minutes: number;
+  screensaver_opens?: boolean; // OK on the screensaver opens the title it shows (else it only wakes it)
   animations: boolean;
   held_pace: HeldPace;
   switch: { key: number | null; label: string | null; learning: boolean };
@@ -494,7 +495,7 @@ export type NightDim = "off" | "22:00" | "23:00" | "00:00" | "01:00";
 export type Passthrough = "off" | "dd" | "ddp";
 export type HeldPace = "slow" | "steady" | "quick" | "speedup";
 export type Channels = "auto" | "stereo" | "5.1" | "7.1";
-export type SettingsPatch = Partial<Pick<Settings, "taglines" | "menu" | "match_frame_rate" | "audio_passthrough" | "audio_channels" | "sponsorblock" | "youtube_autoplay" | "screensaver" | "screensaver_minutes" | "animations" | "held_pace">> & {
+export type SettingsPatch = Partial<Pick<Settings, "taglines" | "menu" | "match_frame_rate" | "audio_passthrough" | "audio_channels" | "sponsorblock" | "youtube_autoplay" | "screensaver" | "screensaver_minutes" | "screensaver_opens" | "animations" | "held_pace">> & {
   switch_key?: number | null;
   games?: boolean;
   pad_remote?: boolean;

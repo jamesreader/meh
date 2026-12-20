@@ -181,6 +181,7 @@ class SettingsPatch(BaseModel):
     youtube_autoplay: bool | None = None
     screensaver: bool | None = None
     screensaver_minutes: int | None = Field(None, ge=1, le=120)
+    screensaver_opens: bool | None = None
     animations: bool | None = None
     held_pace: Literal["slow", "steady", "quick", "speedup"] | None = None
     games: bool | None = None
@@ -1823,6 +1824,7 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
             "youtube_autoplay": prefs["youtube_autoplay"],
             "screensaver": prefs["screensaver"],
             "screensaver_minutes": prefs["screensaver_minutes"],
+            "screensaver_opens": prefs["screensaver_opens"],
             "animations": prefs["animations"],
             "held_pace": prefs["held_pace"],
             "switch": {"key": key, "label": key_label(key), "learning": d.switch_button.learning},
@@ -1964,7 +1966,7 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
         if "taglines" in values and values["taglines"] is not None:
             d.prefs.update(taglines=values["taglines"])
         for k in ("menu", "match_frame_rate", "audio_passthrough", "audio_channels", "sponsorblock", "youtube_autoplay",
-                  "screensaver", "screensaver_minutes", "animations", "held_pace", "tv_sleep_minutes", "night_dim"):
+                  "screensaver", "screensaver_minutes", "screensaver_opens", "animations", "held_pace", "tv_sleep_minutes", "night_dim"):
             if values.get(k) is not None:
                 d.prefs.update(**{k: values[k]})
         if values.get("spoken_replies") is not None:
