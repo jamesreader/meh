@@ -2,9 +2,12 @@
 
 import asyncio
 import json
+import shutil
+import subprocess
 from pathlib import Path
 
 import httpx
+import pytest
 
 from mehd.voice import agent
 from mehd.voice.knowledge import Knowledge, best_paragraphs, lines_before
@@ -127,3 +130,21 @@ def test_the_agent_has_the_question_tools():
     assert {"about", "on_screen", "look_up"} <= agent.LOOKING
     assert agent.spoken("They're Lex's guards, and the man in the cell is Metamorpho.") is not None
     assert agent.spoken("They want to rewind to the battle.") is None
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+async def test_where_mpv_cant_screenshot_the_frame_comes_from_the_file(tmp_path):
+    video = tmp_path / "v.mkv"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=1920x1080:rate=24:duration=3",
+                    str(video)], check=True)
+
+    class Refuses(Mpv):
+        async def command(self, *a, timeout=5):
+            raise RuntimeError("error running command")
+
+        async def get(self, name):
+            return {"path": str(video), "time-pos": 1.5}[name]
+    d = D()
+    d.mpv = Refuses()
+    jpeg = await Knowledge(d).frame()
+    assert jpeg and jpeg[:2] == b"\xff\xd8"

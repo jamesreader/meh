@@ -187,28 +187,51 @@ class Knowledge:
         return answer or "Couldn't tell who that is."
 
     async def frame(self) -> bytes | None:
-        """The video's current picture (no subtitles or menus), as a JPEG at most FRAME_WIDTH wide."""
+        """The video's current picture (no subtitles or menus), as a JPEG at most FRAME_WIDTH wide.
+        mpv's own screenshot where it works; where it doesn't (the TV's native player draws through
+        libmpv and refuses), ffmpeg pulls the same second from the same file or stream (~1 s)."""
+        if not shutil.which("ffmpeg"):
+            return None
         with tempfile.TemporaryDirectory(prefix="meh-frame-") as tmp:
             raw, small = Path(tmp) / "frame.jpg", Path(tmp) / "small.jpg"
+            if await self._screenshot(raw):
+                src = ["-i", str(raw)]
+            else:
+                try:
+                    path, at = await self.d.mpv.get("path"), await self.d.mpv.get("time-pos")
+                except Exception as e:
+                    log.warning("knowledge: nothing to grab a frame from: %s", e)
+                    return None
+                if not path or at is None:
+                    return None
+                src = ["-ss", f"{float(at):.3f}", "-i", str(path), "-frames:v", "1"]
+            proc = await asyncio.create_subprocess_exec(
+                "ffmpeg", "-nostdin", "-v", "error", "-y", *src,
+                "-vf", f"scale='min({FRAME_WIDTH},iw)':-2", "-q:v", "4", str(small),
+                stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE)
             try:
-                await self.d.mpv.command("screenshot-to-file", str(raw), "video", timeout=10)
-            except Exception as e:
-                log.warning("knowledge: no screenshot: %s", e)
+                _, err = await asyncio.wait_for(proc.communicate(), 30)
+            except TimeoutError:
+                proc.kill()
+                log.warning("knowledge: grabbing the frame took too long")
                 return None
-            for _ in range(20):  # mpv writes it in the background
-                if raw.exists() and raw.stat().st_size:
-                    break
-                await asyncio.sleep(0.1)
-            if not raw.exists():
+            if (not small.exists() or not small.stat().st_size) and src[1] == str(raw):
+                return raw.read_bytes()  # mpv's own picture, just not made smaller
+            if not small.exists() or not small.stat().st_size:
+                log.warning("knowledge: no frame: %s", (err or b"").decode(errors="replace")[-200:])
                 return None
-            if shutil.which("ffmpeg"):
-                proc = await asyncio.create_subprocess_exec(
-                    "ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(raw),
-                    "-vf", f"scale='min({FRAME_WIDTH},iw)':-2", "-q:v", "4", str(small),
-                    stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
-                await proc.wait()
-            return (small if small.exists() else raw).read_bytes()
+            return small.read_bytes()
 
+    async def _screenshot(self, out: Path) -> bool:
+        try:
+            await self.d.mpv.command("screenshot-to-file", str(out), "video", timeout=10)
+        except Exception:
+            return False
+        for _ in range(20):  # mpv writes it in the background
+            if out.exists() and out.stat().st_size:
+                return True
+            await asyncio.sleep(0.1)
+        return False
 
 def best_paragraphs(text: str, query: str, chars: int) -> str:
     """The article's opening plus the paragraphs sharing the most words with the query, in order."""
