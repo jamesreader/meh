@@ -190,11 +190,12 @@ class Knowledge:
         """The video's current picture (no subtitles or menus), as a JPEG at most FRAME_WIDTH wide.
         mpv's own screenshot where it works; where it doesn't (the TV's native player draws through
         libmpv and refuses), ffmpeg pulls the same second from the same file or stream (~1 s)."""
-        if not shutil.which("ffmpeg"):
-            return None
         with tempfile.TemporaryDirectory(prefix="meh-frame-") as tmp:
             raw, small = Path(tmp) / "frame.jpg", Path(tmp) / "small.jpg"
-            if await self._screenshot(raw):
+            shot = await self._screenshot(raw)
+            if not shutil.which("ffmpeg"):
+                return raw.read_bytes() if shot else None
+            if shot:
                 src = ["-i", str(raw)]
             else:
                 try:
