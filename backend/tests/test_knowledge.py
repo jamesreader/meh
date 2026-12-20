@@ -148,3 +148,56 @@ async def test_where_mpv_cant_screenshot_the_frame_comes_from_the_file(tmp_path)
     d.mpv = Refuses()
     jpeg = await Knowledge(d).frame()
     assert jpeg and jpeg[:2] == b"\xff\xd8"
+
+
+async def test_the_story_so_far_stops_at_now_and_the_whole_story_is_kept(tmp_path):
+    """James, 2026-12-20: "at the end I still want to know what the fuck happened"."""
+    asked = []
+
+    def handler(req):
+        body = json.loads(req.content)
+        asked.append(body)
+        return httpx.Response(200, json={"choices": [{"message": {"role": "assistant",
+                                                                  "content": "<think>hmm</think>**Clark** loses a fight.\n\nThen he wins."}}]})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+        d = D(http)
+        d.scenes.cache_dir = tmp_path
+        k = Knowledge(d)
+        out = await k.story({}, "http://llm/v1", "default")  # an hour in: so far, nothing after now
+        assert out == {"story": "Clark loses a fight. Then he wins."}
+        ask = asked[-1]["messages"][-1]["content"]
+        assert "kind of like a sun" in ask and "later line" not in ask and "up to now (1:10:45)" in ask
+        assert "Anthony Carrigan as Metamorpho" in ask and asked[-1]["chat_template_kwargs"] == {"enable_thinking": True}
+        assert not list(tmp_path.iterdir())  # so far changes as it plays: not kept
+
+        out = await k.story({"scope": "all"}, "http://llm/v1", "default")
+        assert "later line" in asked[-1]["messages"][-1]["content"] and "how it ends" in asked[-1]["messages"][-1]["content"]
+        assert await k.story({"title": "superman", "scope": "all"}, "http://llm/v1", "default") == out
+        assert len(asked) == 2  # the whole story, kept: the second time is instant
+
+        d.session.position_ms = 7500_000  # the credits: "what happened" is all of it
+        assert await k.story({}, "http://llm/v1", "default") == out and len(asked) == 2
+
+
+async def test_the_agent_gives_the_story_as_it_is(monkeypatch):
+    from mehd.voice.actions import VoiceActions
+
+    told = "Clark loses a fight to the Hammer of Boravia. " * 12
+
+    async def look(name, args):
+        assert (name, args) == ("story", {"scope": "all"})
+        return {"story": told}
+
+    act = VoiceActions(type("D", (), {"session": None})())
+    act.look = look
+    turns = [[("story", {"scope": "all"})]]
+
+    def handler(req):
+        t = turns.pop(0)
+        calls = [{"id": "c0", "type": "function", "function": {"name": n, "arguments": json.dumps(a)}} for n, a in t]
+        return httpx.Response(200, json={"choices": [{"message": {"role": "assistant", "content": "", "tool_calls": calls}}]})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+        out = await agent.run(http, "http://llm/v1", "default", "what the hell happened in that movie", act, "")
+    assert out["reply"] == told and not turns  # the story, word for word, with no round trip to repeat it

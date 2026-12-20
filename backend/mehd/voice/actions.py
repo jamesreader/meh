@@ -117,6 +117,9 @@ class VoiceActions:
         if name == "on_screen":
             settings = getattr(self.d, "settings", None)
             return {"answer": await self.knowledge.on_screen(settings.llm_url, settings.llm_model, str(a.get("question") or ""))}
+        if name == "story":
+            settings = getattr(self.d, "settings", None)
+            return await self.knowledge.story(a, settings.llm_url, settings.llm_model)
         return {"error": f"no tool {name}"}
 
     async def _find_titles(self, a: dict[str, Any]) -> Any:

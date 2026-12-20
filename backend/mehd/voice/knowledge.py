@@ -8,6 +8,9 @@ for instance) is in the cast"). The voice agent's looking tools for that, one pl
   song?).
 - on_screen: the picture on the TV right now, looked at by the vision model together with the
   cast list and the lines just said, to tell who's there.
+- story: what happened, told from the whole dialogue (James, 2026-12-20: "sometimes I put a movie
+  on and I don't pay attention to it, and at the end I still want to know what the fuck
+  happened"): the whole story, or only so far in what's playing.
 """
 
 from __future__ import annotations
@@ -24,6 +27,8 @@ from typing import Any
 import httpx
 
 from ..llm import chat
+from ..scenes import part_id
+from .resolve import up_next
 
 log = logging.getLogger(__name__)
 
@@ -35,6 +40,26 @@ FRAME_WIDTH = 1280
 WIKI = "https://en.wikipedia.org/w/api.php"
 WIKI_CHARS = 4000
 UA = {"User-Agent": "MEH. home media center (https://github.com/jamesreader/meh)"}
+STORY_CHARS = 160_000  # a feature's whole dialogue is ~40-80k characters
+STORY_MARK_S = 300.0  # a time mark every five minutes, for the order and the pace of it
+STORY_END = 0.9  # past this much of what's playing (the end, the credits), "what happened" is all of it
+
+STORY = """{what}, {runtime} long.
+Who plays whom: {cast}
+What the library says it's about: {summary}
+
+Below is its dialogue from the subtitles{upto}, with the time every five minutes.
+
+They had it on without really paying attention, and want to know what happened. {ask} {careful}
+Tell it the way you'd tell a friend on the couch: plain spoken sentences, no lists, headings, markdown or quotes from the dialogue. Use the characters' names. Go by the dialogue: the summary is only to get your bearings. Where the dialogue leaves something unclear, say what it points to rather than making it up.
+
+{dialogue}"""
+STORY_ALL = ("Tell the whole story, start to finish, including how it ends and where that leaves the main characters, "
+             "in 5 to 7 short sentences (about 150 words).")
+STORY_SO_FAR = ("Tell the story so far, up to where they are now ({at}), in 4 to 6 short sentences (about 120 words). "
+                "Nothing after that: don't say or guess what comes next.")
+STORY_CAREFUL = ("Only say what the dialogue shows happening: who dies, who is captured, who betrays whom only when "
+                 "the dialogue makes it plain.")
 
 ON_SCREEN = """This is the picture on the TV right now: {what}, at {at}.
 Who plays whom: {cast}
@@ -54,6 +79,22 @@ def cast_of(meta: dict[str, Any], limit: int = CAST_MAX) -> list[str]:
     """Who plays whom ("Anthony Carrigan as Metamorpho"), everyone the library lists."""
     return [f"{r['tag']} as {r['role']}" if r.get("role") else r["tag"]
             for r in (meta.get("Role") or [])[:limit] if r.get("tag")]
+
+
+def story_dialogue(cues: list[tuple[float, str]], until: float | None = None) -> str:
+    """The dialogue to tell a story from: every line up to `until`, with the time every five minutes."""
+    out, mark, size = [], -1, 0
+    for t, words in cues:
+        if until is not None and t > until:
+            break
+        if int(t // STORY_MARK_S) != mark:
+            mark = int(t // STORY_MARK_S)
+            out.append(f"[{clock(t)}]")
+        size += len(words) + 1
+        if size > STORY_CHARS:
+            break
+        out.append(words)
+    return "\n".join(out)
 
 
 def lines_before(cues: list[tuple[float, str]], at_s: float, span_s: float, chars: int) -> str:
@@ -95,21 +136,37 @@ class Knowledge:
             log.info("knowledge: no dialogue for %s: %s", rk, e)
             return []
 
-    async def about(self, a: dict[str, Any]) -> dict[str, Any]:
-        """A title (by id, else what's playing): what the library knows, and for what's playing,
-        where they are and what's been said lately."""
+    async def _title(self, a: dict[str, Any]) -> str:
+        """The library item asked about: by id, else by title (a show's season and episode too, else
+        its episode that's playing), else what's playing. "" if none."""
         s = self._playing()
+        playing = str(s.rating_key) if s is not None and (s.item or {}).get("source") != "youtube" else ""
         rk = str(a.get("id") or "")
-        if not rk and s is not None:
-            if (s.item or {}).get("source") == "youtube":
-                it = s.item or {}
-                return {"youtube_video": it.get("title"), "channel": it.get("channel"),
-                        "about": (it.get("summary") or it.get("description") or "")[:1500]}
-            rk = str(s.rating_key)
-        if not rk and a.get("title"):
+        if not rk and a.get("title") and self.d.server is not None:
             res = await self.d.server.search(str(a["title"]), 5)
             hits = [x for h in res.get("hubs", []) if h["id"] in ("movie", "show") for x in h["items"]]
-            rk = str(hits[0]["id"]) if hits else ""
+            if hits and hits[0].get("type") == "show":
+                show = str(hits[0]["id"])
+                if a.get("season") is not None and a.get("episode") is not None:
+                    ep = up_next(await self.d.server.all_leaves(show), a.get("season"), a.get("episode"))
+                    rk = str(ep["ratingKey"]) if ep else show
+                elif playing and str((s.item or {}).get("grandparent_id") or "") == show:
+                    rk = playing
+                else:
+                    rk = show
+            elif hits:
+                rk = str(hits[0]["id"])
+        return rk or playing
+
+    async def about(self, a: dict[str, Any]) -> dict[str, Any]:
+        """A title (by id or title, else what's playing): what the library knows, and for what's
+        playing, where they are and what's been said lately."""
+        s = self._playing()
+        if not a.get("id") and not a.get("title") and s is not None and (s.item or {}).get("source") == "youtube":
+            it = s.item or {}
+            return {"youtube_video": it.get("title"), "channel": it.get("channel"),
+                    "about": (it.get("summary") or it.get("description") or "")[:1500]}
+        rk = await self._title(a)
         if not rk or self.d.server is None:
             return {"error": "nothing playing, and no title to look up"}
         meta = await self._meta(rk)
@@ -139,6 +196,63 @@ class Knowledge:
         if cues and s is not None:
             out["dialogue_last_ten_minutes"] = lines_before(cues, s.position_ms / 1000, DIALOGUE_S, DIALOGUE_CHARS)
         return {k: v for k, v in out.items() if v}
+
+    async def story(self, a: dict[str, Any], llm_url: str, model: str) -> dict[str, Any]:
+        """What happened in a movie or episode (by id or title, else what's playing), told by the LLM
+        from its whole dialogue. scope "so_far": only up to where they are in what's playing; "all":
+        the whole story. Left out: so far, unless they're at the end of it (or it isn't playing).
+        The whole story is kept, so asking again is instant."""
+        s = self._playing()
+        if not a.get("id") and not a.get("title") and s is not None and (s.item or {}).get("source") == "youtube":
+            return {"error": "that's a YouTube video: there's no dialogue to tell its story from"}
+        rk = await self._title(a)
+        if not rk or self.d.server is None:
+            return {"error": "nothing playing, and no title to tell the story of"}
+        meta = await self._meta(rk)
+        if not meta:
+            return {"error": "the library doesn't have that"}
+        if meta.get("type") == "show":
+            return {"error": f"which episode of {meta.get('title')}? Say the season and episode"}
+        here = s is not None and str(s.rating_key) == rk
+        at = s.position_ms / 1000 if here else None
+        scope = a.get("scope") or ("so_far" if here and s.position_ms < STORY_END * (s.duration_ms or 1) else "all")
+        so_far = scope == "so_far" and here
+        cache = self._story_cache(rk, meta)
+        if not so_far and cache is not None and cache.exists():
+            return {"story": cache.read_text()}
+        cues = await self._dialogue(rk)
+        if not cues:
+            return {"error": "it has no subtitles to tell the story from"}
+        what = (f"{meta.get('grandparentTitle')} season {meta.get('parentIndex')} episode {meta.get('index')}, “{meta.get('title')}”"
+                if meta.get("grandparentTitle") else f"The movie {meta.get('title')}" + (f" ({meta['year']})" if meta.get("year") else ""))
+        ask = STORY.format(
+            what=what, runtime=clock((meta.get("duration") or 0) / 1000 or cues[-1][0]),
+            cast="; ".join(cast_of(meta)) or "(not known)",
+            summary=" ".join(x for x in (meta.get("show_summary"), meta.get("summary")) if x) or "(none)",
+            upto=f", up to now ({clock(at)})" if so_far else "",
+            ask=STORY_SO_FAR.format(at=clock(at)) if so_far else STORY_ALL, careful=STORY_CAREFUL,
+            dialogue=story_dialogue(cues, at if so_far else None))
+        # thinking first: with it, Dune's story came out tighter and with fewer things that never happened
+        # (16 s against 12 s without, from 36k characters of dialogue)
+        msg = await chat(self.d.http, llm_url, {
+            "model": model, "temperature": 0, "max_tokens": 6000, "chat_template_kwargs": {"enable_thinking": True},
+            "messages": [{"role": "system", "content": "You retell movies and TV episodes from their dialogue."},
+                         {"role": "user", "content": ask}]}, timeout=180)
+        told = re.sub(r"<think>.*?(</think>|$)", "", msg.get("content") or "", flags=re.S | re.I)
+        told = re.sub(r"[*_#`]+", "", told)
+        told = re.sub(r"\s*\n+\s*", " ", told).strip()
+        if not told:
+            return {"error": "couldn't put the story together"}
+        if not so_far and cache is not None:
+            cache.parent.mkdir(parents=True, exist_ok=True)
+            cache.write_text(told)
+        log.info("knowledge: told the story of %s (%s, %d characters of dialogue)", what, "so far" if so_far else "all",
+                 len(ask))
+        return {"story": told}
+
+    def _story_cache(self, rk: str, meta: dict[str, Any]) -> Path | None:
+        scenes = getattr(self.d, "scenes", None)
+        return scenes.cache_dir / f"{rk}-{part_id(meta)}-story.txt" if scenes is not None else None
 
     async def look_up(self, query: str) -> dict[str, Any]:
         """Wikipedia: the best article for `query`, cut to the paragraphs that match it best."""

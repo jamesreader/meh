@@ -204,7 +204,7 @@ function find(id: string): MediaItem | undefined {
 
 let settings: Settings = {
   taglines: true, menu: "top", subtitle_languages: ["en"], match_frame_rate: false, audio_passthrough: "off",
-  audio_channels: "auto", sponsorblock: "button", screensaver: true, screensaver_minutes: 5, animations: true, held_pace: "steady",
+  audio_channels: "auto", sponsorblock: "button", screensaver: true, screensaver_minutes: 5, screensaver_opens: false, animations: true, held_pace: "steady",
   switch: { key: null, label: null, learning: false }, games: { enabled: true, installed: true, installing: null },
   pad: { enabled: true, connected: ["Xbox Wireless Controller"] }, tv_sleep_minutes: 60, night_dim: "00:00",
   spoken_replies: { enabled: false, available: true },
@@ -400,6 +400,20 @@ function demoListen(said = "search for dune") {
     if (n >= 18) {
       clearInterval(t);
       dispatchEvent({ type: "voice", state: "thinking", heard: said });
+      if (/happened/.test(said)) { // the whole story: a long answer, up as long as it takes to say
+        setTimeout(() => run === voiceRun && dispatchEvent({ type: "voice", state: "thinking", heard: said, doing: "Reading the whole thing…" }), 600);
+        setTimeout(() => {
+          if (run !== voiceRun) return;
+          dispatchEvent({ type: "voice", state: "done", heard: said, go: null, reply:
+            "The Emperor hands House Atreides the desert planet Arrakis, and Paul keeps dreaming of the desert and of a girl " +
+            "among its people. On Arrakis their doctor, Yueh, is forced to lower the shields, and the Harkonnens and the " +
+            "Emperor's soldiers overrun them in one night: Duke Leto is killed and Duncan dies holding off the soldiers so " +
+            "Paul and Jessica can get away. They ride out a storm into the deep desert, where the Fremen find them. A Fremen " +
+            "named Jamis challenges Paul to a fight to the death, Paul wins, and Stilgar takes them in. Paul decides his road " +
+            "leads into the desert, with the Fremen." });
+        }, 5000);
+        return;
+      }
       if (/scene/.test(said)) { // a slow one: the steps it goes through, as the box shows them
         const steps = ["Finding the scene in Christmas Vacation…", "Reading Christmas Vacation (1989)…", "Getting its subtitles first…"];
         steps.forEach((doing, i) => setTimeout(() => {
@@ -863,6 +877,7 @@ export const demoApi: Api = {
       ...(patch.youtube_autoplay !== undefined ? { youtube_autoplay: patch.youtube_autoplay } : {}),
       ...(patch.screensaver !== undefined ? { screensaver: patch.screensaver } : {}),
       ...(patch.screensaver_minutes !== undefined ? { screensaver_minutes: patch.screensaver_minutes } : {}),
+      ...(patch.screensaver_opens !== undefined ? { screensaver_opens: patch.screensaver_opens } : {}),
       ...(patch.animations !== undefined ? { animations: patch.animations } : {}),
       ...(patch.held_pace !== undefined ? { held_pace: patch.held_pace } : {}),
       ...(patch.switch_key !== undefined ? { switch: { key: patch.switch_key, label: patch.switch_key ? "Home page" : null, learning: false } } : {}),

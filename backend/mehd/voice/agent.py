@@ -55,6 +55,7 @@ Do what they asked with the tools: call as many as it takes, in the order it sho
 - get never downloads by itself: it opens the title's page with Get It one press away.
 - search only puts results on screen for them to browse. To play something, play it (by title, or find_titles then its id): don't search first.
 - A question about what's on or any title ("who's that guy?", "what did he just say?", "is this based on a true story?", "what else has she been in?"): look first (on_screen for who's on screen right now; about for the cast, details and what was said; look_up for anything else), then answer from what you found. Never say you don't know without looking: about first, then look_up if that doesn't say. Don't tell them what happens later in what's playing unless they ask for that.
+- What happened in a movie or episode ("what the hell happened?", "catch me up", "how did it end?", "what's the story of Dune?"): story (scope so_far for up to now in what's playing, all for the whole thing including the end), then give the story it tells as your answer, as it is: the one answer that can be long.
 - Not something the TV can do: do nothing and say so.
 When you're done, answer for the TV's speech bubble: one short sentence for what you did, up to three for the answer to a question (name a few titles when that's the answer). They can't answer back, so never ask a question. No markdown, no lists."""
 
@@ -112,12 +113,16 @@ TOOLS: list[dict[str, Any]] = [
      "parameters": {"type": "object", "properties": {"id": {"type": "string"}, "title": {"type": "string"}}}},
     {"name": "on_screen", "description": "Look at the TV's picture right now: who's on screen (by the cast list and the lines just said), or their question about the picture. For \"who's that?\", \"who's the guy in the hat?\", \"what is that thing?\". What it says is the only word on what's on screen.",
      "parameters": {"type": "object", "properties": {"question": {"type": "string", "description": "their question about the picture, as they asked it"}}}},
+    {"name": "story", "description": "Tell what happened in a movie or TV episode, from its whole dialogue (no id or title: what's playing). scope so_far: up to where they are in what's playing, no spoilers; all: the whole story and how it ends. Left out: so far, unless they're at the end. Takes 15-20 seconds.",
+     "parameters": {"type": "object", "properties": {"id": {"type": "string"}, "title": {"type": "string"},
+                                                     "season": {"type": "integer"}, "episode": {"type": "integer"},
+                                                     "scope": {"type": "string", "enum": ["so_far", "all"]}}}},
     {"name": "look_up", "description": "Look something up on Wikipedia: what the library doesn't know (a true story? where it was filmed? the song? an actor's other films?).",
      "parameters": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]}},
     {"name": "trailers", "description": "Trailer Park: a run of movie trailers.",
      "parameters": {"type": "object", "properties": {"channel": {"type": "string", "enum": [c["id"] for c in TRAILER_CHANNELS]}}}},
 ]
-LOOKING = {"find_titles", "find_youtube", "about", "on_screen", "look_up"}
+LOOKING = {"find_titles", "find_youtube", "about", "on_screen", "look_up", "story"}
 PLAYING = {"play", "scene", "youtube", "ambience", "trailers"}  # once something plays, the screen stays on it
 
 
@@ -161,6 +166,7 @@ def step_label(name: str, args: dict[str, Any]) -> str | None:
         "about": "Looking it up…",
         "on_screen": "Looking at the screen…",
         "look_up": "Checking Wikipedia…",
+        "story": f"Reading the whole of {title}…" if title else "Reading the whole thing…",
         "play": f"Starting {title}…" if title else "Starting it…",
         "open": f"Opening {title}…" if title else None,
         "scene": f"Finding the scene in {title}…" if title else "Finding the scene…",
@@ -272,7 +278,11 @@ async def run(http: httpx.AsyncClient, url: str, model: str, text: str, act: Act
     messages = convo.messages(SYSTEM.format(household=household or "the household")) + [{"role": "user", "content": said}]
     start = len(messages) - 1
 
+    told: list[str] = []  # a story it was asked for: the answer, as it is (the agent would cut it down)
+
     def done(reply: str, final_said: bool = False) -> dict[str, Any]:
+        if told and told[-1] not in reply:
+            reply = told[-1]
         turn = messages[start:] + ([] if final_said else [{"role": "assistant", "content": reply}])
         convo.add(turn)
         return {"reply": reply, "go": go, "intent": {"action": "agent", "steps": steps}}
@@ -319,6 +329,8 @@ async def run(http: httpx.AsyncClient, url: str, model: str, text: str, act: Act
                 except Exception as e:
                     log.warning("voice agent: %s failed: %s", name, e)
                     result = {"error": "that didn't work"}
+                if name == "story" and isinstance(result, dict) and result.get("story"):
+                    told.append(result["story"])
             elif any(t["name"] == name for t in TOOLS):
                 try:
                     out = await act(intent_for(name, args), text)
@@ -336,6 +348,8 @@ async def run(http: httpx.AsyncClient, url: str, model: str, text: str, act: Act
                              "content": json.dumps(result, ensure_ascii=False)[:TOOL_MAX]})
         if not looked and not failed:  # it only did things, and they worked: that's the answer, no round trip to say so
             return done(" ".join(replies) or spoken(msg.get("content") or "") or "Done.")
+        if told and all(c.get("function", {}).get("name") == "story" for c in calls):
+            return done(told[-1])  # the story was all they asked for: it's the answer, no round trip to repeat it
         if failed:
             replies = [r for r in replies if not FAILED.match(r)]  # it gets another go; its last word says how that went
     return done(" ".join(replies) or "I couldn't work that out.")
