@@ -123,7 +123,7 @@ def merged(feeds: dict[str, list[dict[str, Any]]], limit: int, max_age_days: flo
 
 # His channels' feeds read for Subscriptions; rows for favourite channels (most watched first,
 # posting within the month, with enough to fill a row); rows for his playlists
-SUB_FEEDS, FAV_ROWS, FAV_RECENT_DAYS, FAV_MIN, PLAYLIST_ROWS = 40, 4, 30, 4, 6
+SUB_FEEDS, FAV_ROWS, FAV_RECENT_DAYS, FAV_MIN, PLAYLIST_ROWS = 40, 8, 30, 4, 6
 
 
 async def channel_rows(google: Any, feeds: ChannelFeeds, channels: list[dict[str, Any]],

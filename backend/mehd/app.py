@@ -56,6 +56,7 @@ from .windows import Switcher
 from .youtube import (TRAILER_CHANNELS, GoogleAccount, NotSignedIn, ParkThumbs, TrailerPark, WatchLater, YouTube,
                       YouTubeSession, is_trailer)
 from .youtube.lists import Lists
+from .youtube.discover import CLIP_MIN_S, Discover
 from .youtube.posted import Posted
 from .youtube.queue import RowQueue
 from .youtube.rss import ChannelFeeds, channel_rows
@@ -268,6 +269,7 @@ class Daemon:
         self.google = GoogleAccount(self.http, settings.google_client_id, settings.google_client_secret,
                                     load=lambda: self.state.get("google"), save=lambda t: self.state.update(google=t))
         self.channel_feeds = ChannelFeeds(self.http)
+        self.discover = Discover(self.http, self.google, self.channel_feeds.no_shorts)
         self.yt_lists = Lists(stars=settings.state_dir / "youtube-stars.json")
         self.posted = Posted(settings.state_dir / "youtube-posted.json", self.google.posted, lambda: self.google.signed_in)
         self.scenes = Scenes(self.http, settings.state_dir / "dialogue", settings.llm_url, settings.llm_model,
@@ -1255,13 +1257,19 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
         async def cookie_feeds() -> list[dict[str, Any]]:
             if not d.youtube.signed_in:
                 return []
-            names = [("home", "Recommended"), ("subscriptions", "Subscriptions"), ("later", "Watch later"), ("history", "History")]
-            got = await asyncio.gather(*(d.youtube.feed(n, 30) for n, _ in names), return_exceptions=True)
+            # Recommended: his home feed is mostly Shorts, so three pages of it for one row without
+            names = [("home", "Recommended", 90), ("subscriptions", "Subscriptions", 30), ("later", "Watch later", 30),
+                     ("history", "History", 30)]
+            got = await asyncio.gather(*(d.youtube.feed(n, k) for n, _, k in names), return_exceptions=True)
             out = []
-            for (n, title), items in zip(names, got):
+            for (n, title, _), items in zip(names, got):
                 if isinstance(items, BaseException):
                     log.warning("YouTube %s feed failed: %s", n, items)
-                elif items:
+                    continue
+                if n == "home":
+                    items = [dict(v) for v in items if not 0 < v["duration_ms"] < CLIP_MIN_S * 1000]
+                    items = (await d.channel_feeds.no_shorts(items))[:40]
+                if items:
                     out.append({"id": f"yt.{n}", "title": title, "items": items})
             if not out:
                 log.warning("YouTube: none of his feeds came back; the cookies may have gone stale "
@@ -1294,6 +1302,8 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
             rows, new = await slow
         if any(r["id"] == "yt.subscriptions" for r in rows):  # the cookie Subscriptions came back: it's better
             mine = [r for r in mine if r["id"] != "yt.subs"]
+        history = next((r for r in rows if r["id"] == "yt.history"), None)
+        rows = [r for r in rows if r is not history]
         rows += mine
         if isinstance(new, BaseException):
             log.warning("YouTube new trailers failed: %s", new)
@@ -1302,9 +1312,18 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
         saved = d.later.items()
         if saved:
             rows.insert(1 if rows else 0, {"id": "yt.meh-later", "title": "Saved for later", "items": saved})
+        # "Because you watched" and "Popular in" rows go under his own feeds, before his channels'
+        listed = d.yt_lists.rows("youtube")
+        shown = {v["id"] for r in rows + listed for v in r["items"]}
+        later = next((r["items"] for r in rows if r["id"] == "yt.later"), [])
+        more = await d.discover.rows(history["items"] if history else [], later, shown)
+        at = next((i for i, r in enumerate(rows) if r["id"].startswith(("yt.ch.", "yt.pl.", "yt.trailers"))), len(rows))
+        rows[at:at] = more
+        if history:  # what he's watched goes last
+            rows.append(history)
         # the hand-picked lists come second, under his first row (2026-12-19)
         at = 1 if rows else 0
-        rows[at:at] = d.yt_lists.rows("youtube")
+        rows[at:at] = listed
         d.spawn(d.park_thumbs.warm(), "park-thumbs")  # the tiles' pictures, found while he looks
         park = [{"id": c["id"], "title": c["title"], "thumb": f"/api/youtube/park/{c['id']}/thumb"} for c in TRAILER_CHANNELS]
         await d.posted.fill(*(r["items"] for r in rows))

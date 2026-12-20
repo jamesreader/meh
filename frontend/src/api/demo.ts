@@ -523,6 +523,11 @@ export const demoApi: Api = {
       ...(savedForLater.length ? [{ id: "yt.meh-later", title: "Saved for later", items: savedForLater }] : []),
       ...(yt.signed_in ? [
         { id: "yt.subs", title: "Subscriptions", items: [...VIDEOS].reverse() },
+        // as mehd's: YouTube's up-next for what he watched, and what's popular by category
+        { id: "yt.because.demo1", title: `Because you watched ${VIDEOS[0].title}`, items: VIDEOS.slice(3).concat(VIDEOS.slice(0, 2)) },
+        { id: "yt.popular.28", title: "Popular in science & tech", items: [...VIDEOS].reverse().slice(1) },
+        { id: "yt.because.demo2", title: `More like ${VIDEOS[1].title}`, items: VIDEOS.slice(1, 6) },
+        { id: "yt.popular.20", title: "Popular in gaming", items: VIDEOS.slice(2, 8) },
         { id: "yt.ch.UCdemo1", title: "Studio Notes", items: VIDEOS.slice(2) },
         { id: "yt.ch.UCdemo2", title: "Edge Lab", items: VIDEOS.slice(0, 6) },
         { id: "yt.pl.PLdemo00001", title: "Knife sharpening", items: VIDEOS.slice(1, 7) },
