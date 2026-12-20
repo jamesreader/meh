@@ -10,6 +10,11 @@ wakes the TV to the box's input.
 
 Raw evdev and uinput, like remote.py: no new dependencies. Steam's own virtual pads (uinput, under
 /devices/virtual/input) are left alone, or every press would come twice.
+
+A voice remote's air mouse is read the same way (James, 2026-12-19: "handle mouse mode"). With its
+air mouse on, the W3 sends OK and Back as the left and right mouse buttons, which MEH. never saw, and
+the pointer wandered over the screen. Its mouse node is taken (grabbed) so the pointer stays put, and
+its clicks are OK and Back.
 """
 
 import asyncio
@@ -31,6 +36,7 @@ BTN_SOUTH, BTN_EAST, BTN_NORTH, BTN_WEST = 0x130, 0x131, 0x133, 0x134
 BTN_TL, BTN_TR, BTN_SELECT, BTN_START, BTN_MODE = 0x136, 0x137, 0x13A, 0x13B, 0x13C
 KEY_ESC, KEY_ENTER, KEY_UP, KEY_LEFT, KEY_RIGHT, KEY_DOWN, KEY_PLAYPAUSE = 1, 28, 103, 105, 106, 108, 164
 KEY_PAGEUP, KEY_PAGEDOWN, KEY_SLASH = 104, 109, 53
+BTN_LEFT, BTN_RIGHT = 0x110, 0x111
 
 # controller button -> remote key
 # the shoulder buttons: the menu's previous and next tab (James, 2026-12-18: "use the shoulder buttons
@@ -40,6 +46,9 @@ KEY_PAGEUP, KEY_PAGEDOWN, KEY_SLASH = 104, 109, 53
 BUTTONS = {BTN_SOUTH: KEY_ENTER, BTN_EAST: KEY_ESC, BTN_START: KEY_PLAYPAUSE, BTN_TL: KEY_PAGEUP, BTN_TR: KEY_PAGEDOWN,
            BTN_WEST: KEY_SLASH}
 SWITCH = BTN_MODE  # the Xbox button: over to Steam
+MOUSE_BUTTONS = {BTN_LEFT: KEY_ENTER, BTN_RIGHT: KEY_ESC}  # an air mouse's clicks: OK and Back
+AIR_MICE = ("XING WEI 2.4G",)  # remotes whose air mouse is MEH.'s, by the start of their name (the W3)
+EVIOCGRAB = 0x40044590
 HAT = {(ABS_HAT0X, -1): KEY_LEFT, (ABS_HAT0X, 1): KEY_RIGHT, (ABS_HAT0Y, -1): KEY_UP, (ABS_HAT0Y, 1): KEY_DOWN}
 STICK_ON, STICK_OFF = 0.6, 0.35  # of full tilt: press past this, let go under that
 
@@ -70,6 +79,25 @@ def pads(proc: Path = Path("/proc/bus/input/devices")) -> dict[str, str]:
         if not any(h.startswith("js") for h in handlers) or name == VIRTUAL_NAME:
             continue
         if "/devices/virtual/input/" in sysfs:  # uinput: Steam's virtual pads (the real one is already read)
+            continue
+        node = next((h for h in handlers if h.startswith("event")), None)
+        if node:
+            out[f"/dev/input/{node}"] = name
+    return out
+
+
+def air_mice(prefixes: tuple[str, ...] = AIR_MICE, proc: Path = Path("/proc/bus/input/devices")) -> dict[str, str]:
+    """{/dev/input/eventN: name} for the air mouse of a remote MEH. knows."""
+    try:
+        text = proc.read_text()
+    except OSError:
+        return {}
+    out = {}
+    for block in text.split("\n\n"):
+        lines = block.splitlines()
+        name = next((ln.split('"', 2)[1] for ln in lines if ln.startswith("N: Name=")), "")
+        handlers = next((ln.split("=", 1)[1] for ln in lines if ln.startswith("H: Handlers=")), "").split()
+        if not name.endswith("Mouse") or not name.startswith(prefixes) or not any(h.startswith("mouse") for h in handlers):
             continue
         node = next((h for h in handlers if h.startswith("event")), None)
         if node:
@@ -108,8 +136,8 @@ class Keyboard:
 class Pad:
     """One controller's state: which remote keys it holds down, the stick's range."""
 
-    def __init__(self, path: str, name: str, fd: int):
-        self.path, self.name, self.fd = path, name, fd
+    def __init__(self, path: str, name: str, fd: int, mouse: bool = False):
+        self.path, self.name, self.fd, self.mouse = path, name, fd, mouse
         self.hat: dict[int, int] = {}
         self.stick: int | None = None  # the arrow the stick holds
         self.axes: dict[int, tuple[int, int]] = {}
@@ -152,13 +180,15 @@ class PadRemote:
 
     def __init__(self, gate: Gate, on_switch: Callable[[], Awaitable[None]],
                  on_connect: Callable[[str], Awaitable[None]], rescan_s: float = 2.0,
-                 devices: Callable[[], dict[str, str]] | None = None, keyboard: Callable[[], "Keyboard"] | None = None):
+                 devices: Callable[[], dict[str, str]] | None = None, keyboard: Callable[[], "Keyboard"] | None = None,
+                 mice: Callable[[], dict[str, str]] | None = None):
         self.gate = gate
         self.on_switch = on_switch
         self.on_connect = on_connect
         self.rescan_s = rescan_s
         # looked up late, so tests can swap the module's pads/Keyboard out
         self._devices = devices or (lambda: pads())
+        self._mice = mice or (lambda: air_mice())
         self._make_keyboard = keyboard or (lambda: Keyboard())
         self.keyboard: Keyboard | None = None
         self.pads: dict[str, Pad] = {}
@@ -169,7 +199,7 @@ class PadRemote:
 
     @property
     def connected(self) -> list[str]:
-        return sorted({p.name for p in self.pads.values()})
+        return sorted({p.name for p in self.pads.values() if not p.mouse})
 
     @property
     def running(self) -> bool:
@@ -205,7 +235,9 @@ class PadRemote:
         """Open controllers that turned up; the names of the new ones."""
         loop = asyncio.get_running_loop()
         new = []
-        for path, name in self._devices().items():
+        found = [(path, name, False) for path, name in self._devices().items()]
+        found += [(path, name, True) for path, name in self._mice().items()]
+        for path, name, mouse in found:
             if path in self.pads:
                 continue
             try:
@@ -213,10 +245,16 @@ class PadRemote:
             except OSError as e:
                 log.debug("pad: can't read %s: %s", path, e)
                 continue
-            self.pads[path] = Pad(path, name, fd)
+            if mouse:  # the pointer stays put, and the clicks reach nothing else
+                try:
+                    fcntl.ioctl(fd, EVIOCGRAB, 1)
+                except OSError as e:
+                    log.debug("pad: can't take %s's air mouse: %s", name, e)
+            self.pads[path] = Pad(path, name, fd, mouse)
             loop.add_reader(fd, self._readable, path)
             log.info("pad: %s connected (%s)", name, path)
-            new.append(name)
+            if not mouse:
+                new.append(name)
         return new
 
     def _readable(self, path: str) -> None:
@@ -270,7 +308,7 @@ class PadRemote:
                 if value == 1 and await self.gate():
                     await self.on_switch()
                 return
-            key = BUTTONS.get(code)
+            key = (MOUSE_BUTTONS if p.mouse else BUTTONS).get(code)
             if key is None:
                 if value == 1:
                     log.debug("pad: %s button %#x does nothing in MEH.", p.name, code)

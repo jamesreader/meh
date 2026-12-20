@@ -2,9 +2,9 @@ import asyncio
 import os
 
 from mehd import pad as padmod
-from mehd.pad import (ABS_HAT0X, ABS_HAT0Y, ABS_X, ABS_Y, BTN_EAST, BTN_MODE, BTN_SOUTH, BTN_START, BTN_TL, BTN_TR, BTN_WEST, EV_ABS, EV_KEY,
+from mehd.pad import (ABS_HAT0X, ABS_HAT0Y, ABS_X, ABS_Y, BTN_EAST, BTN_LEFT, BTN_MODE, BTN_RIGHT, BTN_SOUTH, BTN_START, BTN_TL, BTN_TR, BTN_WEST, EV_ABS, EV_KEY,
                       KEY_DOWN, KEY_ENTER, KEY_PAGEDOWN, KEY_PAGEUP, KEY_ESC, KEY_LEFT, KEY_PLAYPAUSE, KEY_RIGHT, KEY_SLASH, KEY_UP, Pad, PadRemote,
-                      pads)
+                      air_mice, pads)
 from mehd.remote import EVENT
 
 PROC = '''I: Bus=0005 Vendor=045e Product=0b13 Version=0523
@@ -30,6 +30,18 @@ N: Name="Air mouse"
 S: Sysfs=/devices/pci0000:00/usb1/input/input5
 H: Handlers=sysrq kbd event5 mouse0
 B: EV=120013
+
+I: Bus=0003 Vendor=1915 Product=1025 Version=0110
+N: Name="XING WEI 2.4G USB USB Composite Device Mouse"
+S: Sysfs=/devices/pci0000:00/usb1/1-2/1-2:1.3/input/input25
+H: Handlers=mouse1 event14
+B: EV=17
+
+I: Bus=0003 Vendor=1915 Product=1025 Version=0110
+N: Name="XING WEI 2.4G USB USB Composite Device Consumer Control"
+S: Sysfs=/devices/pci0000:00/usb1/1-2/1-2:1.3/input/input26
+H: Handlers=kbd event15
+B: EV=1f
 '''
 
 
@@ -37,6 +49,7 @@ def test_finds_real_controllers_not_steams_virtual_pads_or_ours(tmp_path):
     proc = tmp_path / "devices"
     proc.write_text(PROC)
     assert pads(proc) == {"/dev/input/event13": "Xbox Wireless Controller"}
+    assert air_mice(proc=proc) == {"/dev/input/event14": "XING WEI 2.4G USB USB Composite Device Mouse"}
 
 
 class FakeKeyboard:
@@ -147,3 +160,40 @@ async def _until(cond, timeout=3.0):
     while not cond():
         assert loop.time() < end, "timed out"
         await _real_sleep(0.01)
+
+
+async def test_the_voice_remotes_air_mouse_clicks_are_ok_and_back(tmp_path, monkeypatch):
+    """With its air mouse on, the W3 sends OK and Back as mouse buttons (James: "Back button seems
+    to not work. Same for ok button")."""
+    monkeypatch.setattr(asyncio, "sleep", _fast_sleep)
+    fifo = tmp_path / "event14"
+    os.mkfifo(fifo)
+    kb = FakeKeyboard()
+    connected = []
+
+    async def gate():
+        return True
+
+    async def nothing():
+        pass
+
+    async def on_connect(name):
+        connected.append(name)
+
+    r = PadRemote(gate, nothing, on_connect, rescan_s=0.05, devices=lambda: {}, keyboard=lambda: kb,
+                  mice=lambda: {str(fifo): "XING WEI 2.4G USB USB Composite Device Mouse"})
+    r.start()
+    writer = os.open(fifo, os.O_RDWR | os.O_NONBLOCK)
+    try:
+        await _until(lambda: r.pads)
+        assert r.connected == [] and connected == []  # it's no controller: not listed, no TV wake
+
+        def send(*events):
+            os.write(writer, b"".join(EVENT.pack(0, 0, t, c, v) for t, c, v in events))
+
+        send((2, 0, 5), (2, 1, -3), (EV_KEY, BTN_LEFT, 1), (EV_KEY, BTN_LEFT, 0), (EV_KEY, BTN_RIGHT, 1), (EV_KEY, BTN_RIGHT, 0))
+        await _until(lambda: len(kb.keys) == 4)
+        assert kb.keys == [(KEY_ENTER, True), (KEY_ENTER, False), (KEY_ESC, True), (KEY_ESC, False)]
+    finally:
+        os.close(writer)
+        await r.stop()
