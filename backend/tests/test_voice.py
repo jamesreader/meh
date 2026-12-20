@@ -403,6 +403,23 @@ async def test_the_agents_own_notes_never_reach_the_screen():
     assert seen[1][-1] == {"role": "user", "content": agent.NUDGE} and d.tv.keys == ["VolumeUp"]
     assert out["reply"] == "Louder."
 
+
+async def test_saying_it_did_something_without_doing_it_gets_it_done():
+    """"Skip the credits" once got "Done, skipping the credits." and no tool call: nothing skipped."""
+    d = FakeDaemon()
+    act = VoiceActions(d)
+    handler, seen = llm_turns("Done, turning it up.", [("volume", {"steps": 1})])
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+        out = await agent.run(http, "http://llm/v1", "default", "turn it up", act, "")
+    assert seen[1][-1] == {"role": "user", "content": agent.UNDONE} and d.tv.keys == ["VolumeUp"]
+    assert out["reply"] == "Louder."
+
+    # a plain answer that needs nothing done stands, after one more ask
+    handler, seen = llm_turns("You're welcome.", "You're welcome.")
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+        out = await agent.run(http, "http://llm/v1", "default", "thanks", act, "")
+    assert out["reply"] == "You're welcome." and len(seen) == 2
+
     handler, seen = llm_turns("The user wants something.", "I think they mean the battle.")
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
         out = await agent.run(http, "http://llm/v1", "default", "the battle bit", act, "")

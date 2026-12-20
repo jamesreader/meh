@@ -134,6 +134,10 @@ Act = Callable[[dict[str, Any], str], Awaitable[dict[str, Any]]]
 
 THOUGHT = re.compile(r"^(the user|user\b|they (want|asked|said|would like|are asking|'re asking|mean)|i think|i should|i need to|i'll|i will|let me|it seems they|we need)", re.I)
 NUDGE = "Do it now with one of the tools; don't describe it or ask."
+# It once answered "skip the credits" with "Done, skipping the credits." and called nothing.
+UNDONE = ("You haven't called a tool, so nothing has happened yet. If they asked for something to be "
+          "done, do it now with the tool. If they only asked or said something that needs nothing "
+          "done, give your answer again in one short sentence.")
 NOT_GOT = "Sorry, I didn't get that. Try saying it another way."
 
 
@@ -289,10 +293,11 @@ async def run(http: httpx.AsyncClient, url: str, model: str, text: str, act: Act
         calls = msg.get("tool_calls") or []
         if not calls:
             reply = spoken(msg.get("content") or "")
-            if reply is None and not steps and not nudged:  # it talked instead of acting: once more
+            if not steps and not nudged:  # it talked, or said it did something, without doing it: once more
                 nudged = True
-                log.info("voice agent: answered %r instead of acting; asking again", (msg.get("content") or "")[:200])
-                messages += [{"role": "assistant", "content": msg.get("content") or ""}, {"role": "user", "content": NUDGE}]
+                log.info("voice agent: answered %r without a tool; asking again", (msg.get("content") or "")[:200])
+                messages += [{"role": "assistant", "content": msg.get("content") or ""},
+                             {"role": "user", "content": NUDGE if reply is None else UNDONE}]
                 continue
             return done(reply or " ".join(replies) or (NOT_GOT if not steps else "Done."))
         messages.append({"role": "assistant", "content": msg.get("content") or "", "tool_calls": calls})
