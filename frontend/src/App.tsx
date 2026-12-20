@@ -29,6 +29,7 @@ import { Franchise } from "./screens/Franchise";
 import { Channel, YouTube } from "./screens/YouTube";
 import { ArtworkPicker } from "./screens/ArtworkPicker";
 import { FixMatch } from "./screens/FixMatch";
+import { rowOf } from "./nav/queue";
 import { setAnimations, setHeldPace } from "./nav/slide";
 
 type Boot = "splash" | "link" | "ready" | "down";
@@ -203,7 +204,7 @@ function Shell() {
 
   const playVideo = useCallback(async (video: MediaItem) => {
     const n = beginLoading(lookOf(video, "YouTube"), video.id);
-    await started(n, api.playVideo(video), "YouTube isn't answering right now.");
+    await started(n, api.playVideo(video, rowOf(video.id)), "YouTube isn't answering right now.");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nav, taglines]);
   videoPlayer.current = (v) => void playVideo(v);

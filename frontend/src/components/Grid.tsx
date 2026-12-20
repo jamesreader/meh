@@ -2,6 +2,7 @@ import { FocusContext, useFocusable, type FocusableComponent } from "@noriginmed
 import { useCallback } from "react";
 import type { MediaItem } from "../api/types";
 import { ROW_ATTR } from "../nav/browse";
+import { pressIn } from "../nav/queue";
 import { Card } from "./Card";
 
 interface Props {
@@ -51,7 +52,7 @@ export function Grid({ gridKey, items, columns, onPress, onFocusIndex }: Props) 
     <FocusContext.Provider value={focusKey}>
       <div ref={ref} className="grid" {...ROW_ATTR} style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>
         {items.map((item, i) => (
-          <Card key={item.id} item={item} focusKey={gridCardKey(gridKey, i)} onPress={onPress} block="nearest"
+          <Card key={item.id} item={item} focusKey={gridCardKey(gridKey, i)} onPress={pressIn(items, onPress)} block="nearest"
             onFocusItem={() => onFocusIndex?.(i)} mark={{ caption: true }} />
         ))}
       </div>

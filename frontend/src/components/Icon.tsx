@@ -30,6 +30,8 @@ const PATHS = {
   sort: <><path d="M7 4.5v15M3.5 16l3.5 3.5 3.5-3.5" /><path d="M13 7h7.5M13 12h5.5M13 17h3.5" /></>,
   group: <><rect x="3.5" y="4.5" width="17" height="4.5" rx="1" /><rect x="3.5" y="11" width="7.5" height="8.5" rx="1" /><rect x="13" y="11" width="7.5" height="8.5" rx="1" /></>,
   backspace: <><path d="M9 5.5h10.5a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H9L3.5 12z" /><path d="M11.5 9.5l5 5M16.5 9.5l-5 5" /></>,
+  previous: <><path d="M18 6l-8.5 6 8.5 6z" fill="currentColor" /><path d="M6.5 6v12" strokeWidth="2.4" /></>,
+  next: <><path d="M6 6l8.5 6L6 18z" fill="currentColor" /><path d="M17.5 6v12" strokeWidth="2.4" /></>,
   skip: <><path d="M5 6l7 6-7 6z" fill="currentColor" /><path d="M12 6l7 6-7 6z" fill="currentColor" /></>,
   more: <><circle cx="5.5" cy="12" r="1.4" fill="currentColor" /><circle cx="12" cy="12" r="1.4" fill="currentColor" /><circle cx="18.5" cy="12" r="1.4" fill="currentColor" /></>,
   image: <><rect x="3.5" y="4.5" width="17" height="15" rx="1.5" /><circle cx="9" cy="9.5" r="1.6" /><path d="M4 17l5-5 4 4 2.5-2.5L20 18" /></>,

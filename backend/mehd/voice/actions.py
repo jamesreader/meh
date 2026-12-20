@@ -213,14 +213,16 @@ class VoiceActions:
         s = self._session()
         if not s:
             return {"reply": "Nothing's playing.", "go": None}
-        if self.d.park is not None:
-            await self.d.mpv.seek(100, "absolute-percent")
+        park = self.d.park is not None
+        nxt = await self.d.skip_to(-1 if i.get("action") == "previous" else 1)
+        if park:
             return {"reply": "Next trailer.", "go": None}
-        nxt = getattr(s, "next", None)
         if not nxt:
-            return {"reply": "That's the last one.", "go": None}
-        await self.d.play(nxt["id"], resume=True)
-        return {"reply": f"Playing {nxt.get('title') or 'the next episode'}.", "go": None}
+            return {"reply": "There's nothing before this one." if i.get("action") == "previous" else "That's the last one.",
+                    "go": None}
+        return {"reply": f"Playing {nxt.get('title') or 'the next one'}.", "go": None}
+
+    do_previous = do_next
 
     async def do_volume(self, i, heard):
         if self.d.tv is None:

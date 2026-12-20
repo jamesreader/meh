@@ -4,6 +4,7 @@ import type { MediaItem } from "../api/types";
 import { ROW_ATTR } from "../nav/browse";
 import { nudgeSlide, slideOffset, slideTo } from "../nav/slide";
 import { Card, type CardVariant } from "./Card";
+import { pressIn } from "../nav/queue";
 import { Slide } from "./Slide";
 
 interface Props {
@@ -78,7 +79,7 @@ export function Row({ rowKey, title, items, onPress, onFocusItem, variant, empty
           {children ??
             (items.length ? (
               items.map((item) => (
-                <Card key={item.id} item={item} focusKey={cardKey(rowKey, item)} onPress={onPress ?? (() => undefined)}
+                <Card key={item.id} item={item} focusKey={cardKey(rowKey, item)} onPress={pressIn(items, onPress ?? (() => undefined))}
                   onFocusItem={onFocusItem} variant={variant} />
               ))
             ) : (

@@ -61,8 +61,9 @@ When you're done, answer for the TV's speech bubble: one short sentence for what
 TOOLS: list[dict[str, Any]] = [
     {"name": "control", "description": "Player, TV and screen commands.",
      "parameters": {"type": "object", "properties": {"command": {"type": "string", "enum": [
-         "pause", "resume", "stop", "next", "skip", "mute", "tv_off", "screensaver", "home", "back"],
-         "description": "next = next episode; skip = skip the intro or credits; home = MEH.'s home screen; back = the screen before"}},
+         "pause", "resume", "stop", "next", "previous", "skip", "mute", "tv_off", "screensaver", "home", "back"],
+         "description": "next/previous = the next or previous episode, or video in the row it was played from; "
+                        "skip = skip the intro or credits; home = MEH.'s home screen; back = the screen before"}},
       "required": ["command"]}},
     {"name": "seek", "description": "Move in what's playing: seconds ahead (positive) or back (negative), or to_seconds to jump to a time (\"the 45 minute mark\" = 2700; 0 = from the beginning).",
      "parameters": {"type": "object", "properties": {"seconds": {"type": "integer"}, "to_seconds": {"type": "integer"}}}},

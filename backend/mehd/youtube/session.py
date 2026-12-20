@@ -12,6 +12,8 @@ import httpx
 
 from ..playback import OBS_TIME, PlaybackSession
 from .client import YTDL_FALLBACK, YTDL_FORMAT, cookies, watch_url, ytdlp_path
+from .queue import RowQueue
+from .trailers import TrailerPark
 
 log = logging.getLogger(__name__)
 
@@ -45,14 +47,14 @@ class YouTubeSession(PlaybackSession):
         super().__init__(*args, **kw)
         self.http = http
         self.sponsorblock = sponsorblock  # "off", "button", "auto"
-        self.queue = queue  # Trailer Park: what plays next, and the overlay's extra info
+        self.queue = queue  # Trailer Park, or the row it was started from: what plays next
         self._skipped: set[int] = set()
         self._sb_task: asyncio.Task | None = None
         self._retried = False
 
     def snapshot(self) -> dict[str, Any]:
         snap = super().snapshot()
-        if self.queue is not None:
+        if isinstance(self.queue, TrailerPark):
             snap["trailer_park"] = self.queue.view()
         return snap
 
@@ -64,6 +66,7 @@ class YouTubeSession(PlaybackSession):
         self.title = self.item.get("title") or video_id
         self.duration_ms = int(self.item.get("duration_ms") or 0)
         self.next = self.queue.peek() if self.queue is not None else None
+        self.previous = self.queue.peek(-1) if isinstance(self.queue, RowQueue) else None
         self._check()
         await self.emit({"type": "playback", "state": "loading", **self.snapshot()})
         self.mpv.on_event(self._on_event)
@@ -140,10 +143,6 @@ class YouTubeSession(PlaybackSession):
         # no Plex sidecars and no subtitle default for YouTube: just tell the UI what mpv has
         with contextlib.suppress(Exception):
             await self.emit({"type": "tracks", "id": self.rating_key, **(await self.tracks())})
-
-    @property
-    def continuing(self) -> bool:
-        return self.ended and self.finished and self.auto_next and self.next is not None
 
     async def end(self, stop_player: bool = True, finished: bool = False) -> None:
         if self._sb_task and not self._sb_task.done():

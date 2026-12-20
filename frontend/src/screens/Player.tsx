@@ -529,11 +529,17 @@ export function Player({ toast }: { toast: (m: string) => void }) {
               {!isVideo && detail?.id === item.id && <UpgradeButton key={item.id} id={item.id} detail={detail} focusKey="pl:upgrade" toast={toast} />}
             </div>
             <div className="player-transport">
+              {p.previous && <Button focusKey="pl:previous" icon="previous" iconOnly onPress={() => void api.player("previous")}>
+                {isVideo ? "Previous video" : "Previous episode"}
+              </Button>}
               <Button focusKey="pl:back30" icon="back30" onPress={() => api.player("back30").then(refresh)}>Back 30 s</Button>
               <Button focusKey="pl:pause" primary iconOnly icon={p.paused ? "play" : "pause"} onPress={() => api.player("pause").then(refresh)}>
                 {p.paused ? "Play" : "Pause"}
               </Button>
               <Button focusKey="pl:fwd30" icon="fwd30" onPress={() => api.player("fwd30").then(refresh)}>Forward 30 s</Button>
+              {p.next && <Button focusKey="pl:next" icon="next" iconOnly onPress={() => void api.player("next")}>
+                {park ? "Next trailer" : isVideo ? "Next video" : "Next episode"}
+              </Button>}
             </div>
             <div className="player-side player-side-end">
               {!isVideo && !park && <Button focusKey="pl:who" icon="who" onPress={() => void api.who().catch(() => toast("Who's on screen needs the LLM."))}>

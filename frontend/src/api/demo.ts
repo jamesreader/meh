@@ -327,12 +327,16 @@ function demoSeek(from: number, to: number): void {
   setTimeout(() => playing && dispatchEvent({ type: "playback", state: "ready", ...playing }), Math.abs(to - from) > 300_000 ? 1500 : 150);
 }
 
-function playDemoVideo(v: MediaItem): Playing {
-  endPlayback(!!park);
+let demoRow: MediaItem[] = []; // the row a video was played from: Next and Previous, as mehd's
+
+function playDemoVideo(v: MediaItem, handOn = false): Playing {
+  endPlayback(!!park || handOn);
   const dur = v.duration_ms;
   const markers = park ? [] : [{ type: "sponsor" as const, category: "sponsor", start_ms: 5000, end_ms: 45_000, final: false }];
-  const next = park?.queue[0]?.v ?? null;
-  playing = { id: v.id, title: v.title, item: v, position_ms: 0, duration_ms: dur, paused: false, ended: false, markers, next,
+  const at = demoRow.findIndex((x) => x.id === v.id);
+  const next = park?.queue[0]?.v ?? (at >= 0 ? demoRow[at + 1] ?? null : null);
+  const previous = !park && at > 0 ? demoRow[at - 1] : null;
+  playing = { id: v.id, title: v.title, item: v, position_ms: 0, duration_ms: dur, paused: false, ended: false, markers, next, previous,
     trailer_park: parkView() };
   tracks = { audio: [{ id: 1, label: "English (Opus)", language: "en", forced: false, external: false, selected: true }], subtitle: [] };
   clearInterval(ticker);
@@ -542,8 +546,9 @@ export const demoApi: Api = {
     video(32, `${title} Review`, "Critics Corner", 14)] }, 600),
   youtubePerson: (name) => later({ items: [video(40, `${name} on the Late Show`, "Late Show", 8), video(41, `${name} Breaks Down Their Career`, "Vanity", 24)] }, 600),
   youtubeChannel: () => later({ items: VIDEOS }, 300),
-  playVideo: (v) => {
+  playVideo: (v, queue) => {
     park = null;
+    demoRow = queue ?? [];
     return later({ ok: true, playing: playDemoVideo(v) });
   },
   videoState: (id): Promise<VideoState> => later({ saved: savedForLater.some((v) => v.id === id), signed_in: yt.signed_in,
@@ -789,6 +794,16 @@ export const demoApi: Api = {
   },
   playing: () => later({ playing }, 10),
   player: (action) => {
+    if (playing && (action === "next" || action === "previous")) {
+      const to = action === "next" ? playing.next : playing.previous;
+      if (!to) return later({ ok: false }, 10);
+      if (playing.item.source === "youtube") playDemoVideo(to, true);
+      else {
+        endPlayback(true);
+        void demoApi.play(to.id, true);
+      }
+      return later({ ok: true }, 10);
+    }
     if (playing && action === "skip") {
       const m = markerAt(playing);
       if (m?.final && playing.next) {
@@ -840,6 +855,7 @@ export const demoApi: Api = {
       ...(patch.audio_passthrough !== undefined ? { audio_passthrough: patch.audio_passthrough } : {}),
       ...(patch.audio_channels !== undefined ? { audio_channels: patch.audio_channels } : {}),
       ...(patch.sponsorblock !== undefined ? { sponsorblock: patch.sponsorblock } : {}),
+      ...(patch.youtube_autoplay !== undefined ? { youtube_autoplay: patch.youtube_autoplay } : {}),
       ...(patch.screensaver !== undefined ? { screensaver: patch.screensaver } : {}),
       ...(patch.screensaver_minutes !== undefined ? { screensaver_minutes: patch.screensaver_minutes } : {}),
       ...(patch.animations !== undefined ? { animations: patch.animations } : {}),

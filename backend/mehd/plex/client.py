@@ -368,16 +368,22 @@ class PlexServer:
 
     async def next_episode(self, meta: dict[str, Any]) -> dict[str, Any] | None:
         """The episode after this one in the show's order, across seasons (None after the last)."""
+        return (await self.episodes_beside(meta))[1]
+
+    async def episodes_beside(self, meta: dict[str, Any]) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+        """The episodes before and after this one in the show's order, across seasons."""
         show = meta.get("grandparentRatingKey")
         if meta.get("type") != "episode" or not show:
-            return None
+            return None, None
         mc = await self._get(f"/library/metadata/{quote(str(show))}/allLeaves")
         eps = mc.get("Metadata", [])
         keys = [str(e.get("ratingKey")) for e in eps]
         here = str(meta.get("ratingKey"))
-        if here not in keys or keys.index(here) + 1 >= len(eps):
-            return None
-        return normalize_item(eps[keys.index(here) + 1])
+        if here not in keys:
+            return None, None
+        i = keys.index(here)
+        return (normalize_item(eps[i - 1]) if i > 0 else None,
+                normalize_item(eps[i + 1]) if i + 1 < len(eps) else None)
 
     async def children(self, rating_key: str) -> list[dict[str, Any]]:
         mc = await self._get(f"/library/metadata/{quote(rating_key)}/children")

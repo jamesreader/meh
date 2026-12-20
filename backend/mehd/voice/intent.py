@@ -156,8 +156,10 @@ def quick(text: str) -> dict[str, Any] | None:
         return {"action": "seek", "seconds": -10}
     if re.fullmatch(r"(skip (the )?(intro|credits|opening|recap|this)|skip it)", t):
         return {"action": "skip"}
-    if re.fullmatch(r"(next|next episode|play the next (one|episode)|skip to the next (one|episode))", t):
+    if re.fullmatch(r"(next|next (episode|video)|play the next (one|episode|video)|skip to the next (one|episode|video))", t):
         return {"action": "next"}
+    if re.fullmatch(r"(previous|previous (episode|video)|play the (previous|last) (one|episode|video)|go back (one|an episode|a video))", t):
+        return {"action": "previous"}
     if m := re.fullmatch(rf"(turn (it|the volume|the sound) up|volume up|louder|turn up the volume|crank it|i can't hear( it)?)( (by )?{NUM})?( (a lot|a little|a bit|a tad))?", t):
         return {"action": "volume", "steps": _steps(m.group(6), m.group(8), 1)}
     if m := re.fullmatch(rf"(turn (it|the volume|the sound) down|volume down|quieter|softer|turn down the volume|too loud)( (by )?{NUM})?( (a lot|a little|a bit|a tad))?", t):

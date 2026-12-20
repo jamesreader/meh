@@ -185,7 +185,9 @@ export const liveApi = {
   youtubePlaylists: () => call<{ items: YouTubePlaylist[] }>("/api/youtube/playlists"),
   saveToPlaylist: (playlistId: string, video: MediaItem) =>
     call<{ ok: boolean }>(`/api/youtube/playlists/${enc(playlistId)}`, json("POST", { id: video.id })),
-  playVideo: (video: MediaItem) => call<{ ok: boolean; playing: Playing }>("/api/youtube/play", json("POST", { id: video.id, video })),
+  // `queue`: the row it was picked from, for the player's Next and Previous and autoplay
+  playVideo: (video: MediaItem, queue?: MediaItem[]) =>
+    call<{ ok: boolean; playing: Playing }>("/api/youtube/play", json("POST", { id: video.id, video, queue })),
   videoState: (id: string) => call<VideoState>(`/api/youtube/video/${enc(id)}`),
   saveForLater: async (video: MediaItem, on: boolean) => {
     const r = on ? await call<{ saved: boolean }>("/api/youtube/later", json("POST", { id: video.id, video }))
@@ -228,7 +230,7 @@ export const liveApi = {
   setMatchAutofix: (autofix: boolean) => call<MatchReport>("/api/matchcheck", json("PATCH", { autofix })),
   trailerPark: (channel: string) => call<{ ok: boolean; playing: Playing }>("/api/trailerpark", json("POST", { channel })),
   nextTrailer: () => call<{ ok: boolean }>("/api/trailerpark/skip", { method: "POST" }),
-  player: (action: "pause" | "stop" | "back30" | "fwd30" | "back10" | "fwd10" | "front" | "skip") =>
+  player: (action: "pause" | "stop" | "back30" | "fwd30" | "back10" | "fwd10" | "front" | "skip" | "next" | "previous") =>
     call<{ ok: boolean }>(`/api/player/${action}`, { method: "POST" }),
   seekTo: (positionMs: number) => call<{ ok: boolean }>("/api/player/seek", json("POST", { position_ms: Math.round(positionMs) })),
   tracks: () => call<PlayerTracks>("/api/player/tracks"),

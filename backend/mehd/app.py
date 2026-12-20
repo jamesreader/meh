@@ -57,6 +57,7 @@ from .youtube import (TRAILER_CHANNELS, GoogleAccount, NotSignedIn, ParkThumbs, 
                       YouTubeSession, is_trailer)
 from .youtube.lists import Lists
 from .youtube.posted import Posted
+from .youtube.queue import RowQueue
 from .youtube.rss import ChannelFeeds, channel_rows
 from .youtube.rss import warm as youtube_warm
 
@@ -133,6 +134,7 @@ class Activity(BaseModel):
 class YouTubePlay(BaseModel):
     id: str = Field(pattern=r"^[A-Za-z0-9_-]{11}$")
     video: dict[str, Any] | None = None  # the card's item, so the player has a title before yt-dlp does
+    queue: list[dict[str, Any]] | None = Field(None, max_length=400)  # the row it was in: Next, Previous, autoplay
 
 
 class YouTubeRate(BaseModel):
@@ -175,6 +177,7 @@ class SettingsPatch(BaseModel):
     audio_passthrough: Literal["off", "dd", "ddp"] | None = None
     audio_channels: Literal["auto", "stereo", "5.1", "7.1"] | None = None
     sponsorblock: Literal["off", "button", "auto"] | None = None
+    youtube_autoplay: bool | None = None
     screensaver: bool | None = None
     screensaver_minutes: int | None = Field(None, ge=1, le=120)
     animations: bool | None = None
@@ -274,6 +277,7 @@ class Daemon:
                              tvmaze=TVmaze(self.http, settings.state_dir / "tvmaze") if settings.tvmaze else None)
         self.google_link: asyncio.Task | None = None
         self.park: TrailerPark | None = None  # Trailer Park, while it's on
+        self.row_queue: RowQueue | None = None  # the row the playing YouTube video was started from
         self.later = WatchLater(self.state)
         self.switcher = switcher if switcher is not None else Switcher.from_env()
         self.steam = Steam(self.switcher, self._steam_front, list(settings.steam_cmd) or None)
@@ -569,14 +573,18 @@ class Daemon:
         return session
 
     async def play_youtube(self, video_id: str, video: dict[str, Any] | None = None,
-                           at_ms: int | None = None) -> PlaybackSession:
-        """Play a YouTube video on the same player. MpvError or OSError: no player."""
+                           at_ms: int | None = None, row: RowQueue | None = None) -> PlaybackSession:
+        """Play a YouTube video on the same player. MpvError or OSError: no player. `row`: the row it
+        was started from, for Next, Previous and autoplay."""
         if self.session:
             await self.session.end()
         with contextlib.suppress(MpvError, OSError):
             await self.mpv.use_shell_if_up()
+        self.row_queue = row
         session = YouTubeSession(self.mpv, self.server, self.on_playback, self.on_player_message,
-                                 http=self.http, sponsorblock=self.prefs.get("sponsorblock"), queue=self.park)
+                                 http=self.http, sponsorblock=self.prefs.get("sponsorblock"),
+                                 queue=self.park if self.park is not None else row)
+        session.auto_next = self.park is not None or bool(self.prefs.get("youtube_autoplay"))
         self.session = session
         try:
             await session.start(video_id, video=video, at_ms=at_ms)
@@ -613,13 +621,16 @@ class Daemon:
                                     self.server, name, year)
 
     async def _park_next(self) -> None:
+        """A YouTube video ended with autoplay on: Trailer Park's next trailer, or the row's next video."""
+        row = self.row_queue if self.park is None else None
         try:
-            nxt = await self.park.advance() if self.park else None
+            q = self.park if self.park is not None else row
+            nxt = await q.advance() if q is not None else None
             if nxt is None:
-                raise LookupError("Trailer Park ran out of trailers")
-            await self.play_youtube(nxt["id"], nxt)
+                raise LookupError("nothing left to play")
+            await self.play_youtube(nxt["id"], nxt, row=row)
         except Exception as e:
-            log.warning("Trailer Park couldn't go on: %s", e)
+            log.warning("YouTube autoplay couldn't go on: %s", e)
             self.park = None
             await self.events.broadcast({"type": "playback", "state": "ended", "id": "", "continuing": False})
             await self.show("meh")
@@ -639,6 +650,8 @@ class Daemon:
             self.last_played = asyncio.get_running_loop().time()
         await self.events.broadcast(event)
         if event.get("type") == "playback" and event.get("state") == "ended" and event.get("continuing"):
+            if event.get("handed_on"):  # Next or Previous: skip_to is starting the other one
+                return
             # In a task: this runs inside the old session's end(), on mpv's event reader.
             nxt = event.get("next") or {}
             if nxt.get("source") == "youtube":
@@ -655,11 +668,38 @@ class Daemon:
             if front != "plex":
                 await self.show("meh")
 
+    async def skip_to(self, step: int) -> dict[str, Any] | None:
+        """The player's Next (+1) and Previous (-1): the episode either side in the show, or the
+        video either side in the row a YouTube video was started from; Trailer Park, on to the next
+        trailer. What's starting now; None: there's nothing that way."""
+        s = self.session
+        if s is None or s.ended:
+            return None
+        if self.park is not None:
+            if step < 0:
+                return None
+            nxt = self.park.peek()
+            await self.mpv.seek(100, "absolute-percent")  # ends it: Trailer Park goes on as at a trailer's end
+            return nxt
+        if isinstance(s, YouTubeSession):
+            row = self.row_queue
+            item = row.move(step) if row is not None else None
+            if item is not None:
+                s.handed_on = True  # the UI keeps the player up for the next one
+                await self.play_youtube(item["id"], item, row=row)
+            return item
+        item = s.next if step > 0 else s.previous
+        if item:
+            s.handed_on = True
+            await self.play(str(item["id"]), resume=True)
+        return item
+
     async def stop_playback(self) -> bool:
         """Stop the video now. Plex gets the stopped timeline (so Resume picks up here), mpv's window
         closes, and the UI goes back to the screen playback started from."""
         session, self.session = self.session, None
         self.park = None  # Back leaves Trailer Park too
+        self.row_queue = None
         if self._next_play and not self._next_play.done():
             self._next_play.cancel()  # Back on "Next episode": it doesn't start after all
         if not session:
@@ -1322,7 +1362,7 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
         d = daemon()
         d.park = None
         try:
-            session = await d.play_youtube(req.id, req.video)
+            session = await d.play_youtube(req.id, req.video, row=RowQueue(req.queue, req.id) if req.queue else None)
         except Cancelled:
             raise HTTPException(409, "stopped before it started")
         except (MpvError, OSError) as e:
@@ -1719,6 +1759,10 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
             await d.mpv.seek(-step if m[1] == "back" else step)
         elif action == "skip":  # Skip intro / Skip credits
             return {"ok": await active_session().skip()}
+        elif action in ("next", "previous"):  # the next or previous episode, or video in its row
+            active_session()
+            item = await d.skip_to(1 if action == "next" else -1)
+            return {"ok": item is not None, "item": item}
         elif action == "front":  # back to the video from MEH.'s player screen
             active_session()
             return {"ok": await d.show("mpv")}
@@ -1754,6 +1798,7 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
             "audio_passthrough": prefs["audio_passthrough"],
             "audio_channels": prefs["audio_channels"],
             "sponsorblock": prefs["sponsorblock"],
+            "youtube_autoplay": prefs["youtube_autoplay"],
             "screensaver": prefs["screensaver"],
             "screensaver_minutes": prefs["screensaver_minutes"],
             "animations": prefs["animations"],
@@ -1896,7 +1941,7 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
         values = patch.model_dump(exclude_unset=True)
         if "taglines" in values and values["taglines"] is not None:
             d.prefs.update(taglines=values["taglines"])
-        for k in ("menu", "match_frame_rate", "audio_passthrough", "audio_channels", "sponsorblock",
+        for k in ("menu", "match_frame_rate", "audio_passthrough", "audio_channels", "sponsorblock", "youtube_autoplay",
                   "screensaver", "screensaver_minutes", "animations", "held_pace", "tv_sleep_minutes", "night_dim"):
             if values.get(k) is not None:
                 d.prefs.update(**{k: values[k]})

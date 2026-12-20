@@ -54,6 +54,7 @@ class Prefs:
         "reclinarr_show_root": None,
         "reclinarr_tv_monitor": "all",
         "sponsorblock": "button",
+        "youtube_autoplay": True,  # the next video in the row starts when one ends (James, 2026-12-19)
         "screensaver": True,  # backdrops from the library after a while with no key pressed (or paused that long)
         "screensaver_minutes": 5,
         "animations": True,  # focus moves slide, focus rings ease (James, 2026-12-16); off: they jump

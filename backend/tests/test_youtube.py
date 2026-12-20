@@ -250,9 +250,9 @@ async def test_the_daemon_runs_trailer_park_until_it_runs_out():
             return self.queue.pop(0) if self.queue else None
 
     d = Daemon.__new__(Daemon)
-    d.events, d._next_play, d.park = Events(), None, Park()
+    d.events, d._next_play, d.park, d.row_queue = Events(), None, Park(), None
 
-    async def play_youtube(vid, video=None):
+    async def play_youtube(vid, video=None, row=None):
         played.append(vid)
 
     async def show(app):
@@ -314,3 +314,71 @@ def test_stale_cookies_never_leave_the_youtube_tab_empty(tmp_path, plex_transpor
         rows = c.get("/api/youtube/home").json()["rows"]
         assert [r["id"] for r in rows] == ["yt.trailers"] and rows[0]["items"][0]["id"] == "vid00000001"
 
+
+
+def v(n):
+    return {"source": "youtube", "id": f"vid{n:08d}", "type": "video", "title": f"Video {n}"}
+
+
+def test_a_row_is_a_queue_either_way():
+    from mehd.youtube.queue import RowQueue
+    q = RowQueue([v(1), v(2), v(3), {"source": "plex", "id": "9"}], "vid00000002")
+    assert q.peek()["id"] == "vid00000003" and q.peek(-1)["id"] == "vid00000001"
+    assert q.move(1)["id"] == "vid00000003" and q.move(1) is None and q.at == 2  # the row's end: stays
+    assert q.move(-2)["id"] == "vid00000001" and q.move(-1) is None
+    assert RowQueue([v(1)], "elsewhere00").peek()["id"] == "vid00000001"  # not in the row: next is its first
+
+
+async def test_next_previous_and_autoplay_go_along_the_row_it_was_played_from():
+    """James, 2026-12-19: "next and previous buttons in the player ... YouTube should be able to
+    play another video right after the current one ends ... With a toggle"."""
+    from mehd.app import Daemon
+    from mehd.youtube.queue import RowQueue
+    from mehd.youtube.session import YouTubeSession
+
+    played = []
+
+    class Events:
+        async def broadcast(self, e):
+            pass
+
+    d = Daemon.__new__(Daemon)
+    d.events, d._next_play, d.park = Events(), None, None
+    d.row_queue = RowQueue([v(1), v(2), v(3)], "vid00000001")
+    s = YouTubeSession.__new__(YouTubeSession)
+    s.ended = False
+    d.session = s
+
+    async def play_youtube(vid, video=None, row=None):
+        played.append((vid, row))
+
+    d.play_youtube = play_youtube
+    assert (await d.skip_to(1))["id"] == "vid00000002"
+    assert (await d.skip_to(-1))["id"] == "vid00000001"
+    assert await d.skip_to(-1) is None  # the row's start
+    assert [p[0] for p in played] == ["vid00000002", "vid00000001"] and all(p[1] is d.row_queue for p in played)
+
+    # a video ends with autoplay on: the next in the row, the row kept
+    played.clear()
+    await d.on_playback({"type": "playback", "state": "ended", "continuing": True, "next": v(2)})
+    await d._next_play
+    assert played == [("vid00000002", d.row_queue)]
+
+
+async def test_next_and_previous_episode():
+    from mehd.app import Daemon
+    from mehd.playback import PlaybackSession
+
+    d = Daemon.__new__(Daemon)
+    d.park, d.row_queue = None, None
+    s = PlaybackSession.__new__(PlaybackSession)
+    s.ended, s.next, s.previous = False, {"id": "12"}, None
+    d.session = s
+    started = []
+
+    async def play(key, resume=True, **kw):
+        started.append((key, resume))
+
+    d.play = play
+    assert (await d.skip_to(1))["id"] == "12" and await d.skip_to(-1) is None
+    assert started == [("12", True)]

@@ -293,6 +293,7 @@ export interface Playing {
   thumbs?: boolean; // Plex has preview thumbnails for this file
   markers?: Marker[]; // intro and credits (Plex Pass detection), for Skip
   next?: MediaItem | null; // the episode after this one
+  previous?: MediaItem | null; // the episode before, or the video before in its row: the player's Previous
   continuing?: boolean; // ending, and the next episode starts right after
   transcoding?: boolean; // direct play failed: Plex is converting it
   trailer_park?: ParkView; // Trailer Park is on
@@ -459,6 +460,7 @@ export interface Settings {
   audio_passthrough: Passthrough;
   audio_channels: Channels;
   sponsorblock: SponsorBlock;
+  youtube_autoplay?: boolean; // the next video in the row starts when one ends
   screensaver: boolean;
   screensaver_minutes: number;
   animations: boolean;
@@ -492,7 +494,7 @@ export type NightDim = "off" | "22:00" | "23:00" | "00:00" | "01:00";
 export type Passthrough = "off" | "dd" | "ddp";
 export type HeldPace = "slow" | "steady" | "quick" | "speedup";
 export type Channels = "auto" | "stereo" | "5.1" | "7.1";
-export type SettingsPatch = Partial<Pick<Settings, "taglines" | "menu" | "match_frame_rate" | "audio_passthrough" | "audio_channels" | "sponsorblock" | "screensaver" | "screensaver_minutes" | "animations" | "held_pace">> & {
+export type SettingsPatch = Partial<Pick<Settings, "taglines" | "menu" | "match_frame_rate" | "audio_passthrough" | "audio_channels" | "sponsorblock" | "youtube_autoplay" | "screensaver" | "screensaver_minutes" | "animations" | "held_pace">> & {
   switch_key?: number | null;
   games?: boolean;
   pad_remote?: boolean;

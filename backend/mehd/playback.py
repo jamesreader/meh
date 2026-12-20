@@ -68,6 +68,8 @@ class PlaybackSession:
         self.markers: list[dict[str, Any]] = []
         self.auto_next = auto_next
         self.next: dict[str, Any] | None = None  # the episode after this one
+        self.previous: dict[str, Any] | None = None  # and before it: the player's Previous
+        self.handed_on = False  # ended for the player's Next or Previous: another starts right away
         self.finished = False  # played to the end (or Skip past the final credits)
         self._next_task: asyncio.Task | None = None
         self.display = display  # refresh-rate matching, when Settings has it on
@@ -101,8 +103,10 @@ class PlaybackSession:
             "thumbs": self.thumbs,  # Plex has preview thumbnails for this file
             "markers": self.markers,  # intro and credits, for Skip
             "next": self.next,
+            "previous": self.previous,
             # ending, and the next episode starts right after: the UI keeps the player up
             "continuing": self.continuing,
+            "handed_on": self.handed_on,
             "transcoding": self.transcode is not None,
             "loading": not self.ready and not self.ended,  # no picture yet: the UI shows its loading screen
             "error": self.error,
@@ -110,7 +114,7 @@ class PlaybackSession:
 
     @property
     def continuing(self) -> bool:
-        return self.ended and self.finished and self.auto_next and self.next is not None
+        return self.ended and (self.handed_on or (self.finished and self.auto_next and self.next is not None))
 
     async def start(self, rating_key: str, resume: bool = True, at_ms: int | None = None,
                     keep: dict[str, Any] | None = None) -> None:
@@ -221,9 +225,12 @@ class PlaybackSession:
 
     async def _find_next(self, meta: dict[str, Any]) -> None:
         try:
-            self.next = await self.server.next_episode(meta)
+            self.previous, self.next = await self.server.episodes_beside(meta)
         except Exception as e:
             log.warning("couldn't find the next episode: %s", e)
+            return
+        if not self.ended and self.ready:  # the player's Previous and Next (not started yet: it says so then)
+            await self.emit({"type": "playback", "state": "paused" if self.paused else "playing", **self.snapshot()})
 
     # ---- mpv events --------------------------------------------------------------------------
 

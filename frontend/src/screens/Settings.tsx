@@ -166,6 +166,8 @@ export function Settings({ sections, settings, onChange, server, toast }: Props)
     }
   };
   const nextSponsor = async () => onChange(await api.patchSettings({ sponsorblock: cycle(SPONSOR, settings.sponsorblock) }));
+  const autoplay = settings.youtube_autoplay !== false;
+  const toggleAutoplay = async () => onChange(await api.patchSettings({ youtube_autoplay: !autoplay }));
   const { ref, focusKey } = useFocusable<HTMLDivElement>({ focusKey: "settings", trackChildren: true });
   useInitialFocus(true, "set:taglines");
   const learning = settings.switch.learning;
@@ -441,6 +443,14 @@ export function Settings({ sections, settings, onChange, server, toast }: Props)
               <p>Sponsor reads and "smash that subscribe" bits in YouTube videos, from SponsorBlock's crowd-sourced list.</p>
             </div>
             <Button focusKey="set:sponsor" icon="skip" onPress={nextSponsor}>{SPONSOR[settings.sponsorblock]}</Button>
+          </section>
+
+          <section className="setting">
+            <div className="setting-text">
+              <h2>Autoplay <span className="setting-now">{autoplay ? "On" : "Off"}</span></h2>
+              <p>When a YouTube video ends, the next one in the row it came from starts. Next and Previous in the player work either way.</p>
+            </div>
+            <Button focusKey="set:autoplay" icon={autoplay ? "on" : "off"} onPress={() => void toggleAutoplay()}>{autoplay ? "On" : "Off"}</Button>
           </section>
 
           <section className="setting">
