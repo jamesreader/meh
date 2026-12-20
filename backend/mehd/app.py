@@ -284,8 +284,10 @@ class Daemon:
                                voice=settings.tts_voice) if settings.tts_url else None
         self.voice = Voice(self.http, settings.stt_url, VoiceActions(self), self.events.broadcast,
                            llm_url=settings.llm_url, llm_model=settings.llm_model, mic=settings.voice_mic,
-                           household=settings.voice_household, speak=self.speak, hush=self.hush)
+                           household=settings.voice_household, speak=self.speak, hush=self.hush,
+                           duck=self._duck)
         self._ducked_from: float | None = None
+        self._ducks = 0  # how many want it down (listening and talking can overlap)
         self.talk_button = TalkButton(lambda: self.voice.press(), self.voice.release, self._talk_learned, settings.remote_name,
                                       taken=lambda: {self.prefs.get("switch_key")} - {None},
                                       **({"listener_factory": listener_factory} if listener_factory else {}))
@@ -443,16 +445,21 @@ class Daemon:
             self.speaker.stop()
 
     async def _duck(self, down: bool) -> None:
-        """What's playing, turned down a little while MEH. talks (both mix in PipeWire) and back up
-        after. mpv's volume is cubic: 70% is about 9 dB down; 30% was near silence."""
+        """What's playing, turned down a little while MEH. listens or talks (both mix in PipeWire)
+        and back up once neither does. mpv's volume is cubic: 70% is about 9 dB down; 30% was near
+        silence. Counted: pressing the mic over a reply ends the reply's duck while listening's
+        starts, and the volume must come back once, to where it was before either."""
         if down:
-            if self.session is None or self.session.ended:
+            self._ducks += 1
+            if self._ducks > 1 or self.session is None or self.session.ended:
                 return
             with contextlib.suppress(Exception):
                 vol = float(await self.mpv.get("volume"))
                 await self.mpv.set("volume", round(vol * DUCK))
                 self._ducked_from = vol
-        elif self._ducked_from is not None:
+            return
+        self._ducks = max(0, self._ducks - 1)
+        if self._ducks == 0 and self._ducked_from is not None:
             vol, self._ducked_from = self._ducked_from, None
             with contextlib.suppress(Exception):
                 await self.mpv.set("volume", vol)

@@ -13,11 +13,14 @@ from mehd.voice.service import Voice
 
 
 def pcm(*parts: tuple[str, float]) -> bytes:
-    """Silence, "speech" (a 300 Hz tone) and a dead mic (exact zeros), e.g. pcm(("quiet", 0.5), ("talk", 1.0))."""
+    """Silence, "speech" (a 300 Hz tone; "soft" is a quarter as loud) and a dead mic (exact zeros),
+    e.g. pcm(("quiet", 0.5), ("talk", 1.0))."""
     out = array.array("h")
+    loud = {"talk": 9000, "soft": 2200}
     for kind, secs in parts:
         for n in range(int(secs * RATE)):
-            out.append(int(9000 * math.sin(2 * math.pi * 300 * n / RATE)) if kind == "talk" else 0 if kind == "dead" else (n % 7) - 3)
+            out.append(int(loud[kind] * math.sin(2 * math.pi * 300 * n / RATE)) if kind in loud
+                       else 0 if kind == "dead" else (n % 7) - 3)
     return out.tobytes()
 
 
@@ -32,12 +35,18 @@ async def chunks_of(data: bytes, realtime: bool = False):
 async def test_hands_free_listening_ends_when_the_speaking_stops():
     u = Utterance(chunks_of(pcm(("quiet", 0.4), ("talk", 1.0), ("quiet", 3.0))), hands_free=True)
     got = await asyncio.wait_for(u.record(), 5)
-    assert u.heard_speech and 2.5 <= len(got) / (RATE * 2) <= 3.1 and u.ended == "quiet"  # 0.4 + 1.0 + ~1.5 of quiet
+    assert u.heard_speech and 3.0 <= len(got) / (RATE * 2) <= 3.6 and u.ended == "quiet"  # 0.4 + 1.0 + ~2 of quiet
 
     # a breath between words doesn't end it ("rewind ... five minutes")
-    u = Utterance(chunks_of(pcm(("quiet", 0.4), ("talk", 0.4), ("quiet", 1.0), ("talk", 0.8), ("quiet", 3.0))), hands_free=True)
+    u = Utterance(chunks_of(pcm(("quiet", 0.4), ("talk", 0.4), ("quiet", 1.6), ("talk", 0.8), ("quiet", 3.0))), hands_free=True)
     got = await asyncio.wait_for(u.record(), 5)
-    assert len(got) / (RATE * 2) >= 3.5
+    assert len(got) / (RATE * 2) >= 4.5
+
+    # talking straight away, loud then softer: the soft words aren't taken for quiet (it used to
+    # take the first 0.3 s for the room, which was the loud start, and end 1.5 s into the soft part)
+    u = Utterance(chunks_of(pcm(("talk", 0.6), ("soft", 3.0), ("quiet", 3.0))), hands_free=True)
+    got = await asyncio.wait_for(u.record(), 6)
+    assert u.ended == "quiet" and len(got) / (RATE * 2) >= 5.4
 
     # the W3's mic button let go: the sound goes dead, and that ends it at once
     u = Utterance(chunks_of(pcm(("quiet", 0.4), ("talk", 0.6), ("quiet", 0.3), ("dead", 3.0))), hands_free=True)
@@ -57,6 +66,8 @@ async def test_held_talk_button_listens_until_let_go():
     u.stop()
     await asyncio.wait_for(task, 2)
     assert level(pcm(("talk", 0.05))) > 0.1 > level(pcm(("quiet", 0.05)))
+    offset = array.array("h", [12000 + (n % 7) - 3 for n in range(800)]).tobytes()
+    assert level(offset) < 0.001  # the W3's wandering offset isn't sound
     assert wav_bytes(b"\0\0" * 10)[:4] == b"RIFF"
 
 

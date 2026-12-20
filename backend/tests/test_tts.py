@@ -100,3 +100,49 @@ async def test_a_voice_clip_is_sent_with_every_reply_and_dropped_if_the_server_c
         assert await sp.audio("Paused.") == b"RIFFwav"
         await sp.audio("Again.")
     assert ["speaker_ref_b64" in a for a in asked] == [True, False, False]
+
+
+async def test_listening_and_talking_share_one_duck_and_the_volume_comes_back_once():
+    from types import SimpleNamespace
+
+    from mehd.app import DUCK, Daemon
+
+    class Mpv:
+        def __init__(self):
+            self.volume = 100.0
+
+        async def get(self, name):
+            return self.volume
+
+        async def set(self, name, value):
+            self.volume = value
+    d = SimpleNamespace(session=SimpleNamespace(ended=False), mpv=Mpv(), _ducks=0, _ducked_from=None)
+    duck = Daemon._duck.__get__(d)
+    await duck(True)   # a reply starts
+    await duck(True)   # the mic is pressed over it: listening
+    await duck(False)  # the reply, cut off, lets go
+    assert d.mpv.volume == round(100 * DUCK)  # still down: listening
+    await duck(False)  # done listening
+    assert d.mpv.volume == 100
+    await duck(False)  # an extra let-go changes nothing
+    assert d.mpv.volume == 100 and d._ducks == 0
+
+
+async def test_the_mic_turns_what_is_playing_down_while_it_listens():
+    from mehd.voice.service import Voice
+
+    from tests.test_voice import chunks_of, pcm
+    ducks = []
+
+    async def duck(down):
+        ducks.append(down)
+
+    async def emit(e):
+        pass
+
+    async def act(i, heard):
+        return {"reply": "x", "go": None}
+    v = Voice(None, "http://stt", act, emit, chunks=lambda: chunks_of(pcm(("quiet", 6.0))), duck=duck)  # type: ignore[arg-type]
+    await v.press(hands_free=True)
+    await asyncio.wait_for(v._task, 10)
+    assert ducks == [True, False]

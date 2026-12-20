@@ -32,7 +32,8 @@ class Voice:
     def __init__(self, http: httpx.AsyncClient, stt_url: str | None, act: Act, emit: Emit,
                  llm_url: str | None = None, llm_model: str = "default", mic: str | None = None,
                  chunks: Callable[[], AsyncIterator[bytes]] | None = None, household: str | None = None,
-                 speak: Callable[[str], None] | None = None, hush: Callable[[], None] | None = None):
+                 speak: Callable[[str], None] | None = None, hush: Callable[[], None] | None = None,
+                 duck: Callable[[bool], Awaitable[None]] | None = None):
         self.http = http
         self.stt_url = stt_url
         self.llm_url, self.llm_model = llm_url, llm_model
@@ -40,6 +41,7 @@ class Voice:
         self.act = act
         self.emit = emit
         self.speak, self.hush = speak, hush  # say a reply out loud; stop saying it
+        self.duck = duck  # what's playing turned down while the mic is open (the remote hears the TV)
         self.chunks = chunks or (lambda: mic_chunks(mic))
         self.utterance: Utterance | None = None
         self._task: asyncio.Task | None = None
@@ -103,6 +105,8 @@ class Voice:
     async def _run(self, u: Utterance) -> None:
         try:
             await self.emit({"type": "voice", "state": "listening", "level": 0})
+            if self.duck:
+                await self.duck(True)
             try:
                 pcm = await u.record(self._level)
             except OSError as e:
@@ -111,7 +115,13 @@ class Voice:
                 return
             finally:
                 self.utterance = None
-            log.info("voice: %.1fs of sound, ended: %s", len(pcm) / 32000, u.ended or "stopped")
+                if self.duck:
+                    with contextlib.suppress(Exception):
+                        await asyncio.shield(self.duck(False))
+            sp = sorted(u.speech_levels)
+            log.info("voice: %.1fs of sound, ended: %s (room %.4f, speech median %.4f, %d of %d chunks)",
+                     len(pcm) / 32000, u.ended or "stopped", u.noise, sp[len(sp) // 2] if sp else 0.0,
+                     len(sp), len(pcm) // 1600)
             if not u.heard_speech or len(pcm) < MIN_SPEECH_S * 32000:
                 await self._tell({"type": "voice", "state": "error", "reply": "Didn't hear anything."})
                 return
