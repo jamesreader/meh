@@ -33,8 +33,8 @@ log = logging.getLogger(__name__)
 
 TEXT_CODECS = {"srt", "subrip", "ass", "ssa", "webvtt", "vtt", "mov_text", "smi", "text"}
 MAX_CHARS = 120_000  # a feature's dialogue is ~40-80k characters
-QUOTE_SCENE_S = 600.0  # a quoted line's scene starts no more than this before it
-QUOTE_LEAD_IN_S = 15.0  # with no better start, play from this long before the quoted line
+QUOTE_SCENE_S = 90.0  # a quoted line plays from its lead-up, no more than this before it
+QUOTE_LEAD_IN_S = 30.0  # with no lead-up that close, play from this long before the quoted line
 NOT_NEAR_S = 300.0  # after "wrong scene", nothing within this of the wrong try
 LEAD_IN_S = 4.0  # play from a moment before the scene's first line
 SRT_TIME = re.compile(r"(\d+):(\d\d):(\d\d)[,.](\d{1,3})\s*-->")
@@ -435,8 +435,8 @@ class Scenes:
         ask = (f"{title}{f' ({year})' if year else ''}, about {runtime} long.\n{about.strip()}\n\n"
                "Below is its dialogue, each line with the time it's said (H:MM:SS).\n"
                f"Where does this scene start: “{scene}”?\n{wrong}"
-               + (f"The line they quoted is said at {clock(near)}: give where the scene around it begins, at or before "
-                  "that.\n" if near is not None else "")
+               + (f"The line they quoted is said at {clock(near)}: give where its lead-up begins, at most a minute and a "
+                  "half before that.\n" if near is not None else "")
                + 
                "Actors' names mean the characters they play. Use what you know about it together with the dialogue. "
                "Give the time the scene begins: its first line, including the lead-up (a duel starts with the standoff, "
@@ -453,7 +453,8 @@ class Scenes:
                 return None
             start = near - QUOTE_LEAD_IN_S
         at = settle(cues, start, said.get("first_line"))
-        if near is not None and not near - QUOTE_SCENE_S <= at <= near:  # it wandered off: the quote is the truth
-            at = max(0.0, near - QUOTE_LEAD_IN_S)
+        if near is not None and not near - QUOTE_SCENE_S <= at <= near:  # too far off: the quote is the truth
+            back = max(0.0, near - QUOTE_LEAD_IN_S)
+            at = next((t for t, _ in cues if t >= back), back)  # on a line's start
         line = next((w for t, w in cues if t >= at - 0.5), said.get("first_line") or "")
         return {"at": max(0.0, at - LEAD_IN_S), "line": line}
