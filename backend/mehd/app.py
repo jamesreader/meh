@@ -41,6 +41,7 @@ from .nightly import Nightly
 from . import fuzzy, screensaver
 from .remote import SwitchButton, TalkButton, is_reserved, key_label
 from .scenes import Bazarr, Moments, Scenes
+from .subfiles import SubtitleFiles
 from .tvmaze import TVmaze
 from .voice.actions import VoiceActions
 from .voice.service import Voice
@@ -252,6 +253,7 @@ class Daemon:
         self.input_at = time.monotonic()
         self.saver_up = False
         self.nightly = Nightly(self)
+        self.subfiles = SubtitleFiles(self, settings.state_dir / "subtitle-files.json") if settings.subtitle_files else None
         self.tv_auto = TvAuto(self)  # the TV off when nothing plays, dimmed late at night when something does
         self.youtube = YouTube()
         self.park_thumbs = ParkThumbs(self.youtube.search, self._url_exists)
@@ -299,6 +301,8 @@ class Daemon:
         if self.run_background:
             self.nightly.start()
             self.tv_auto.start()
+            if self.subfiles:
+                self.subfiles.start()
             if self.prefs.get("pad_remote"):
                 self.pad.start()
             self.spawn(youtube_warm(self.google, self.channel_feeds), "youtube-warm")
@@ -755,6 +759,8 @@ class Daemon:
 
     async def close(self) -> None:
         await self.nightly.close()
+        if self.subfiles:
+            await self.subfiles.close()
         await self.tv_auto.close()
         if self.live:
             await self.live.close()
@@ -818,6 +824,12 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
             "plex": {"linked": d.server is not None, "server": d.server_name},
             "playing": d.session.snapshot() if d.session else None,
         }
+
+    @app.get("/api/subtitle-files")
+    async def subtitle_files() -> dict[str, Any]:
+        """How copying built-in subtitles out to files is going (MEH_SUBTITLE_FILES=1 only)."""
+        d = daemon()
+        return d.subfiles.status() if d.subfiles else {"off": True}
 
     @app.get("/api/idle")
     async def idle() -> dict[str, Any]:

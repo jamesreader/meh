@@ -38,6 +38,7 @@ class Settings:
     bazarr_url: str | None = None
     bazarr_key: str | None = None
     tvmaze: bool = True  # episode summaries from TVmaze (free, no key) to help pick an episode
+    subtitle_files: bool = False  # copy built-in text subtitles out beside the videos (the media host only)
     google_client_id: str | None = None  # YouTube sign-in: James's own OAuth client ("TVs and Limited Input")
     google_client_secret: str | None = None
     llm_url: str | None = None  # the local LLM (OpenAI-style, e.g. LiteLLM's /v1): Match check's second opinion, voice intent
@@ -78,6 +79,7 @@ class Settings:
             bazarr_url=os.environ.get("MEH_BAZARR_URL") or None,
             bazarr_key=os.environ.get("MEH_BAZARR_KEY") or None,
             tvmaze=os.environ.get("MEH_TVMAZE", "1") != "0",
+            subtitle_files=os.environ.get("MEH_SUBTITLE_FILES", "0") == "1",
             google_client_id=os.environ.get("MEH_GOOGLE_CLIENT_ID") or None,
             google_client_secret=os.environ.get("MEH_GOOGLE_CLIENT_SECRET") or None,
             llm_url=os.environ.get("MEH_LLM_URL") or None,
