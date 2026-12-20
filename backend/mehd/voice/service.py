@@ -22,6 +22,8 @@ log = logging.getLogger(__name__)
 
 TAP_S = 0.4  # a press shorter than this is a tap: keep listening until the speaking stops
 MIN_SPEECH_S = 0.3
+LAST_S = 180.0  # what they asked this recently can be corrected ("no, I said sun")
+DOWN = "The assistant isn't answering right now, so only simple commands work. Try again in a minute."
 
 Act = Callable[[dict[str, Any], str], Awaitable[dict[str, Any]]]
 Emit = Callable[[dict[str, Any]], Awaitable[None]]
@@ -43,6 +45,7 @@ class Voice:
         self.utterance: Utterance | None = None
         self._task: asyncio.Task | None = None
         self._pressed_at = 0.0
+        self._last: tuple[float, str, str] | None = None  # when, what they said, what MEH. did
 
     @property
     def available(self) -> bool:
@@ -136,8 +139,22 @@ class Voice:
             return out
         return await self.say(text)
 
+    def _before(self) -> str:
+        """The last thing they asked, if it was just now, for the agent to correct."""
+        if self._last is None or time.monotonic() - self._last[0] > LAST_S:
+            return ""
+        at, text, reply = self._last
+        return (f"Just before ({round(time.monotonic() - at)} seconds ago) they said: “{text}”. "
+                f"MEH. did: {reply}")
+
     async def say(self, text: str) -> dict[str, Any]:
         """Act on words (from speech-to-text, or typed for a test)."""
+        out = await self._say(text)
+        if out.get("reply"):
+            self._last = (time.monotonic(), text, out["reply"])
+        return out
+
+    async def _say(self, text: str) -> dict[str, Any]:
         await self.emit({"type": "voice", "state": "thinking", "heard": text})
         t0 = time.monotonic()
 
@@ -146,15 +163,18 @@ class Voice:
         if hasattr(self.act, "doing"):
             self.act.doing = doing
         meant = intents.quick(text)
+        down = False
         if meant is None and self.llm_url:  # a whole sentence: the agent, with MEH.'s tools
             try:
                 hints_for = getattr(self.act, "hints", None)
                 context_for = getattr(self.act, "context", None)
                 done = await agent.run(self.http, self.llm_url, self.llm_model, text, self.act,
                                        context_for() if context_for else "",
-                                       await hints_for(text) if hints_for else [], self.household, doing)
+                                       await hints_for(text) if hints_for else [], self.household, doing,
+                                       self._before())
             except Exception as e:
                 log.warning("voice: the LLM didn't answer (%s); using simple rules", e)
+                down = True
             else:
                 meant = done.pop("intent")
                 log.info("voice: %r -> %s -> %s (%.2fs)", text, meant, done.get("reply"), time.monotonic() - t0)
@@ -163,11 +183,16 @@ class Voice:
                 return out
         if meant is None:
             meant = intents.rules(text)
-        try:
-            done = await self.act(meant, text)
-        except Exception:
-            log.exception("voice action failed: %s", meant)
-            done = {"reply": "That didn't work.", "go": None}
+        if down and meant.get("action") == "unknown":
+            done = {"reply": DOWN, "go": None}
+        else:
+            try:
+                done = await self.act(meant, text)
+            except Exception:
+                log.exception("voice action failed: %s", meant)
+                done = {"reply": "That didn't work.", "go": None}
+            if down and str(done.get("reply") or "").startswith("Couldn't find"):
+                done = {"reply": DOWN, "go": None}  # the simple rules took the whole sentence for a title
         log.info("voice: %r -> %s -> %s (%.2fs)", text, meant, done.get("reply"), time.monotonic() - t0)
         out = {"type": "voice", "state": "done", "heard": text, "intent": meant, **done}
         await self._tell(out)

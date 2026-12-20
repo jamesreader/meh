@@ -295,8 +295,10 @@ async def test_the_agent_falls_back_when_the_llm_is_down():
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
         v = Voice(http, "http://stt/v1", act, lambda e: asyncio.sleep(0), llm_url="http://llm/v1")
-        out = await v.say("take me back to the home screen please")
-    assert acted and acted[0]["action"] != "agent" and out["reply"] == "Home."
+        out = await v.say("go home")
+        assert acted and acted[0]["action"] != "agent" and out["reply"] == "Home."
+        out = await v.say("take me back to the home screen please")  # the simple rules can't place it
+    assert len(acted) == 1 and out["reply"].startswith("The assistant isn't answering")
 
 
 async def test_no_speech_to_text_server_says_so():
@@ -394,3 +396,46 @@ async def test_the_agents_own_notes_never_reach_the_screen():
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
         out = await agent.run(http, "http://llm/v1", "default", "the battle bit", act, "")
     assert out["reply"] == agent.NOT_GOT and len(seen) == 2
+
+
+async def test_a_correction_sees_what_was_asked_just_before():
+    """"no, I said the dude that makes the sun": the agent is told what they asked a moment ago and
+    what MEH. did, so it redoes that (the same movie's scene) instead of searching for "Sun"."""
+    handler, seen = llm_turns([("scene", {"title": "Superman", "scene": "in prison with the dude that makes the sign"})],
+                              [("scene", {"title": "Superman", "scene": "in prison with the guy who makes the sun", "wrong": True})])
+    acted = []
+
+    async def act(i, heard):
+        acted.append(i)
+        return {"reply": "Superman (2025) from 1:53:53.", "go": None}
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+        v = Voice(http, "http://stt/v1", act, lambda e: asyncio.sleep(0), llm_url="http://llm/v1")
+        await v.say("play superman from the scene where he's in prison with the dude that makes the sign")
+        assert "Just before" not in seen[0][-1]["content"]
+        await v.say("no, I said the dude that makes the sun")
+        asked = seen[1][-1]["content"]
+        assert "Just before" in asked and "makes the sign" in asked and "Superman (2025) from 1:53:53." in asked
+        assert asked.index("Just before") < asked.index("They said: “no, I said")
+        assert "Correcting what they asked just before" in seen[1][0]["content"]
+        v._last = (v._last[0] - 1000, *v._last[1:])  # long ago: not a correction any more
+        handler2, seen2 = llm_turns([("control", {"command": "pause"})])
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler2)) as http:
+        v.http = http
+        await v.say("hold everything for a second")
+        assert "Just before" not in seen2[0][-1]["content"]
+
+
+async def test_when_the_llm_is_down_a_sentence_it_cant_place_says_so():
+    def handler(req):
+        return httpx.Response(429)
+
+    async def act(i, heard):
+        return {"reply": f"Couldn't find “{i.get('title')}”.", "go": {"name": "search", "query": i.get("title")}}
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+        v = Voice(http, "http://stt/v1", act, lambda e: asyncio.sleep(0), llm_url="http://llm/v1")
+        out = await v.say("go to the part where ephialtes betrays the spartans")
+        assert out["reply"].startswith("The assistant isn't answering") and out["go"] is None
+        out = await v.say("fast forward to when the hunchback betrays leonidas")
+        assert out["reply"].startswith("The assistant isn't answering")

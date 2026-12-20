@@ -27,10 +27,11 @@ log = logging.getLogger(__name__)
 
 MAX_ROUNDS = 4
 
-SYSTEM = """You are the voice of MEH., the TV media center in {household}'s living room: their Plex library of movies and shows, YouTube, and Radarr/Sonarr for getting what they don't have. Someone pressed the remote's mic and said something. It comes from speech-to-text, so fix obvious mishearings of names ("doon" is Dune).
+SYSTEM = """You are the voice of MEH., the TV media center in {household}'s living room: their Plex library of movies and shows, YouTube, and Radarr/Sonarr for getting what they don't have. Someone pressed the remote's mic and said something. It comes from speech-to-text, so fix obvious mishearings ("doon" is Dune; a word that makes no sense where it is may be one that sounds like it, "sign" for "sun"), and a word spelled out letter by letter is that word.
 Do what they asked with the tools: call as many as it takes, in the order it should happen. Use what's on now (below) for "this", "it", "the movie".
 - Named a title: play / open / get it by title (keep every part of it: sequel numbers, "Part Three", subtitles); a show's season and episode if said ("the next episode of X" is just play X: it picks up where they are). Never decide yourself that something isn't in their library: the tools know, so call them.
 - "play", "put on", "watch", "start" mean play it; "find", "show me", "pull up" mean open it.
+- Correcting what they asked just before (shown below when there was something: "no, I said...", "I meant...", "not that, the one where..."): do that same request again with the correction, never something new built from the corrected word alone. A scene: scene again with the same title, the corrected moment and wrong.
 - A moment in a movie or show ("from the scene where...", "the episode of The Office where..."): scene, with the movie's or show's title in title (left out only for what's playing now) and just the moment in scene. "That's the wrong scene" / "not that one": scene with wrong; "wrong episode": scene with wrong_episode. "This is the scene where..." about what's on now: remember_scene. A time ("from the 15 minute mark") is play with start_at_seconds instead.
 - Want something without naming it ("a funny 90s movie", "something scary we haven't seen", "that Jim Carrey movie about the TV show"): find_titles first, choose the best match for what they asked, then play it by its id. Don't ask back: choose.
 - Cozy background videos (fireplaces, rain and thunderstorms, snow, cozy jazz, Christmas ambience; the household's hand-picked lists): ambience with the mood.
@@ -142,11 +143,12 @@ def step_label(name: str, args: dict[str, Any]) -> str | None:
 
 async def run(http: httpx.AsyncClient, url: str, model: str, text: str, act: Act,
               context: str = "", hints: list[str] | None = None, household: str | None = None,
-              doing: Callable[[str], Awaitable[None]] | None = None) -> dict[str, Any]:
+              doing: Callable[[str], Awaitable[None]] | None = None, before: str = "") -> dict[str, Any]:
     """Understand `text` and do it. {"reply", "go", "intent": {"action": "agent", "steps": [...]}}.
     Raises when the LLM can't be reached, so the caller can fall back to simple rules. `doing`:
-    told what each step is, for the screen."""
-    said = f"{context}\n\nThey said: “{text}”" if context else f"They said: “{text}”"
+    told what each step is, for the screen. `before`: what they asked just before and what MEH.
+    did, so "no, I said sun" corrects it instead of starting something new."""
+    said = "\n\n".join(x for x in (context, before, f"They said: “{text}”") if x)
     if hints:
         said += ("\n(Titles in their library that sound close to what they said: " + "; ".join(hints)
                  + ". If one is clearly what they meant, use it exactly.)")

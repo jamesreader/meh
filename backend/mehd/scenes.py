@@ -438,7 +438,9 @@ class Scenes:
                + (f"The line they quoted is said at {clock(near)}: give where its lead-up begins, at most a minute and a "
                   "half before that.\n" if near is not None else "")
                + 
-               "Actors' names mean the characters they play. Use what you know about it together with the dialogue. "
+               "Actors' names mean the characters they play. What they said came through speech-to-text: a word that "
+               "doesn't fit this story may be a mishearing of one that sounds like it (\"sign\" for \"sun\"). "
+               "Use what you know about it together with the dialogue. "
                "Give the time the scene begins: its first line, including the lead-up (a duel starts with the standoff, "
                "not the shot; a rant with what sets it off), not the moment itself. "
                + ("If it isn't in this dialogue at all, say so.\n" if maybe_not_here else "If you're not sure, give your best guess.\n")

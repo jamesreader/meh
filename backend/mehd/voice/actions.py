@@ -428,14 +428,15 @@ class VoiceActions:
 
     async def do_scene(self, i, heard):
         """A moment in a movie or episode, from its dialogue (scenes.py). wrong: the last pick
-        wasn't it, look again in the same one; wrong_episode: try the next likely episode."""
+        wasn't it, look again in the same one, with what they said about it ("no, the guy who makes
+        the sun"); wrong_episode: try the next likely episode."""
         scenes, server = getattr(self.d, "scenes", None), self.d.server
         if scenes is None or server is None:
             return {"reply": "Scene search isn't set up.", "go": None}
         last = getattr(self, "_last_scene", None)
         note = ""
         if (i.get("wrong") or i.get("wrong_episode")) and last:
-            scene, note = last["scene"], heard  # their own words about it ("closer to the beginning")
+            scene, note = last["scene"], heard  # their own words about it ("closer to the beginning", "no, the guy who makes the sun")
             if i.get("wrong_episode"):
                 if not last["others"]:
                     return {"reply": "I don't have another episode in mind. Say which season and episode.", "go": None}
