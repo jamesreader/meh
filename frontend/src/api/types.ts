@@ -330,6 +330,25 @@ export interface YouTubeStatus {
   linking: boolean;
   sponsorblock: SponsorBlock;
 }
+/** A movie on its way to the Google Drive folder. */
+export interface Sending {
+  id: string;
+  title: string;
+  state: "waiting" | "sending" | "sent" | "failed";
+  size: number;
+  progress: number;
+  left_s: number | null;
+  error: string | null;
+}
+export interface SendStatus {
+  available: boolean; // MEH_SEND_TO is set on the box
+  connected: boolean;
+  to: string | null; // "Dad"
+  folder: string | null;
+  account: string | null;
+  linking: boolean;
+  items: Sending[];
+}
 export interface YouTubeRow {
   id: string;
   title: string;
@@ -542,4 +561,6 @@ export type DaemonEvent =
   | { type: "voice"; state: "error"; reply: string; heard?: string | null }
   | { type: "talk-learn"; key: number | null; label: string | null; error: string | null }
   | { type: "matchcheck"; state: "done"; checked: number; wrong: number; doubtful: number; fixed: number }
-  | ({ type: "youtube-link"; state: "linked" | "expired" | "denied" } & YouTubeStatus);
+  | ({ type: "youtube-link"; state: "linked" | "expired" | "denied" } & YouTubeStatus)
+  | ({ type: "send"; done: { title: string; state: "sent" | "failed"; error: string | null } | null } & SendStatus)
+  | ({ type: "send-link"; state: "linked" | "expired" | "denied" } & SendStatus);

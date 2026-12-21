@@ -39,8 +39,11 @@ class Settings:
     bazarr_key: str | None = None
     tvmaze: bool = True  # episode summaries from TVmaze (free, no key) to help pick an episode
     subtitle_files: bool = False  # copy built-in text subtitles out beside the videos (the media host only)
-    google_client_id: str | None = None  # YouTube sign-in: James's own OAuth client ("TVs and Limited Input")
+    google_client_id: str | None = None  # YouTube and Drive sign-in: James's own OAuth client ("TVs and Limited Input")
     google_client_secret: str | None = None
+    send_to: str | None = None  # send a movie to someone's Google Drive folder: who ("Dad"); None = no Send button
+    send_folder: str = "From MEH."  # the name of the folder MEH. makes for it (move or rename it as you like)
+    send_mbps: float | None = None  # upload no faster than this (Mbit/s); None = as fast as it goes
     llm_url: str | None = None  # the local LLM (OpenAI-style, e.g. LiteLLM's /v1): Match check's second opinion, voice intent
     llm_model: str = "default"
     stt_url: str | None = None  # speech to text, OpenAI-style /v1 (Granite Speech on the home LLM box)
@@ -86,6 +89,9 @@ class Settings:
             subtitle_files=os.environ.get("MEH_SUBTITLE_FILES", "0") == "1",
             google_client_id=os.environ.get("MEH_GOOGLE_CLIENT_ID") or None,
             google_client_secret=os.environ.get("MEH_GOOGLE_CLIENT_SECRET") or None,
+            send_to=os.environ.get("MEH_SEND_TO") or None,
+            send_folder=os.environ.get("MEH_SEND_FOLDER") or "From MEH.",
+            send_mbps=float(os.environ.get("MEH_SEND_MBPS") or 0) or None,
             llm_url=os.environ.get("MEH_LLM_URL") or None,
             llm_model=os.environ.get("MEH_LLM_MODEL") or "default",
             steam_cmd=tuple(find_steam() or ()),

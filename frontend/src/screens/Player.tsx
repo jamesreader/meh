@@ -8,6 +8,7 @@ import { Icon } from "../components/Icon";
 import { PersonCard } from "../components/PersonCard";
 import { Picker, type PickerOption } from "../components/Picker";
 import { Row } from "../components/Row";
+import { SendButton } from "../components/Send";
 import { UpgradeButton, copyNote } from "../components/Upgrade";
 import { useInitialFocus } from "../nav/focus";
 import { PLAY_PAUSE_KEYS, useBack } from "../nav/keys";
@@ -527,6 +528,7 @@ export function Player({ toast }: { toast: (m: string) => void }) {
               </Button>}
               {isVideo && !park && <VideoButtons key={item.id} p={p} toast={toast} onChannel={toChannel} />}
               {!isVideo && detail?.id === item.id && <UpgradeButton key={item.id} id={item.id} detail={detail} focusKey="pl:upgrade" toast={toast} />}
+              {item.type === "movie" && <SendButton key={`send:${item.id}`} id={item.id} focusKey="pl:send" toast={toast} />}
             </div>
             <div className="player-transport">
               {p.previous && <Button focusKey="pl:previous" icon="previous" iconOnly onPress={() => void api.player("previous")}>

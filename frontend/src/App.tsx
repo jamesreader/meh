@@ -144,6 +144,9 @@ function Shell() {
       const { type: _type, ...s } = e;
       setSettings(s as SettingsT);
     }
+    if (e.type === "send" && e.done) {
+      setToast(e.done.state === "sent" ? `${e.done.title} is in ${e.to}'s folder.` : `${e.done.title} didn't get to ${e.to}. ${e.done.error ?? ""}`);
+    }
     if (e.type === "library") invalidate("library"); // new on Plex: Home, rows and search pick it up quietly
     if (e.type === "arrival") {
       invalidate(); // it's in the library now: rows, search and its title page

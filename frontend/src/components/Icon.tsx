@@ -39,6 +39,7 @@ const PATHS = {
   search: <><circle cx="10.5" cy="10.5" r="6" /><path d="M15 15l5 5" /></>,
   who: <><circle cx="12" cy="8" r="3.5" /><path d="M5 20c0-3.9 3.1-7 7-7s7 3.1 7 7" /></>,
   upgrade: <><path d="M12 20V8.5M7 13l5-5 5 5" /><path d="M5.5 4h13" /></>,
+  send: <><path d="M20.5 3.5 10.5 13.5" /><path d="M20.5 3.5 14.5 20.5l-4-7-7-4z" /></>,
   download: <><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5" /><path d="M5 19.5h14" /></>,
   clock: <><circle cx="12" cy="12" r="8" /><path d="M12 7.5V12l3 2" /></>,
   youtube: <><rect x="3" y="6" width="18" height="12" rx="3.5" /><path d="m10.5 9.5 4 2.5-4 2.5z" /></>,

@@ -2,7 +2,7 @@ import { useEffect, useRef, useSyncExternalStore } from "react";
 import { demoApi, isDemo } from "./demo";
 import { report } from "../nav/idle";
 import type {
-  ArtKind, Artwork, DaemonEvent, Franchise, GroupAttr, GroupValue, Health, Hub, Letter, LibraryView, LinkState, MatchReport, MatchResults, MediaItem, PersonPage, PictureChange, PlayerTracks, Playing, ReclinarrSettings, SearchResults, Section, SectionPage, Settings, SettingsPatch, Slide, SortOption, SteamGames, SwitchStatus, TitleDetail, TitleState, TvMonitor, TvPicture, VideoState, VoiceStatus, YouTubeHome, YouTubePlaylist, YouTubeRow, YouTubeStatus,
+  ArtKind, Artwork, DaemonEvent, Franchise, GroupAttr, GroupValue, Health, Hub, Letter, LibraryView, LinkState, MatchReport, MatchResults, MediaItem, PersonPage, PictureChange, PlayerTracks, Playing, ReclinarrSettings, SearchResults, Section, SectionPage, SendStatus, Settings, SettingsPatch, Slide, SortOption, SteamGames, SwitchStatus, TitleDetail, TitleState, TvMonitor, TvPicture, VideoState, VoiceStatus, YouTubeHome, YouTubePlaylist, YouTubeRow, YouTubeStatus,
 } from "./types";
 
 export class ApiError extends Error {
@@ -206,6 +206,11 @@ export const liveApi = {
     call<{ subscribed: boolean }>(`/api/youtube/channel/${enc(channelId)}/subscribe`, json("POST", { on })),
   youtubeLink: () => call<{ code: string; url: string; expires_in: number }>("/api/youtube/link", { method: "POST" }),
   youtubeUnlink: () => call<YouTubeStatus>("/api/youtube/link", { method: "DELETE" }),
+  sends: () => call<SendStatus>("/api/send"),
+  send: (id: string) => call<SendStatus>(`/api/send/${enc(id)}`, { method: "POST" }),
+  sendCancel: (id: string) => call<SendStatus>(`/api/send/${enc(id)}`, { method: "DELETE" }),
+  sendLink: () => call<{ code: string; url: string; expires_in: number }>("/api/send/link", { method: "POST" }),
+  sendUnlink: () => call<SendStatus>("/api/send/link", { method: "DELETE" }),
   health: () => call<Health>("/api/health/full"),
   voice: () => call<VoiceStatus>("/api/voice"),
   screensaver: () => call<{ slides: Slide[] }>("/api/screensaver"),

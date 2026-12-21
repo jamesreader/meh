@@ -2,6 +2,8 @@ import { FocusContext, setFocus, useFocusable } from "@noriginmedia/norigin-spat
 import { useEffect, useState } from "react";
 import { ApiError, api, useDaemonEvents } from "../api/client";
 import type { Channels, HeldPace, NightDim, Passthrough, ReclinarrKindSettings, ReclinarrSettings, Section, Settings as SettingsT, TvMonitor, SponsorBlock, YouTubeStatus, MatchReport, VoiceStatus, Health, PictureChange, TvPicture } from "../api/types";
+import { PhoneCode, shortUrl } from "../components/PhoneCode";
+import { SendSetting } from "../components/Send";
 import { Button } from "../components/Button";
 import { Picker } from "../components/Picker";
 import { MainNav } from "../components/MainNav";
@@ -160,7 +162,7 @@ export function Settings({ sections, settings, onChange, server, toast }: Props)
     }
     try {
       const c = await api.youtubeLink();
-      setYtCode({ code: c.code, url: c.url.replace(/^https?:\/\/(www\.)?/, "") });
+      setYtCode({ code: c.code, url: shortUrl(c.url) });
     } catch {
       toast("YouTube sign-in isn't set up on this box yet.");
     }
@@ -430,7 +432,7 @@ export function Settings({ sections, settings, onChange, server, toast }: Props)
             <div className="setting-text">
               <h2>YouTube <span className="setting-now">{yt?.signed_in ? `Signed in${yt.account?.name ? ` as ${yt.account.name}` : ""}` : "Not signed in"}</span></h2>
               {ytCode ? (
-                <p className="yt-code">On your phone, go to <b>{ytCode.url}</b> and enter <b className="yt-code-big">{ytCode.code}</b></p>
+                <PhoneCode {...ytCode} />
               ) : (
                 <p>{yt?.signed_in ? "Like, subscribe and your playlists work from the couch."
                   : yt?.can_sign_in ? "Sign in with Google for likes, subscriptions and your playlists."
@@ -456,6 +458,8 @@ export function Settings({ sections, settings, onChange, server, toast }: Props)
             </div>
             <Button focusKey="set:autoplay" icon={autoplay ? "on" : "off"} onPress={() => void toggleAutoplay()}>{autoplay ? "On" : "Off"}</Button>
           </section>
+
+          <SendSetting toast={toast} />
 
           <section className="setting">
             <div className="setting-text">

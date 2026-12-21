@@ -7,6 +7,7 @@ import json
 import re
 import logging
 import time
+from collections.abc import Callable
 from contextlib import asynccontextmanager
 from typing import Any, Literal
 
@@ -20,6 +21,8 @@ from pydantic import BaseModel, Field
 from . import __version__
 from .config import Settings
 from .display import RefreshMatcher
+from .drive import Drive, Sender, SendError
+from .google import GoogleSignIn
 from .player import Mpv, MpvError
 from .playback import Cancelled, PlaybackSession
 from .plex import (
@@ -270,6 +273,11 @@ class Daemon:
         self.park_thumbs = ParkThumbs(self.youtube.search, self._url_exists)
         self.google = GoogleAccount(self.http, settings.google_client_id, settings.google_client_secret,
                                     load=lambda: self.state.get("google"), save=lambda t: self.state.update(google=t))
+        self.sender = Sender(self, Drive(self.http, settings.google_client_id, settings.google_client_secret,
+                                         load=lambda: self.state.get("google_drive"),
+                                         save=lambda t: self.state.update(google_drive=t)),
+                             settings.state_dir, settings.send_to, settings.send_folder, settings.send_mbps,
+                             ) if settings.send_to else None
         self.channel_feeds = ChannelFeeds(self.http)
         self.discover = Discover(self.http, self.google, self.channel_feeds.no_shorts)
         self.yt_lists = Lists(stars=settings.state_dir / "youtube-stars.json")
@@ -280,7 +288,7 @@ class Daemon:
                              if settings.bazarr_url and settings.bazarr_key else None,
                              moments=Moments(settings.state_dir / "moments.json"),
                              tvmaze=TVmaze(self.http, settings.state_dir / "tvmaze") if settings.tvmaze else None)
-        self.google_link: asyncio.Task | None = None
+        self.google_links: dict[str, asyncio.Task] = {}  # sign-ins waiting for their code, by event name
         self.park: TrailerPark | None = None  # Trailer Park, while it's on
         self.row_queue: RowQueue | None = None  # the row the playing YouTube video was started from
         self.later = WatchLater(self.state)
@@ -325,6 +333,8 @@ class Daemon:
                 self.subfiles.start()
             if self.prefs.get("pad_remote"):
                 self.pad.start()
+            if self.sender:
+                self.sender.start()
             self.spawn(youtube_warm(self.google, self.channel_feeds), "youtube-warm")
         with contextlib.suppress(Exception):
             if await self.display.recover():
@@ -866,8 +876,10 @@ class Daemon:
             await self.live.close()
         if self.matchcheck:
             await self.matchcheck.close()
-        if self.google_link:
-            self.google_link.cancel()
+        for t in self.google_links.values():
+            t.cancel()
+        if self.sender:
+            await self.sender.close()
         if self.reclinarr:
             await self.reclinarr.close()
         await self.switch_button.close()
@@ -1476,32 +1488,91 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
     async def youtube_subscriptions() -> dict[str, Any]:
         return {"items": await google(daemon().google.subscriptions())}
 
-    @app.post("/api/youtube/link")
-    async def youtube_link() -> dict[str, Any]:
-        """Google's TV sign-in: a code to enter at google.com/device."""
+    async def google_link(account: GoogleSignIn, event: str, view: Callable[[], dict[str, Any]]) -> dict[str, Any]:
+        """Google's TV sign-in: a code to enter at google.com/device. `event` tells the UI how it went."""
         d = daemon()
         try:
-            code = await d.google.start_link()
+            code = await account.start_link()
         except RuntimeError as e:
             raise HTTPException(409, str(e))
         except httpx.HTTPError as e:
             raise HTTPException(502, f"Google didn't answer: {e}")
 
         async def done(state: str) -> None:
-            await d.events.broadcast({"type": "youtube-link", "state": state, **yt_view()})
+            await d.events.broadcast({"type": event, "state": state, **view()})
 
-        if d.google_link:
-            d.google_link.cancel()
-        d.google_link = asyncio.create_task(d.google.wait_for_link(done), name="google-link")
+        if event in d.google_links:
+            d.google_links[event].cancel()
+        d.google_links[event] = asyncio.create_task(account.wait_for_link(done), name=event)
         return code
+
+    def google_unlink(account: GoogleSignIn, event: str) -> None:
+        if task := daemon().google_links.pop(event, None):
+            task.cancel()
+        account.sign_out()
+
+    @app.post("/api/youtube/link")
+    async def youtube_link() -> dict[str, Any]:
+        return await google_link(daemon().google, "youtube-link", yt_view)
 
     @app.delete("/api/youtube/link")
     async def youtube_unlink() -> dict[str, Any]:
-        d = daemon()
-        if d.google_link:
-            d.google_link.cancel()
-        d.google.sign_out()
+        google_unlink(daemon().google, "youtube-link")
         return yt_view()
+
+    # ---- send a movie to someone's Google Drive folder (mehd/drive.py) ------------------------
+
+    def sender() -> Sender:
+        s = daemon().sender
+        if s is None:
+            raise HTTPException(404, "sending isn't set up (MEH_SEND_TO)")
+        return s
+
+    def send_view() -> dict[str, Any]:
+        s = daemon().sender
+        return s.view() if s else {"available": False, "connected": False, "to": None, "folder": None, "account": None,
+                                   "linking": False, "items": []}
+
+    @app.get("/api/send")
+    async def sends() -> dict[str, Any]:
+        return send_view()
+
+    @app.post("/api/send/link")
+    async def send_link() -> dict[str, Any]:
+        s = sender()
+
+        def view() -> dict[str, Any]:
+            s.start()  # what was waiting for a sign-in goes now
+            return s.view()
+
+        return await google_link(s.drive, "send-link", view)
+
+    @app.delete("/api/send/link")
+    async def send_unlink() -> dict[str, Any]:
+        s = sender()
+        await s.close()
+        google_unlink(s.drive, "send-link")
+        return s.view()
+
+    @app.post("/api/send/{rating_key}")
+    async def send_movie(rating_key: str = PathParam(pattern=r"^\d+$")) -> dict[str, Any]:
+        s = sender()
+        server()
+        try:
+            await s.send(rating_key)
+        except NotSignedIn:
+            raise HTTPException(403, "Connect Google Drive in Settings first.")
+        except SendError as e:
+            raise HTTPException(409, str(e))
+        except httpx.HTTPError as e:
+            log.warning("Google Drive didn't answer: %s", e)
+            raise HTTPException(502, "Google Drive didn't answer.")
+        return s.view()
+
+    @app.delete("/api/send/{rating_key}")
+    async def send_cancel(rating_key: str = PathParam(pattern=r"^\d+$")) -> dict[str, Any]:
+        await sender().cancel(rating_key)
+        return send_view()
 
     # ---- voice -------------------------------------------------------------------------------
 

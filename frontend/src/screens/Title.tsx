@@ -7,6 +7,7 @@ import { PersonCard } from "../components/PersonCard";
 import { Picker, type PickerOption } from "../components/Picker";
 import { Row } from "../components/Row";
 import { ShowEpisodes } from "../components/ShowEpisodes";
+import { SendButton } from "../components/Send";
 import { UpgradeButton, copyNote } from "../components/Upgrade";
 import { useCopy } from "../copy";
 import { useInitialFocus, useKeepFocus, usePagePlay } from "../nav/focus";
@@ -161,6 +162,7 @@ export function Title({ id, onPlay, toast }: Props) {
                   <Button focusKey="act:start" icon="restart" onPress={() => onPlay(target, false)}>Play from start</Button>
                 )}
                 <UpgradeButton id={id} detail={d} focusKey="act:upgrade" toast={toast} onChange={setD} />
+                {d.type === "movie" && <SendButton id={id} focusKey="act:send" toast={toast} />}
                 {d.type === "episode" && d.parent_id && (
                   <Button focusKey="act:season" icon="season" onPress={() => nav.push({ name: "season", id: d.parent_id!, showId: d.grandparent_id ?? null, showTitle: d.title })}>
                     Season {d.parent_index}

@@ -52,14 +52,14 @@ def test_link_flow_then_home_and_images(tmp_path, plex_transport):
         assert c.get("/api/health").json()["plex"] == {"linked": True, "server": "Test Server"}
 
 
-def linked_client(tmp_path, transport):
+def linked_client(tmp_path, transport, **more):
     from mehd.state import StateStore
     from .conftest import LOCAL, SERVER_TOKEN, USER_TOKEN
 
     StateStore(tmp_path / "state").update(plex_token=USER_TOKEN, plex_server_url=LOCAL,
                                           plex_server_token=SERVER_TOKEN, plex_server_name="Test Server")
     settings = Settings(state_dir=tmp_path / "state", ui_dir=None, mpv_socket=tmp_path / "mpv.sock",
-                        mpv_bin=str(tmp_path / "no-such-mpv"))
+                        mpv_bin=str(tmp_path / "no-such-mpv"), **more)
     return TestClient(create_app(settings, transport=transport))
 
 

@@ -1,7 +1,8 @@
 import type { Api } from "./client";
 import { markerAt } from "./types";
-import { dispatchEvent } from "./client";
+import { ApiError, dispatchEvent } from "./client";
 import type {
+  Sending, SendStatus,
   ArtKind, CopyQuality, Franchise, FranchiseFilm, GetResult, GroupAttr, Hub, LibraryView, MatchReport, MatchResults, MediaItem, ParkView, PersonPage, PlayerTracks, Playing, ReclinarrKindSettings, ReclinarrSettings, Section, Settings, TitleDetail, TitleState, Track, TvMonitor, TvPicture, VideoState, VoiceStatus, YouTubeStatus,
 } from "./types";
 
@@ -252,6 +253,7 @@ const PARK_CHANNELS = [
 ].map((c) => ({ ...c, thumb: art(`${c.title} trailer`, 1280, 720, false) }));
 let yt: YouTubeStatus = { available: true, signed_in: false, can_sign_in: true, account: null, feeds: false, linking: false, sponsorblock: "button" };
 let savedForLater: MediaItem[] = [];
+let sends: SendStatus = { available: true, connected: false, to: "Dad", folder: "From MEH.", account: null, linking: false, items: [] };
 let partWay: MediaItem[] = []; // videos left part-way, the latest first (mehd's youtube-resume.json)
 const DEMO_PLAYLISTS = [{ id: "PLdemo00001", title: "Knife sharpening", count: 12 }, { id: "PLdemo00002", title: "Lawn stuff", count: 7 }];
 let liked = new Set<string>();
@@ -611,6 +613,41 @@ export const demoApi: Api = {
   youtubeUnlink: () => {
     yt = { ...yt, signed_in: false, account: null };
     return later(yt, 100);
+  },
+  sends: () => later(sends, 50),
+  send: (id) => {
+    if (!sends.connected) return Promise.reject(new ApiError(403, "Forbidden", "Connect Google Drive in Settings first."));
+    const m = find(id)!;
+    const others = sends.items.filter((x) => x.id !== id);
+    const it: Sending = { id, title: m.title, state: "sending", size: 21.4e9, progress: 0, left_s: 9000, error: null };
+    sends = { ...sends, items: [...others, it] };
+    const tick = setInterval(() => {
+      const have = sends.items.find((x) => x.id === id);
+      if (!have) return clearInterval(tick);
+      const progress = Math.min(1, have.progress + 0.05);
+      const done = progress >= 1;
+      if (done) clearInterval(tick);
+      const next: Sending = { ...have, progress, state: done ? "sent" : "sending", left_s: done ? null : Math.round((1 - progress) * 9000) };
+      sends = { ...sends, items: sends.items.map((x) => (x.id === id ? next : x)) };
+      dispatchEvent({ type: "send", done: done ? { title: m.title, state: "sent", error: null } : null, ...sends });
+    }, 1000);
+    return later(sends, 400);
+  },
+  sendCancel: (id) => {
+    sends = { ...sends, items: sends.items.filter((x) => x.id !== id) };
+    dispatchEvent({ type: "send", done: null, ...sends });
+    return later(sends, 100);
+  },
+  sendLink: () => {
+    setTimeout(() => {
+      sends = { ...sends, connected: true, account: "sam@example.com" };
+      dispatchEvent({ type: "send-link", state: "linked", ...sends });
+    }, 5000);
+    return later({ code: "MEHD-EMO2", url: "https://www.google.com/device", expires_in: 1800 }, 300);
+  },
+  sendUnlink: () => {
+    sends = { ...sends, connected: false, account: null };
+    return later(sends, 100);
   },
   trailerPark: (channel) => {
     const c = PARK_CHANNELS.find((x) => x.id === channel)!;
