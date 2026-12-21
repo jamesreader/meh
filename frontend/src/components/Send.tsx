@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { getCurrentFocusKey, setFocus } from "@noriginmedia/norigin-spatial-navigation";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { ApiError, api, useDaemonEvents } from "../api/client";
 import type { Sending, SendStatus } from "../api/types";
 import { useCopy } from "../copy";
@@ -58,9 +59,14 @@ export function SendSetting({ toast }: { toast: (m: string) => void }) {
     setCode(null);
     toast(e.state === "linked" ? `Google Drive is connected${e.account ? ` as ${e.account}` : ""}.` : "That code ran out. Try again.");
   });
-  if (!s?.available || !s.to) return null;
-  const going = s.items.filter((x) => x.state === "sending" || x.state === "waiting");
+  const going = (s?.items ?? []).filter((x) => x.state === "sending" || x.state === "waiting");
   const now = going.find((x) => x.state === "sending") ?? going[0];
+  // Stop goes away once nothing is being sent (stopped, or done): the focus on it moves to its neighbor
+  const stoppable = !!now;
+  useLayoutEffect(() => {
+    if (stoppable) return () => { if (getCurrentFocusKey() === "set:send-stop") setFocus("set:send"); };
+  }, [stoppable]);
+  if (!s?.available || !s.to) return null;
   const connect = async () => {
     try {
       if (s.connected) return setS(await api.sendUnlink());
