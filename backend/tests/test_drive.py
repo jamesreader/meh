@@ -96,8 +96,8 @@ class Box:
         return {"type": kind, "title": "Face/Off", "year": 1997,
                 "Media": [{"Part": [{"key": f"/library/parts/{key}/file.mkv", "file": "/m/faceoff.x265.mkv", "size": SIZE}]}]}
 
-    def part_url(self, key):
-        return f"http://plex{key}?X-Plex-Token=secret"
+    async def read_part(self, key, start, length):
+        return await self.http.get(f"http://plex{key}", headers={"Range": f"bytes={start}-{start + length - 1}"})
 
     async def finish(self):
         await asyncio.wait_for(self.sender._task, 10)
@@ -170,15 +170,14 @@ async def test_what_cant_be_sent_says_why(google, tmp_path, monkeypatch):
 async def test_cancel_stops_it_and_the_next_one_goes(google, tmp_path, monkeypatch):
     b = Box(google, tmp_path, monkeypatch)
     hold = asyncio.Event()
-    chunk = b.sender._chunk
+    read = b.sender._read
 
     async def slow(it, start, length):
         if it["id"] == "1":
             await hold.wait()
-        async for piece in chunk(it, start, length):
-            yield piece
+        return await read(it, start, length)
 
-    b.sender._chunk = slow
+    b.sender._read = slow
     await b.sender.send("1")
     await b.sender.send("2")
     await asyncio.sleep(0.05)
@@ -186,6 +185,52 @@ async def test_cancel_stops_it_and_the_next_one_goes(google, tmp_path, monkeypat
     assert await b.sender.cancel("1") and not await b.sender.cancel("1")
     await b.finish()
     assert list(b.sender.items) == ["2"] and b.sender.items["2"]["state"] == "sent"
+
+
+async def test_a_slow_upload_reads_plex_at_full_speed_and_keeps_to_the_pace(google, tmp_path, monkeypatch):
+    """Plex hangs up on a slow reader (2026-12-20): the pace is Google's side only."""
+    b = Box(google, tmp_path, monkeypatch)
+    b.sender.rate = 4e6
+    began = asyncio.get_running_loop().time()
+    await b.sender.send("1")
+    await b.finish()
+    assert asyncio.get_running_loop().time() - began > 0.6 * SIZE / 4e6
+    assert next(iter(google.uploads.values()))["got"] == MOVIE
+
+
+async def test_the_part_is_read_without_the_token_in_the_address():
+    from mehd.plex.client import ClientIdentity, PlexServer
+
+    seen = []
+
+    def plex(req):
+        seen.append(req)
+        return httpx.Response(206, content=b"x" * 10, headers={"content-range": "bytes 5-14/99"})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(plex)) as http:
+        r = await PlexServer(http, "http://plex", "tok", ClientIdentity("id", "box")).read_part("/library/parts/1/file.mkv", 5, 10)
+    assert len(r.content) == 10 and seen[0].headers["range"] == "bytes=5-14" and seen[0].headers["x-plex-token"] == "tok"
+    assert "tok" not in str(seen[0].url)
+
+
+def test_the_log_never_has_a_secret():
+    import logging
+
+    from mehd.health import NoSecrets
+
+    def logged(msg, *args, exc=None):
+        rec = logging.LogRecord("httpx", logging.INFO, "f", 1, msg, args, exc)
+        assert NoSecrets().filter(rec)
+        return logging.Formatter("%(message)s").format(rec)
+
+    url = httpx.URL("https://g/upload?fields=id&upload_id=SECRET1&session_crd=SECRET2")
+    line = logged('HTTP Request: %s %s "%s"', "PUT", url, "OK")
+    assert "SECRET" not in line and "fields=id" in line and line.startswith("HTTP Request: PUT https://g/upload")
+    assert logged("GET /part?X-Plex-Token=SECRET3") == "GET /part?X-Plex-Token=…"
+    try:
+        raise RuntimeError("for url 'https://g/?upload_id=SECRET4'")
+    except RuntimeError as e:
+        assert "SECRET" not in logged("couldn't send", exc=(type(e), e, e.__traceback__))
 
 
 def test_names():

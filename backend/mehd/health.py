@@ -6,9 +6,11 @@ part with a short timeout, in parallel, so Settings can say what's wrong in one 
 
 import asyncio
 import collections
+import contextlib
 import json
 import logging
 import os
+import re
 import resource
 import shutil
 import time
@@ -45,6 +47,22 @@ class Problems(logging.Handler):
 
 PROBLEMS = Problems()
 
+# what must never reach the journal: Plex's token, and Google's upload addresses (whoever has one can write to it)
+SECRET = re.compile(r"((?:X-Plex-Token|upload_id|session_crd|access_token|refresh_token|client_secret|apikey)(?:=|%3D))[^&\s\"')]+", re.I)
+
+
+class NoSecrets(logging.Filter):
+    """On every handler: httpx logs each address it calls, with whatever is in it."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        with contextlib.suppress(Exception):
+            text = record.getMessage()
+            if SECRET.search(text):
+                record.msg, record.args = SECRET.sub(r"\1…", text), ()
+            if record.exc_info and not record.exc_text:
+                record.exc_text = SECRET.sub(r"\1…", logging.Formatter().formatException(record.exc_info))
+        return True
+
 
 class JsonLines(logging.Formatter):
     """MEH_LOG_FORMAT=json: one JSON object per line (time, level, logger, message, exception)."""
@@ -53,7 +71,7 @@ class JsonLines(logging.Formatter):
         out: dict[str, Any] = {"t": round(record.created, 3), "level": record.levelname.lower(),
                                "logger": record.name, "msg": record.getMessage()}
         if record.exc_info:
-            out["exc"] = self.formatException(record.exc_info)
+            out["exc"] = record.exc_text or self.formatException(record.exc_info)
         return json.dumps(out, ensure_ascii=False)
 
 
@@ -65,6 +83,8 @@ def setup_logging(fmt: str | None = None) -> None:
         handler.setFormatter(logging.Formatter("%(levelname)s %(name)s: %(message)s"))
     root = logging.getLogger()
     root.handlers[:] = [handler, PROBLEMS]
+    for h in root.handlers:
+        h.filters[:] = [NoSecrets()]
     root.setLevel(logging.INFO)
 
 

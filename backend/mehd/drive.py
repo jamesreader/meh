@@ -250,6 +250,7 @@ class Sender:
     async def _upload(self, it: dict[str, Any]) -> str:
         fails = 0
         asked = False  # does Google agree on how much it has?
+        known = 0  # how much Google had when it last said
         while True:
             try:
                 if not it.get("uri"):
@@ -258,13 +259,14 @@ class Sender:
                     self._save()
                 if asked:
                     n = min(CHUNK, it["size"] - it["sent"])
-                    have, done = await self.drive.put(it["uri"], it["size"], it["sent"], n, self._chunk(it, it["sent"], n))
+                    start, data = it["sent"], await self._read(it, it["sent"], n)
+                    have, done = await self.drive.put(it["uri"], it["size"], start, n, self._paced(it, start, data))
                 else:  # after a restart or a break: go on from what Google has
                     have, done = await self.drive.put(it["uri"], it["size"])
                     asked = True
-                if have > it["sent"] or done:
+                if have > known or done:  # more of it is there: the connection works
                     fails = 0
-                it["sent"] = have
+                it["sent"] = known = have
                 self._save()
                 if done:
                     return done
@@ -276,28 +278,31 @@ class Sender:
                 fails += 1
                 if fails >= GIVE_UP:
                     raise
-                log.info("sending %s: %s; trying again", it["name"], type(e).__name__)
+                log.info("sending %s: %s %s; trying again", it["name"], type(e).__name__, str(e)[:120])
                 self.speed, asked = 0.0, False
                 await asyncio.sleep(RETRY_S[min(fails, len(RETRY_S)) - 1])
 
-    async def _chunk(self, it: dict[str, Any], start: int, length: int) -> AsyncIterator[bytes]:
-        """`length` bytes of the movie from Plex, at no more than the set pace, telling the UI as it goes."""
-        async with self.d.http.stream("GET", self.d.server.part_url(it["part"]), timeout=60,
-                                      headers={"Range": f"bytes={start}-{start + length - 1}"}) as r:
-            total = r.headers.get("content-range", "").rpartition("/")[2]
-            if r.status_code == 404 or (r.status_code == 206 and total != str(it["size"])):
-                raise SendError("The file changed while it was being sent. Send it again.")
-            if r.status_code != 206:
-                raise httpx.ReadError(f"Plex answered {r.status_code}")
-            began, out = time.monotonic(), 0
-            async for piece in r.aiter_bytes(PIECE):
-                if self.rate and (early := out / self.rate - (time.monotonic() - began)) > 0:
-                    await asyncio.sleep(early)
-                yield piece
-                out += len(piece)
-                it["sent"] = start + out
-                took = time.monotonic() - began
-                if took > 1:
-                    self.speed = out / took
-                if time.monotonic() - self._told >= TELL_EVERY_S:
-                    await self._tell()
+    async def _read(self, it: dict[str, Any], start: int, length: int) -> bytes:
+        """`length` bytes of the movie from Plex."""
+        r = await self.d.server.read_part(it["part"], start, length)
+        total = r.headers.get("content-range", "").rpartition("/")[2]
+        if r.status_code == 404 or (r.status_code == 206 and total != str(it["size"])):
+            raise SendError("The file changed while it was being sent. Send it again.")
+        if r.status_code != 206 or len(r.content) != length:
+            raise httpx.ReadError(f"Plex answered {r.status_code}, {len(r.content)} bytes of {length}")
+        return r.content
+
+    async def _paced(self, it: dict[str, Any], start: int, data: bytes) -> AsyncIterator[bytes]:
+        """The chunk in pieces, at no more than the set pace, telling the UI as it goes."""
+        began = time.monotonic()
+        for out in range(0, len(data), PIECE):
+            if self.rate and (early := out / self.rate - (time.monotonic() - began)) > 0:
+                await asyncio.sleep(early)
+            yield data[out:out + PIECE]
+            done = min(out + PIECE, len(data))
+            it["sent"] = start + done
+            took = time.monotonic() - began
+            if took > 1:
+                self.speed = done / took
+            if time.monotonic() - self._told >= TELL_EVERY_S:
+                await self._tell()

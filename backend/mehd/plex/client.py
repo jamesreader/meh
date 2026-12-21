@@ -457,6 +457,12 @@ class PlexServer:
         r.raise_for_status()
         return r
 
+    async def read_part(self, part_key: str, start: int, length: int) -> httpx.Response:
+        """`length` bytes of a media file, all at once: Plex hangs up on a reader that's slower than
+        it likes for 10 s or so."""
+        return await self.http.get(f"{self.base_url}{part_key}", timeout=60, headers={
+            **self.identity.headers(self.token), "Range": f"bytes={start}-{start + length - 1}"})
+
     def part_url(self, part_key: str) -> str:
         """Direct-play URL for mpv. Contains the token: hand it only to the local player."""
         if part_key.startswith(("http://", "https://")):  # e.g. a Plex-hosted trailer: already a full URL
