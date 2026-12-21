@@ -99,6 +99,8 @@ const remote = (key: string, title: string, year: number, kind: "movie" | "show"
 });
 const REMOTE: Record<string, TitleState> = {
   "movie:tmdb:841": remote("movie:tmdb:841", "Dune", 1984, "movie", "get"),
+  "movie:tmdb:705861": remote("movie:tmdb:705861", "Hustle", 2022, "movie", "acquiring",
+    { arr_id: 14, progress: 1, eta: null, stuck: "Hustle.and.Flow.2005.1080p.BluRay" }),
   "movie:tmdb:1170608": remote("movie:tmdb:1170608", "Dune: Part Three", 2026, "movie", "wanted",
     { arr_id: 12, release: { date: "2027-03-10", label: "Digital" } }),
   "show:tvdb:81189": remote("show:tvdb:81189", "Breaking Bad", 2008, "show", "get"),
@@ -674,7 +676,7 @@ export const demoApi: Api = {
     if (!t) return Promise.reject(new Error("unknown title"));
     // acquiring, a bit more each look; "It's here." after about 20 s
     const started = Date.now();
-    REMOTE[key] = { ...t, state: "acquiring", arr_id: 99, progress: 0 };
+    REMOTE[key] = { ...t, state: "acquiring", arr_id: 99, progress: 0, stuck: null };
     const tick = setInterval(() => {
       const p = Math.min(1, (Date.now() - started) / 20_000);
       if (REMOTE[key].state !== "acquiring") return clearInterval(tick);
@@ -687,6 +689,7 @@ export const demoApi: Api = {
     }, 1000);
     return later({ ...REMOTE[key], undo: 99 }, 300);
   },
+  retryGet: (key: string) => demoApi.getIt(key),
   upgrade: (key: string) => {
     const id = key.split(":")[2];
     const q = LOW[id];

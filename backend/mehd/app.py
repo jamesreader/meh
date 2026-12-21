@@ -1184,6 +1184,16 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
         except ArrError as e:
             raise HTTPException(502, str(e))
 
+    @app.post("/api/titles/{key}/retry")
+    async def title_retry(key: str) -> dict[str, Any]:
+        """Try another copy, when Radarr or Sonarr won't file the one that came."""
+        try:
+            return await reclinarr().retry(title_key(key))
+        except LookupError as e:
+            raise HTTPException(409, str(e))
+        except ArrError as e:
+            raise HTTPException(502, str(e))
+
     @app.post("/api/titles/{key}/upgrade")
     async def title_upgrade(key: str) -> dict[str, Any]:
         """Upgrade on the title page: Radarr looks for a better copy, and replaces this one with it."""

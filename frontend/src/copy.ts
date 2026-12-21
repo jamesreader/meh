@@ -33,6 +33,7 @@ export const COPY = {
   searchingForIt: ["Looking for a copy. Patience is a virtue, apparently.", "Searching for a release."],
   almost: ["Almost… Plex is looking at it.", "Downloaded. Plex is adding it."],
   gettingIt: ["On it. Eventually.", "Added. Searching now."],
+  tryingAnother: ["That one's gone. Looking for a better idea.", "Removed. Searching for another copy."],
   undone: ["Never mind, then.", "Cancelled."],
   upgradeAsked: ["Looking for a better copy. This one stays until it shows up.", "Searching for a better copy."],
   noReclinarr: ["Radarr and Sonarr aren't set up here. Getting things is someone else's problem.", "Radarr and Sonarr aren't set up."],

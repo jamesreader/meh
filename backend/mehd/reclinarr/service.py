@@ -5,7 +5,7 @@ For any title key it answers one question, what the title page's primary button 
     play       Plex has it
     get        nowhere: Get It adds it to Radarr/Sonarr and searches
     wanted     Radarr/Sonarr have it, monitored, nothing found yet (with the release date if unreleased)
-    acquiring  in the download queue (progress, ETA)
+    acquiring  in the download queue (progress, ETA); `stuck`: it's down, but won't be filed
     almost     downloaded, Plex hasn't scanned it yet (Plex gets nudged)
 
 What you Get stays tracked (in state.json, across restarts) until Plex has it; then everyone hears
@@ -218,7 +218,8 @@ class Reclinarr:
         queue = {q["id"]: q for q in await self.arr_for(key.kind).queue()}
         if arr_id in queue:
             q = queue[arr_id]
-            return {**out, "state": "acquiring", "progress": q["progress"], "eta": q["eta"]}
+            return {**out, "state": "acquiring", "progress": q["progress"], "eta": q["eta"],
+                    "stuck": q["stuck"][0]["release"] if q["stuck"] and not q["moving"] else None}
         stats = found.get("statistics") or {}
         has_file = found.get("hasFile") or (stats.get("episodeFileCount") or 0) > 0
         if has_file and str(key) in self.tracked:
@@ -282,6 +283,24 @@ class Reclinarr:
         log.info("Get It: %s (%s) added to %s", found.get("title"), key, type(arr).__name__)
         return {**await self.state(key, use_index=False), "undo": added.get("id")}
 
+    @staticmethod
+    async def _stuck(arr: Arr, arr_id: int) -> list[dict[str, Any]]:
+        return next((q["stuck"] for q in await arr.queue() if q["id"] == arr_id), [])
+
+    async def retry(self, key: TitleKey) -> dict[str, Any]:
+        """Try another copy: the download that's stuck goes (Hustle's was Hustle & Flow, 2026-12-20),
+        and Radarr/Sonarr look for a different one."""
+        arr = self.arr_for(key.kind)
+        found = await self._find(key)
+        stuck = await self._stuck(arr, found["id"]) if found and found.get("id") else []
+        if not stuck:
+            raise LookupError("nothing is stuck")
+        await arr.try_another(found["id"], stuck)
+        self._track(str(key), {"arr_id": found["id"], "title": found.get("title", ""), "added": time.time()})
+        self.start()
+        log.info("Try another copy: %s, instead of %s", found.get("title"), ", ".join(sorted({s["release"] for s in stuck})))
+        return await self.state(key, use_index=False)
+
     # ---- Upgrade (a cam, a telesync, an SD copy: mehd/quality.py) ------------------------------
 
     async def quality(self, key: TitleKey | None, media: dict[str, Any] | None) -> dict[str, Any] | None:
@@ -298,7 +317,7 @@ class Reclinarr:
         q["downloading"] = None
         if q["upgrade"]:
             queue = {x["id"]: x for x in await radarr.queue()}
-            if found["id"] in queue:
+            if found["id"] in queue and queue[found["id"]]["moving"]:
                 q["downloading"] = queue[found["id"]]["progress"]
         return q
 
@@ -321,7 +340,7 @@ class Reclinarr:
                 raise LookupError("The Get It quality profile doesn't allow upgrades: pick one that does in Settings")
         if pid != was or not found.get("monitored"):
             await radarr.update({**found, "qualityProfileId": pid, "monitored": True})
-        await radarr.command("MoviesSearch", movieIds=[found["id"]])
+        await radarr.try_another(found["id"], await self._stuck(radarr, found["id"]))
         log.info("Upgrade: %s (%s) searching on %s", found.get("title"), key, profiles[pid]["name"])
         return {"profile": profiles[pid]["name"], "changed": pid != was}
 

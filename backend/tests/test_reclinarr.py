@@ -1,8 +1,10 @@
 import asyncio
 import json
+import sys
 from datetime import datetime, timedelta, timezone
 
 import httpx
+import pytest
 
 from mehd.reclinarr import Radarr, Reclinarr, Sonarr
 from mehd.state import Prefs, StateStore
@@ -32,6 +34,7 @@ MOVIES = {  # what Radarr knows, by TMDB id; "id" = it's in Radarr
             "qualityProfileId": 1, "movieFile": {"relativePath": "Cammed (2025).mkv",
                                                  "quality": {"quality": {"name": "TELESYNC", "source": "telesync"}}}},
 }
+QUEUE = []  # more of Radarr's queue, for the test that needs it
 SHOWS = {"81189": {"title": "Breaking Bad", "year": 2008, "tvdbId": 81189,
                    "seasons": [{"seasonNumber": 0}, {"seasonNumber": 1}, {"seasonNumber": 2}]}}
 
@@ -58,6 +61,9 @@ def arr_transport(log):
         if p in ("/api/v3/qualityprofile",):
             return httpx.Response(200, json=[{"id": 1, "name": "Any", "upgradeAllowed": False},
                                              {"id": 4, "name": "HD-1080p", "upgradeAllowed": True}])
+        if p.startswith("/api/v3/queue/") and req.method == "DELETE":
+            QUEUE[:] = [r for r in QUEUE if r["id"] != int(p.rsplit("/", 1)[1])]
+            return httpx.Response(200)
         if p.startswith("/api/v3/movie/") and req.method == "PUT":
             return httpx.Response(202, json=json.loads(req.content))
         if p == "/api/v3/command" and req.method == "POST":
@@ -66,7 +72,7 @@ def arr_transport(log):
             return httpx.Response(200, json=[{"id": 3, "path": "/mnt/media/Media/Movies"},
                                              {"id": 4, "path": "/mnt/mormedia/Media/Movies"}])
         if p == "/api/v3/queue":
-            recs = [{"movieId": 13, "size": 1000, "sizeleft": 570, "estimatedCompletionTime": "2026-12-16T09:00:00Z"}]
+            recs = [{"id": 70, "movieId": 13, "size": 1000, "sizeleft": 570, "estimatedCompletionTime": "2026-12-16T09:00:00Z"}, *QUEUE]
             return httpx.Response(200, json={"records": recs if "includeMovie" in q else []})
         if p == "/api/v3/series" and req.method == "GET" and "tvdbId" in q:
             return httpx.Response(200, json=[])
@@ -141,6 +147,31 @@ async def test_every_state_of_the_primary_button(tmp_path):
         assert acq["state"] == "acquiring" and acq["progress"] == 0.43
         assert (await st("movie:tmdb:100"))["state"] == "almost"
         assert (await st("show:tvdb:81189"))["meta"]["seasons"] == 2  # specials don't count
+
+
+async def test_a_download_radarr_wont_file_is_stuck_and_another_is_tried(tmp_path, monkeypatch):
+    """Hustle (2022), 2026-12-20: Radarr took Hustle & Flow (2005), wouldn't file it, and it sat at 100 %."""
+    monkeypatch.setitem(MOVIES, "705861", {"id": 21, "title": "Hustle", "year": 2022, "tmdbId": 705861, "hasFile": False,
+                                           "monitored": True, "status": "released"})
+    wrong = {"id": 71, "movieId": 21, "size": 1000, "sizeleft": 0, "status": "completed", "title": "Hustle.and.Flow.2005.1080p",
+             "downloadId": "abc", "trackedDownloadStatus": "warning", "trackedDownloadState": "importBlocked"}
+    monkeypatch.setattr(sys.modules[__name__], "QUEUE", [wrong])
+    log, events = [], []
+    r, _, http = await make(tmp_path, log, events)
+    key = TitleKey.parse("movie:tmdb:705861")
+    async with http:
+        st = await r.state(key)
+        assert st["state"] == "acquiring" and st["stuck"] == "Hustle.and.Flow.2005.1080p"
+        assert (await r.state(TitleKey.parse("movie:tmdb:693134")))["stuck"] is None
+        after = await r.retry(key)
+        assert ("DELETE", "/api/v3/queue/71", {"removeFromClient": "true", "blocklist": "true", "skipRedownload": "true"}, None) in log
+        assert [b for m, p, _, b in log if p == "/api/v3/command"] == [{"name": "MoviesSearch", "movieIds": [21]}]
+        assert after["state"] == "wanted" and str(key) in r.tracked
+        with pytest.raises(LookupError):
+            await r.retry(key)
+        # just finished, being filed: not stuck
+        QUEUE.append({**wrong, "trackedDownloadStatus": "ok", "trackedDownloadState": "importPending"})
+        assert (await r.state(key))["stuck"] is None
 
 
 async def test_get_it_with_defaults_undo_and_arrival(tmp_path):

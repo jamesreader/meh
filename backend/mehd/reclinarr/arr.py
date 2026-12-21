@@ -46,7 +46,9 @@ class Arr:
                 for f in await self._req("GET", "/rootfolder")]
 
     async def queue(self) -> list[dict[str, Any]]:
-        """What's downloading, one entry per title: progress 0-1 and an ETA from the download client."""
+        """What's downloading, one entry per title: progress 0-1 and an ETA from the download client.
+        `stuck`: the downloads that finished but Radarr/Sonarr won't file (the wrong movie, say);
+        they sit in the queue at 100 % until someone does something."""
         include = "includeMovie" if self.kind == "movie" else "includeSeries"
         page = await self._req("GET", "/queue", params={include: "true", "pageSize": 200})
         out: dict[int, dict[str, Any]] = {}
@@ -54,9 +56,15 @@ class Arr:
             item_id = r.get("movieId") if self.kind == "movie" else r.get("seriesId")
             if item_id is None:
                 continue
-            q = out.setdefault(item_id, {"id": item_id, "size": 0, "left": 0, "eta": None, "status": r.get("status")})
+            q = out.setdefault(item_id, {"id": item_id, "size": 0, "left": 0, "eta": None, "status": r.get("status"),
+                                         "stuck": [], "moving": 0})
             q["size"] += r.get("size") or 0
             q["left"] += r.get("sizeleft") or 0
+            if _stuck(r):
+                q["stuck"].append({"queue_id": r["id"], "download": r.get("downloadId") or r["id"], "release": r.get("title") or "",
+                                   "episode": r.get("episodeId")})
+            else:
+                q["moving"] += 1
             eta = r.get("estimatedCompletionTime")
             if eta and (q["eta"] is None or eta > q["eta"]):
                 q["eta"] = eta
@@ -64,9 +72,28 @@ class Arr:
             q["progress"] = round(1 - q["left"] / q["size"], 3) if q["size"] else 0.0
         return list(out.values())
 
+    async def _search(self, item_id: int, stuck: list[dict[str, Any]]) -> None:
+        raise NotImplementedError
+
+    async def try_another(self, item_id: int, stuck: list[dict[str, Any]]) -> None:
+        """Throw away downloads it won't file, never take those releases again, and look for others."""
+        for queue_id in {s["download"]: s["queue_id"] for s in stuck}.values():  # a season pack is one download
+            await self._req("DELETE", f"/queue/{queue_id}", params={"removeFromClient": "true", "blocklist": "true",
+                                                                    "skipRedownload": "true"})
+        await self._search(item_id, stuck)
+
+
+def _stuck(r: dict[str, Any]) -> bool:
+    """Downloaded, and waiting for a person: Radarr/Sonarr can't or won't import it."""
+    state = r.get("trackedDownloadState")
+    return state == "importBlocked" or (state == "importPending" and r.get("trackedDownloadStatus") in ("warning", "error"))
+
 
 class Radarr(Arr):
     kind, scheme = "movie", "tmdb"
+
+    async def _search(self, item_id: int, stuck: list[dict[str, Any]]) -> None:
+        await self.command("MoviesSearch", movieIds=[item_id])
 
     async def lookup(self, term: str) -> list[dict[str, Any]]:
         return await self._req("GET", "/movie/lookup", params={"term": term})
@@ -110,6 +137,12 @@ class Radarr(Arr):
 
 class Sonarr(Arr):
     kind, scheme = "show", "tvdb"
+
+    async def _search(self, item_id: int, stuck: list[dict[str, Any]]) -> None:
+        if episodes := sorted({s["episode"] for s in stuck if s["episode"]}):
+            await self.command("EpisodeSearch", episodeIds=episodes)
+        else:
+            await self.command("SeriesSearch", seriesId=item_id)
 
     async def lookup(self, term: str) -> list[dict[str, Any]]:
         return await self._req("GET", "/series/lookup", params={"term": term})

@@ -220,6 +220,7 @@ export interface TitleState {
   arr_id?: number;
   progress?: number;
   eta?: string | null;
+  stuck?: string | null; // acquiring, but Radarr/Sonarr won't file what came: that release's name
   release?: { date: string; label: string } | null;
   undo?: number;
   meta?: {

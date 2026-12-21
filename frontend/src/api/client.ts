@@ -124,6 +124,8 @@ export const liveApi = {
     invalidate();
     return r;
   },
+  /** the copy that came is stuck: drop it and look for another */
+  retryGet: (key: string) => call<TitleState>(`/api/titles/${enc(key)}/retry`, { method: "POST" }),
   /** Upgrade on the title page: Radarr looks for a better copy (`profile`: the quality profile it uses) */
   upgrade: async (key: string) => {
     const r = await call<{ profile: string; changed: boolean }>(`/api/titles/${enc(key)}/upgrade`, json("POST", {}));

@@ -86,6 +86,18 @@ export function RemoteTitle({ id, onPlay, toast }: { id: string; onPlay: (item: 
       setBusy(false);
     }
   };
+  const retry = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      setT(await api.retryGet(t.key));
+      toast(copy("tryingAnother"));
+    } catch {
+      toast(copy("error"));
+    } finally {
+      setBusy(false);
+    }
+  };
   const undo = async () => {
     setUndoLeft(0);
     try {
@@ -99,7 +111,9 @@ export function RemoteTitle({ id, onPlay, toast }: { id: string; onPlay: (item: 
 
   let status: string | null = null;
   if (t.state === "wanted") status = t.release ? `${copy("waitingToExist")} ${t.release.label}: ${dateLabel(t.release.date)}.` : copy("searchingForIt");
-  if (t.state === "acquiring") status = etaLabel(t.eta) ?? copy("acquiringSlow");
+  const arr = isShow ? "Sonarr" : "Radarr";
+  const stuck = t.state === "acquiring" && !!t.stuck;
+  if (t.state === "acquiring") status = stuck ? `${arr} downloaded this, but won't add it: ${t.stuck}` : etaLabel(t.eta) ?? copy("acquiringSlow");
   if (t.state === "almost") status = copy("almost");
   const meta = [m.year, isShow && m.seasons ? `${m.seasons} season${m.seasons === 1 ? "" : "s"}` : null,
     !isShow && m.runtime_min ? `${Math.floor(m.runtime_min / 60)} h ${m.runtime_min % 60} min` : null].filter(Boolean);
@@ -112,7 +126,7 @@ export function RemoteTitle({ id, onPlay, toast }: { id: string; onPlay: (item: 
           <header className="title-head">
             {m.poster && <img className="title-poster" src={m.poster} alt="" />}
             <div className="title-info">
-              <div className="title-kicker">{t.state === "get" ? "Not in your library" : isShow ? "On its way · Sonarr" : "On its way · Radarr"}</div>
+              <div className="title-kicker">{t.state === "get" ? "Not in your library" : `${stuck ? "Stuck" : "On its way"} · ${arr}`}</div>
               <h1>{m.title}</h1>
               <div className="title-meta">
                 {meta.map((x) => <span key={String(x)}>{x}</span>)}
@@ -129,7 +143,8 @@ export function RemoteTitle({ id, onPlay, toast }: { id: string; onPlay: (item: 
                   <Button focusKey="act:choose" icon="seasons" onPress={() => setChoose(true)}>Choose seasons</Button>
                 )}
                 {t.state === "wanted" && <Button focusKey="act:primary" primary icon="clock" onPress={() => status && toast(status)}>Wanted</Button>}
-                {t.state === "acquiring" && (
+                {stuck && <Button focusKey="act:primary" primary icon="restart" onPress={() => void retry()}>Try another copy</Button>}
+                {t.state === "acquiring" && !stuck && (
                   <Button focusKey="act:primary" primary icon="download" onPress={() => status && toast(status)}>
                     {`Acquiring… ${Math.round((t.progress ?? 0) * 100)} %`}
                   </Button>
@@ -138,7 +153,7 @@ export function RemoteTitle({ id, onPlay, toast }: { id: string; onPlay: (item: 
                 {undoLeft > 0 && <Button focusKey="act:undo" icon="close" onPress={() => void undo()}>{`Undo (${undoLeft})`}</Button>}
               </div>
               {status && <p className="remote-status">{status}</p>}
-              {t.state === "acquiring" && (
+              {t.state === "acquiring" && !stuck && (
                 <div className="remote-progress"><span style={{ width: `${Math.round((t.progress ?? 0) * 100)}%` }} /></div>
               )}
             </div>

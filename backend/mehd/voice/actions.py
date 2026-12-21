@@ -378,7 +378,7 @@ class VoiceActions:
         reply = {
             "get": f"You don't have {name} yet. OK gets it.",
             "wanted": f"{name} is wanted: it isn't out to get yet.",
-            "acquiring": f"{name} is on its way.",
+            "acquiring": f"{name} is stuck: the copy that came won't do. OK tries another." if found.get("stuck") else f"{name} is on its way.",
             "almost": f"{name} is almost here.",
         }.get(state or "", f"{name}.")
         return {"reply": reply, "go": {"name": "title", "id": found["key"]}}
