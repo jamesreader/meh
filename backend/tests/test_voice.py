@@ -92,6 +92,8 @@ def test_quick_commands_need_no_llm():
     assert q("turn off the TV") == {"action": "tv_off"} and q("skip the intro") == {"action": "skip"}
     for bed in ("All right, time to go to bed.", "it's bedtime", "Okay, we're going to bed", "time for bed"):
         assert q(bed) == {"action": "tv_off"}, bed
+    for on in ("turn the tv on.", "Turn on the TV", "turn the TV back on", "TV on"):
+        assert q(on) == {"action": "tv_on"}, on
     assert q("play time to go to bed") is None and q("put on something for bedtime") is None
     assert q("play gran turismo") is None
 
@@ -138,6 +140,9 @@ class FakeTV:
 
     async def keypress(self, k):
         self.keys.append(k)
+
+    async def wake_to_input(self):
+        self.keys.append("woke")
 
 
 class FakeIndex:
@@ -289,6 +294,10 @@ async def test_the_agent_has_a_tool_to_turn_the_tv_off():
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
         out = await agent.run(http, "http://llm/v1", "default", "I'm beat, kill the TV", VoiceActions(d), "")
     assert out["reply"] == "Good night." and d.tv.keys == ["PowerOff"]
+    handler, _ = llm_turns([("turn_on_tv", {})])  # "turn the tv on." got "I can't turn the TV on"
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+        out = await agent.run(http, "http://llm/v1", "default", "get the TV going again", VoiceActions(d), "")
+    assert out["reply"] == "The TV's on." and d.tv.keys == ["PowerOff", "woke"]
 
 
 def llm_turns(*turns):

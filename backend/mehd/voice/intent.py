@@ -4,7 +4,7 @@ tools, for whole sentences), which also fixes misheard names ("doon part 3" -> "
 Three"). Without an LLM, simple patterns cover play / get / search / YouTube / trailers / ambience.
 
 An intent is a dict: {"action": ..., plus what that action needs}:
-  pause, resume, stop, next, skip, home, back, mute, tv_off, screensaver
+  pause, resume, stop, next, skip, home, back, mute, tv_on, tv_off, screensaver
   seek {seconds | to_seconds}       volume {steps} (+ up, - down)
   picture {setting, value} | {setting, delta} | {preset} | {save_as} | {screen}   (the TV's picture)
   play / open / get {title, year, kind, season, episode}
@@ -170,6 +170,8 @@ def quick(text: str) -> dict[str, Any] | None:
             r"(?:(?:all ?right|alright|ok|okay|well|so) )?(?:(?:it's |it is )?(?:time (?:to go to|for) (?:bed|sleep)|bed ?time)"
             r"|(?:i'm|we're|i am|we are) (?:going|off) to (?:bed|sleep))(?: now)?", t):
         return {"action": "tv_off"}
+    if re.fullmatch(r"(?:turn|switch|power) (?:on (?:the )?(?:tv|television)|(?:the )?(?:tv|television)(?: back)? on)|(?:the )?tv on|wake up the tv", t):
+        return {"action": "tv_on"}
     if re.fullmatch(r"(?:(?:start|show|run|put on|turn on|bring up|go to|switch to) )?(?:the |a )?screen ?saver(?: on| mode)?", t):
         return {"action": "screensaver"}
     if re.fullmatch(r"(go home|home|home screen|take me home|main menu)", t):

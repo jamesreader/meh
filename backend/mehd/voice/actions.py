@@ -249,6 +249,12 @@ class VoiceActions:
         await self.d.tv.keypress("VolumeMute")
         return {"reply": "Mute.", "go": None}
 
+    async def do_tv_on(self, i, heard):
+        if self.d.tv is None:
+            return {"reply": "There's no TV set up (MEH_TV_HOST).", "go": None}
+        await self.d.tv.wake_to_input()
+        return {"reply": "The TV's on.", "go": None}
+
     async def do_tv_off(self, i, heard):
         if self.d.tv is None:
             return {"reply": "There's no TV set up (MEH_TV_HOST).", "go": None}

@@ -60,6 +60,8 @@ Do what they asked with the tools: call as many as it takes, in the order it sho
 When you're done, answer for the TV's speech bubble: one short sentence for what you did, up to three for the answer to a question (name a few titles when that's the answer). They can't answer back, so never ask a question. No markdown, no lists."""
 
 TOOLS: list[dict[str, Any]] = [
+    {"name": "turn_on_tv", "description": "Turn the TV on, or switch it back to MEH. from another input. For \"turn on the TV\", \"wake up the TV\". Not needed before playing something.",
+     "parameters": {"type": "object", "properties": {}}},
     {"name": "turn_off_tv", "description": "Turn the TV off, now (it can't be set for later). For \"turn off the TV\", \"goodnight\", \"time for bed\", \"we're going to sleep\". It pauses what's playing by itself: \"pause it and turn off the TV\" is just this.",
      "parameters": {"type": "object", "properties": {}}},
     {"name": "control", "description": "Player and screen commands.",
@@ -145,6 +147,8 @@ def intent_for(name: str, args: dict[str, Any]) -> dict[str, Any]:
     """A doing tool's call as the intent VoiceActions acts on."""
     if name == "turn_off_tv":
         return {"action": "tv_off"}
+    if name == "turn_on_tv":
+        return {"action": "tv_on"}
     if name == "stop_sending":
         return {"action": "send", "stop": True, **args}
     if name == "control":
