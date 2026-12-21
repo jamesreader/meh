@@ -70,8 +70,9 @@ export function YouTube({ sections, startPark }: { sections: Section[]; startPar
   }, [version]);
 
   const rows = home?.rows.filter((r) => r.items.length) ?? [];
-  // his first row, then the hand-picked lists (2026-12-19), then Trailer Park, then the rest
-  let lead = rows.length ? 1 : 0;
+  // what he left part-way and his first row, then the hand-picked lists (2026-12-19), then Trailer
+  // Park, then the rest
+  let lead = Math.min(rows.length, rows[0]?.id === "yt.continue" ? 2 : 1);
   while (rows[lead]?.id.startsWith("yt.list.")) lead++;
   const first = rows[0];
   const firstKey = first ? cardKey(first.id, first.items[0]) : home?.trailer_park[0] ? `park:${home.trailer_park[0].id}` : "topnav";

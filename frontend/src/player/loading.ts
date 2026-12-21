@@ -70,9 +70,8 @@ export function lookOf(item: Pick<MediaItem, "type" | "title" | "subtitle" | "ep
 
 /** The kicker for a press: where it starts. */
 export function startKicker(item: Pick<MediaItem, "source" | "view_offset_ms" | "type">, resume: boolean): string {
-  if (item.source === "youtube") return "YouTube";
   const at = resume && item.type !== "clip" ? item.view_offset_ms ?? 0 : 0;
-  return at > 60_000 ? `Resuming at ${clock(at)}` : "Starting";
+  return at > 60_000 ? `Resuming at ${clock(at)}` : item.source === "youtube" ? "YouTube" : "Starting";
 }
 
 /** Up at once on a press. The token says, later, whether this play is still the one on screen. */

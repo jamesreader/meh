@@ -58,6 +58,7 @@ from .youtube import (TRAILER_CHANNELS, GoogleAccount, NotSignedIn, ParkThumbs, 
 from .youtube.lists import Lists
 from .youtube.discover import CLIP_MIN_S, Discover
 from .youtube.posted import Posted
+from .youtube.resume import ResumePoints
 from .youtube.queue import RowQueue
 from .youtube.rss import ChannelFeeds, channel_rows
 from .youtube.rss import warm as youtube_warm
@@ -273,6 +274,7 @@ class Daemon:
         self.discover = Discover(self.http, self.google, self.channel_feeds.no_shorts)
         self.yt_lists = Lists(stars=settings.state_dir / "youtube-stars.json")
         self.posted = Posted(settings.state_dir / "youtube-posted.json", self.google.posted, lambda: self.google.signed_in)
+        self.yt_resume = ResumePoints(settings.state_dir / "youtube-resume.json")
         self.scenes = Scenes(self.http, settings.state_dir / "dialogue", settings.llm_url, settings.llm_model,
                              Bazarr(self.http, settings.bazarr_url, settings.bazarr_key)
                              if settings.bazarr_url and settings.bazarr_key else None,
@@ -577,16 +579,21 @@ class Daemon:
 
     async def play_youtube(self, video_id: str, video: dict[str, Any] | None = None,
                            at_ms: int | None = None, row: RowQueue | None = None) -> PlaybackSession:
-        """Play a YouTube video on the same player. MpvError or OSError: no player. `row`: the row it
-        was started from, for Next, Previous and autoplay."""
+        """Play a YouTube video on the same player, from `at_ms` or where it was left. MpvError or
+        OSError: no player. `row`: the row it was started from, for Next, Previous and autoplay.
+        Trailers and the hand-picked ambience start from the top: a 12-hour snowstorm put on for the
+        night that picks up at hour 10 runs out at midnight."""
         if self.session:
             await self.session.end()
         with contextlib.suppress(MpvError, OSError):
             await self.mpv.use_shell_if_up()
         self.row_queue = row
+        points = self.yt_resume if self.park is None and self.yt_lists.list_of(video_id) is None else None
+        if at_ms is None and points is not None:
+            at_ms = points.at(video_id)
         session = YouTubeSession(self.mpv, self.server, self.on_playback, self.on_player_message,
                                  http=self.http, sponsorblock=self.prefs.get("sponsorblock"),
-                                 queue=self.park if self.park is not None else row)
+                                 queue=self.park if self.park is not None else row, resume_points=points)
         session.auto_next = self.park is not None or bool(self.prefs.get("youtube_autoplay"))
         self.session = session
         try:
@@ -595,6 +602,11 @@ class Daemon:
             await self._failed(session, e)
             raise
         return session
+
+    async def dress(self, *rows: list[dict[str, Any]]) -> None:
+        """What every YouTube card shows of its own: when it was posted, and how far in it was left."""
+        await self.posted.fill(*rows)
+        self.yt_resume.mark(*rows)
 
     async def _failed(self, session: PlaybackSession, e: BaseException) -> None:
         """A play that didn't start. Cancelled: Back or another play already ended it; the player
@@ -1230,7 +1242,7 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
         try:
             got = await coro
             if isinstance(got, list):
-                await daemon().posted.fill(got)
+                await daemon().dress(got)
             return got
         except PermissionError as e:
             raise HTTPException(403, str(e))
@@ -1330,14 +1342,16 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
         rows[at:at] = listed
         d.spawn(d.park_thumbs.warm(), "park-thumbs")  # the tiles' pictures, found while he looks
         park = [{"id": c["id"], "title": c["title"], "thumb": f"/api/youtube/park/{c['id']}/thumb"} for c in TRAILER_CHANNELS]
-        await d.posted.fill(*(r["items"] for r in rows))
+        if left := d.yt_resume.items():
+            rows.insert(0, {"id": "yt.continue", "title": "Continue watching", "items": left[:20]})
+        await d.dress(*(r["items"] for r in rows))
         return {**yt_view(), "rows": rows, "trailer_park": park, "channels": channels, "playlists": playlists}
 
     @app.get("/api/youtube/lists")
     async def youtube_lists(place: Literal["home", "youtube"] = "home") -> dict[str, Any]:
         """The hand-picked lists for Home (or YouTube's tab): read from the box, no YouTube call."""
         rows = daemon().yt_lists.rows(place)
-        await daemon().posted.fill(*(r["items"] for r in rows))
+        await daemon().dress(*(r["items"] for r in rows))
         return {"rows": rows}
 
     @app.get("/api/youtube/park/{cid}/thumb")
@@ -1396,7 +1410,7 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
     @app.get("/api/youtube/later")
     async def youtube_later() -> dict[str, Any]:
         items = daemon().later.items()
-        await daemon().posted.fill(items)
+        await daemon().dress(items)
         return {"items": items}
 
     @app.post("/api/youtube/later")

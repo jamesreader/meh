@@ -13,6 +13,7 @@ import httpx
 from ..playback import OBS_TIME, PlaybackSession
 from .client import YTDL_FALLBACK, YTDL_FORMAT, cookies, watch_url, ytdlp_path
 from .queue import RowQueue
+from .resume import ResumePoints
 from .trailers import TrailerPark
 
 log = logging.getLogger(__name__)
@@ -43,11 +44,12 @@ class YouTubeSession(PlaybackSession):
     reports = False
 
     def __init__(self, *args: Any, http: httpx.AsyncClient, sponsorblock: str = "button",
-                 queue: Any = None, **kw: Any):
+                 queue: Any = None, resume_points: ResumePoints | None = None, **kw: Any):
         super().__init__(*args, **kw)
         self.http = http
         self.sponsorblock = sponsorblock  # "off", "button", "auto"
         self.queue = queue  # Trailer Park, or the row it was started from: what plays next
+        self.resume_points = resume_points  # None: always from the start (trailers, ambience)
         self._skipped: set[int] = set()
         self._sb_task: asyncio.Task | None = None
         self._retried = False
@@ -90,6 +92,8 @@ class YouTubeSession(PlaybackSession):
         if isinstance(res, dict) and isinstance(res.get("playlist_entry_id"), int):
             self._entry_id = res["playlist_entry_id"]
         self._check()
+        if self.resume_points is not None:
+            self._reporter = asyncio.create_task(self._report_loop(), name=f"youtube-resume-{video_id}")
         if self.sponsorblock != "off":
             self._sb_task = asyncio.create_task(self._load_segments(), name=f"sponsorblock-{video_id}")
         await self.emit({"type": "playback", "state": "started", **self.snapshot()})
@@ -132,12 +136,19 @@ class YouTubeSession(PlaybackSession):
     async def _retry(self) -> None:
         try:
             await self.mpv.set("ytdl-format", YTDL_FALLBACK)
-            res = await self.mpv.load(watch_url(self.rating_key), None, self.title)
+            at = self.position_ms / 1000 if self.position_ms else None  # where start() asked for
+            res = await self.mpv.load(watch_url(self.rating_key), at, self.title)
             if isinstance(res, dict) and isinstance(res.get("playlist_entry_id"), int):
                 self._entry_id = res["playlist_entry_id"]
         except Exception as e:
             log.warning("YouTube %s retry failed: %s", self.rating_key, e)
             await self.end(stop_player=False)
+
+    async def _report(self, state: str) -> None:
+        """What Plex gets for its videos, kept on the box: where this one is."""
+        if self.resume_points is not None and self.ready and self.duration_ms:
+            self.resume_points.note(self.item, self.position_ms, self.duration_ms, finished=self.finished,
+                                    playing=state == "playing")
 
     async def setup_tracks(self) -> None:
         # no Plex sidecars and no subtitle default for YouTube: just tell the UI what mpv has

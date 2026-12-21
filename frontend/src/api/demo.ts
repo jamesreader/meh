@@ -252,6 +252,7 @@ const PARK_CHANNELS = [
 ].map((c) => ({ ...c, thumb: art(`${c.title} trailer`, 1280, 720, false) }));
 let yt: YouTubeStatus = { available: true, signed_in: false, can_sign_in: true, account: null, feeds: false, linking: false, sponsorblock: "button" };
 let savedForLater: MediaItem[] = [];
+let partWay: MediaItem[] = []; // videos left part-way, the latest first (mehd's youtube-resume.json)
 const DEMO_PLAYLISTS = [{ id: "PLdemo00001", title: "Knife sharpening", count: 12 }, { id: "PLdemo00002", title: "Lawn stuff", count: 7 }];
 let liked = new Set<string>();
 let subscribed = new Set<string>();
@@ -275,6 +276,13 @@ function endPlayback(continuing = false) {
   if (it) {
     it.view_offset_ms = ended.position_ms >= 0.9 * ended.duration_ms ? 0 : ended.position_ms;
     it.progress = it.view_offset_ms / ended.duration_ms;
+  }
+  const v = VIDEOS.find((x) => x.id === ended.id); // as mehd: not the trailers, not the ambience
+  if (v) {
+    const over = ended.position_ms < 10_000 || ended.duration_ms - ended.position_ms <= 60_000;
+    v.view_offset_ms = over ? 0 : ended.position_ms;
+    v.progress = v.view_offset_ms / ended.duration_ms;
+    partWay = [...(over ? [] : [v]), ...partWay.filter((x) => x !== v)];
   }
   setTimeout(() => dispatchEvent({ type: "playback", state: "ended", ...ended }), 80);
 }
@@ -336,7 +344,7 @@ function playDemoVideo(v: MediaItem, handOn = false): Playing {
   const at = demoRow.findIndex((x) => x.id === v.id);
   const next = park?.queue[0]?.v ?? (at >= 0 ? demoRow[at + 1] ?? null : null);
   const previous = !park && at > 0 ? demoRow[at - 1] : null;
-  playing = { id: v.id, title: v.title, item: v, position_ms: 0, duration_ms: dur, paused: false, ended: false, markers, next, previous,
+  playing = { id: v.id, title: v.title, item: v, position_ms: v.view_offset_ms, duration_ms: dur, paused: false, ended: false, markers, next, previous,
     trailer_park: parkView() };
   tracks = { audio: [{ id: 1, label: "English (Opus)", language: "en", forced: false, external: false, selected: true }], subtitle: [] };
   clearInterval(ticker);
@@ -532,6 +540,7 @@ export const demoApi: Api = {
   youtubeHome: () => later({
     ...yt,
     rows: [
+      ...(partWay.length ? [{ id: "yt.continue", title: "Continue watching", items: partWay }] : []),
       { id: "yt.home", title: yt.feeds ? "Recommended" : "New trailers", items: yt.feeds ? VIDEOS : TRAILERS.map((t) => t.v) },
       ...LISTS(),
       ...(savedForLater.length ? [{ id: "yt.meh-later", title: "Saved for later", items: savedForLater }] : []),

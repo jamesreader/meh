@@ -70,7 +70,7 @@ export function Home({ sections }: { sections: Section[] }) {
   useEffect(() => {
     if (hubs === null) return;
     api.youtubeHome().then((h) => {
-      const r = h.rows[0];
+      const r = h.rows.find((x) => x.id !== "yt.continue");
       if (r?.items.length) setYt({ id: "yt.home", title: `YouTube · ${r.title}`, items: r.items.slice(0, 20), more: false } as Hub);
     }, () => undefined);
   }, [hubs === null]); // eslint-disable-line react-hooks/exhaustive-deps

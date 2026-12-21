@@ -203,7 +203,7 @@ function Shell() {
   }, [nav, taglines]);
 
   const playVideo = useCallback(async (video: MediaItem) => {
-    const n = beginLoading(lookOf(video, "YouTube"), video.id);
+    const n = beginLoading(lookOf(video, startKicker(video, true)), video.id);
     await started(n, api.playVideo(video, rowOf(video.id)), "YouTube isn't answering right now.");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nav, taglines]);
