@@ -195,7 +195,7 @@ export function Settings({ sections, settings, onChange, server, toast }: Props)
       if (e.key !== null) {
         setTalkError(null);
         setVoice((v) => v && { ...v, talk: { key: e.key, label: e.label, learning: false } });
-        toast(`Hold ${e.label} and talk.`);
+        toast(`Press ${e.label} and talk.`);
       } else if (e.error === "timeout") {
         setTalkError(null);
         setVoice((v) => v && { ...v, talk: { ...v.talk, learning: false } });
@@ -393,7 +393,7 @@ export function Settings({ sections, settings, onChange, server, toast }: Props)
               <h2>Voice <span className="setting-now">{voice === null ? "" : voice.available ? "On" : "Not set up"}</span></h2>
               <p>
                 {voice?.available
-                  ? <>Hold the voice remote's talk button and say it: “play Gran Turismo”, “get me Dune Part Three”, “turn it up”, “skip ahead five minutes”. Talk button: <strong>{voice.talk.label ?? "not set"}</strong></>
+                  ? <>Press the voice remote's talk button and say it (no need to hold it): “play Gran Turismo”, “get me Dune Part Three”, “turn it up”, “skip ahead five minutes”. Talk button: <strong>{voice.talk.label ?? "not set"}</strong></>
                   : "Needs a speech-to-text server (MEH_STT_URL in the box's env file)."}
               </p>
               {voice?.available && spoken.available && (

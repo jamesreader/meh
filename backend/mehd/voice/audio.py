@@ -102,8 +102,11 @@ class Utterance:
     What counts as quiet is measured against the room: the quietest 0.3 s heard so far (never above
     NOISE_MOST, so talking straight away can't be taken for the room). It used to be the first 0.3 s
     after the press, which with no gap before the first word was the voice itself, so the rest of
-    the sentence fell under 3x that and counted as quiet. A mic that goes dead silent (exact zeros) after speech has been let go of (the W3
-    remote streams sound only while its mic button is held): that ends it after `released_s`."""
+    the sentence fell under 3x that and counted as quiet.
+
+    A mic that goes dead silent (exact zeros) after speech has been switched off at the remote: that
+    ends it after `released_s`. The W3 does that when a held mic button is let go; a press on its own
+    keeps the sound coming, so there's no need to hold it (James, 2026-12-21)."""
 
     def __init__(self, chunks: AsyncIterator[bytes], hands_free: bool = True, max_s: float = 15.0,
                  quiet_s: float = 2.0, wait_s: float = 5.0, released_s: float = 0.2):
