@@ -1,136 +1,34 @@
 """James's Google account, for YouTube's write side: like, subscribe/unsubscribe, his playlists.
 
-TV-style sign-in (Google's device flow): MEH. shows "go to google.com/device and enter ABCD-EFGH",
-James types it on his phone, and MEH. gets a refresh token. That needs an OAuth client of type
-"TVs and Limited Input devices" from his own Google Cloud project, with the YouTube Data API on
-(MEH_GOOGLE_CLIENT_ID / MEH_GOOGLE_CLIENT_SECRET in ~/.config/meh/env). The tokens stay in
-state.json (0600) and never reach the UI.
+Signed in to TV-style (mehd/google.py), with the YouTube Data API on in his Google Cloud project.
 
 What Google's API can't do (Watch later, history, the home feed: closed to apps since 2016) comes
 from yt-dlp with his browser cookies instead; see client.py.
 """
 
 import asyncio
-import logging
 import re
-import time
-from collections.abc import Awaitable, Callable
 from typing import Any
 
-import httpx
-
+from ..google import GoogleSignIn, NotSignedIn
 from .client import still
 
-log = logging.getLogger(__name__)
-
-DEVICE_URL = "https://oauth2.googleapis.com/device/code"
-TOKEN_URL = "https://oauth2.googleapis.com/token"
 API = "https://www.googleapis.com/youtube/v3"
-SCOPE = "https://www.googleapis.com/auth/youtube"
+
+__all__ = ["GoogleAccount", "NotSignedIn"]
 
 
-class NotSignedIn(Exception):
-    pass
+class GoogleAccount(GoogleSignIn):
+    SCOPE = "https://www.googleapis.com/auth/youtube"
+    NAME_KEY = "channel_title"
 
-
-class GoogleAccount:
-    def __init__(self, http: httpx.AsyncClient, client_id: str | None, client_secret: str | None,
-                 load: Callable[[], dict[str, Any] | None], save: Callable[[dict[str, Any] | None], None]):
-        self.http = http
-        self.client_id = client_id
-        self.client_secret = client_secret
-        self._load = load
-        self._save = save
-        self._access: tuple[str, float] | None = None
-        self.pending: dict[str, Any] | None = None
-
-    @property
-    def configured(self) -> bool:
-        return bool(self.client_id and self.client_secret)
-
-    @property
-    def signed_in(self) -> bool:
-        return bool((self._load() or {}).get("refresh_token"))
-
-    def profile(self) -> dict[str, Any] | None:
-        tokens = self._load() or {}
-        return {"name": tokens.get("channel_title")} if tokens.get("refresh_token") else None
-
-    # ---- the device flow ---------------------------------------------------------------------
-
-    async def start_link(self) -> dict[str, Any]:
-        if not self.configured:
-            raise RuntimeError("no Google OAuth client (MEH_GOOGLE_CLIENT_ID / MEH_GOOGLE_CLIENT_SECRET)")
-        r = await self.http.post(DEVICE_URL, data={"client_id": self.client_id, "scope": SCOPE})
-        r.raise_for_status()
-        d = r.json()
-        self.pending = {**d, "started": time.monotonic()}
-        return {"code": d["user_code"], "url": d.get("verification_url") or d.get("verification_uri"),
-                "expires_in": d.get("expires_in", 1800)}
-
-    async def wait_for_link(self, on_done: Callable[[str], Awaitable[None]], sleep=asyncio.sleep) -> None:
-        """Poll Google until James has entered the code (or it expires, or he says no)."""
-        p = self.pending
-        if not p:
-            return
-        interval = int(p.get("interval", 5))
-        while self.pending is p and time.monotonic() - p["started"] < p.get("expires_in", 1800):
-            await sleep(interval)
-            r = await self.http.post(TOKEN_URL, data={
-                "client_id": self.client_id, "client_secret": self.client_secret, "device_code": p["device_code"],
-                "grant_type": "urn:ietf:params:oauth:grant-type:device_code"})
-            d = r.json()
-            err = d.get("error")
-            if err == "authorization_pending":
-                continue
-            if err == "slow_down":
-                interval += 5
-                continue
-            self.pending = None
-            if err:
-                await on_done("denied" if err == "access_denied" else "expired")
-                return
-            self._access = (d["access_token"], time.monotonic() + int(d.get("expires_in", 3600)) - 60)
-            tokens = {"refresh_token": d.get("refresh_token")}
-            self._save(tokens)
-            try:
-                me = await self.api("GET", "/channels", params={"part": "snippet", "mine": "true"})
-                items = me.get("items") or []
-                if items:
-                    self._save({**tokens, "channel_title": items[0]["snippet"]["title"]})
-            except Exception as e:
-                log.info("signed in, but couldn't read the channel name: %s", e)
-            await on_done("linked")
-            return
-        if self.pending is p:
-            self.pending = None
-            await on_done("expired")
-
-    def sign_out(self) -> None:
-        self.pending = None
-        self._access = None
-        self._save(None)
-
-    # ---- the Data API ------------------------------------------------------------------------
-
-    async def _token(self) -> str:
-        if self._access and time.monotonic() < self._access[1]:
-            return self._access[0]
-        refresh = (self._load() or {}).get("refresh_token")
-        if not refresh or not self.configured:
-            raise NotSignedIn()
-        r = await self.http.post(TOKEN_URL, data={"client_id": self.client_id, "client_secret": self.client_secret,
-                                                  "refresh_token": refresh, "grant_type": "refresh_token"})
-        if r.status_code in (400, 401):  # revoked: sign out rather than fail forever
-            self._save(None)
-            raise NotSignedIn()
-        r.raise_for_status()
-        d = r.json()
-        self._access = (d["access_token"], time.monotonic() + int(d.get("expires_in", 3600)) - 60)
-        return self._access[0]
+    async def whoami(self) -> str | None:
+        me = await self.api("GET", "/channels", params={"part": "snippet", "mine": "true"})
+        items = me.get("items") or []
+        return items[0]["snippet"]["title"] if items else None
 
     async def api(self, method: str, path: str, **kw: Any) -> dict[str, Any]:
-        r = await self.http.request(method, f"{API}{path}", headers={"Authorization": f"Bearer {await self._token()}"}, **kw)
+        r = await self.request(method, f"{API}{path}", **kw)
         r.raise_for_status()
         return r.json() if r.content else {}
 
