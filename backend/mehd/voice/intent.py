@@ -166,7 +166,9 @@ def quick(text: str) -> dict[str, Any] | None:
         return {"action": "volume", "steps": _steps(m.group(5), m.group(7), -1)}
     if re.fullmatch(r"(mute|unmute|mute (it|the tv|the sound)|unmute (it|the tv|the sound)|silence)", t):
         return {"action": "mute"}
-    if re.fullmatch(r"(turn (off )?the tv off|turn off the tv|tv off|turn it all off|good ?night|shut it down|power off)", t):
+    if re.fullmatch(r"(turn (off )?the tv off|turn off the tv|tv off|turn it all off|good ?night|shut it down|power off)", t) or re.fullmatch(
+            r"(?:(?:all ?right|alright|ok|okay|well|so) )?(?:(?:it's |it is )?(?:time (?:to go to|for) (?:bed|sleep)|bed ?time)"
+            r"|(?:i'm|we're|i am|we are) (?:going|off) to (?:bed|sleep))(?: now)?", t):
         return {"action": "tv_off"}
     if re.fullmatch(r"(?:(?:start|show|run|put on|turn on|bring up|go to|switch to) )?(?:the |a )?screen ?saver(?: on| mode)?", t):
         return {"action": "screensaver"}
@@ -204,6 +206,9 @@ def rules(text: str) -> dict[str, Any]:
         return {"action": "search", "query": m.group(2)}
     if m := re.fullmatch(r"(get me|go get|get|download|grab|add|i want to get)\s+(.+)", t):
         return {"action": "get", **_title(m.group(2))}
+    if m := re.fullmatch(r"(?:send|upload)\s+(.+?)(?:\s+(?:to|for)\s+\w+)?", t):
+        here = re.fullmatch(r"(?:this|it|that)(?: movie| one)?|the movie", m.group(1))
+        return {"action": "send"} if here else {"action": "send", **_title(m.group(1))}
     if m := re.fullmatch(r"(open|go to|show me|pull up|take me to)\s+(.+)", t):
         return {"action": "open", **_title(m.group(2))}
     if m := re.fullmatch(r"(play|put on|watch|start|let's watch|i want to watch)\s+(.+)", t):

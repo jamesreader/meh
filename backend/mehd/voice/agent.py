@@ -60,9 +60,11 @@ Do what they asked with the tools: call as many as it takes, in the order it sho
 When you're done, answer for the TV's speech bubble: one short sentence for what you did, up to three for the answer to a question (name a few titles when that's the answer). They can't answer back, so never ask a question. No markdown, no lists."""
 
 TOOLS: list[dict[str, Any]] = [
-    {"name": "control", "description": "Player, TV and screen commands.",
+    {"name": "turn_off_tv", "description": "Turn the TV off, now (it can't be set for later). For \"turn off the TV\", \"goodnight\", \"time for bed\", \"we're going to sleep\". It pauses what's playing by itself: \"pause it and turn off the TV\" is just this.",
+     "parameters": {"type": "object", "properties": {}}},
+    {"name": "control", "description": "Player and screen commands.",
      "parameters": {"type": "object", "properties": {"command": {"type": "string", "enum": [
-         "pause", "resume", "stop", "next", "previous", "skip", "mute", "tv_off", "screensaver", "home", "back"],
+         "pause", "resume", "stop", "next", "previous", "skip", "mute", "screensaver", "home", "back"],
          "description": "next/previous = the next or previous episode, or video in the row it was played from; "
                         "skip = skip the intro or credits; home = MEH.'s home screen; back = the screen before"}},
       "required": ["command"]}},
@@ -122,12 +124,29 @@ TOOLS: list[dict[str, Any]] = [
     {"name": "trailers", "description": "Trailer Park: a run of movie trailers.",
      "parameters": {"type": "object", "properties": {"channel": {"type": "string", "enum": [c["id"] for c in TRAILER_CHANNELS]}}}},
 ]
-LOOKING = {"find_titles", "find_youtube", "about", "on_screen", "look_up", "story"}
+LOOKING = {"find_titles", "find_youtube", "about", "on_screen", "look_up", "story", "sending"}
 PLAYING = {"play", "scene", "youtube", "ambience", "trailers"}  # once something plays, the screen stays on it
+
+
+def tools_for(send_to: str | None = None) -> list[dict[str, Any]]:
+    """What the agent can use. `send_to`: whose Google Drive folder movies can be sent to, when that's set up."""
+    if not send_to:
+        return TOOLS
+    return [*TOOLS, {
+        "name": "send", "description": f"Send a movie's file to {send_to} (uploads it to {send_to}'s Google Drive folder, in the background). For \"send this to {send_to}\", \"upload Hustle for {send_to}\". No id or title: the movie playing now. Movies only, and only to {send_to}.",
+        "parameters": {"type": "object", "properties": {"id": {"type": "string"}, "title": {"type": "string"}, "year": {"type": "integer"}}}}, {
+        "name": "stop_sending", "description": f"Cancel sending a movie to {send_to}: the one on its way or one waiting in line. For \"stop sending Hustle\", \"cancel that upload\".",
+        "parameters": {"type": "object", "properties": {"title": {"type": "string", "description": "the movie they named, as they said it (\"stop sending the signal\": The Signal); left out only when they named none (\"cancel that upload\")"}}}}, {
+        "name": "sending", "description": f"What's being sent to {send_to}, what's waiting and what's there already: how far along, minutes left. For \"is it done uploading?\", \"what have I sent {send_to}?\".",
+        "parameters": {"type": "object", "properties": {}}}]
 
 
 def intent_for(name: str, args: dict[str, Any]) -> dict[str, Any]:
     """A doing tool's call as the intent VoiceActions acts on."""
+    if name == "turn_off_tv":
+        return {"action": "tv_off"}
+    if name == "stop_sending":
+        return {"action": "send", "stop": True, **args}
     if name == "control":
         return {"action": args.get("command") or "unknown"}
     if name == "ambience":
@@ -286,7 +305,8 @@ async def run(http: httpx.AsyncClient, url: str, model: str, text: str, act: Act
         turn = messages[start:] + ([] if final_said else [{"role": "assistant", "content": reply}])
         convo.add(turn)
         return {"reply": reply, "go": go, "intent": {"action": "agent", "steps": steps}}
-    tools = [{"type": "function", "function": t} for t in TOOLS]
+    offered = tools_for(getattr(act, "send_to", None))
+    tools = [{"type": "function", "function": t} for t in offered]
     look = getattr(act, "look", None)
     steps: list[dict[str, Any]] = []
     nudged = False
@@ -331,7 +351,7 @@ async def run(http: httpx.AsyncClient, url: str, model: str, text: str, act: Act
                     result = {"error": "that didn't work"}
                 if name == "story" and isinstance(result, dict) and result.get("story"):
                     told.append(result["story"])
-            elif any(t["name"] == name for t in TOOLS):
+            elif any(t["name"] == name for t in offered):
                 try:
                     out = await act(intent_for(name, args), text)
                 except Exception:

@@ -9,6 +9,10 @@ import contextlib
 import logging
 from typing import Any
 
+import httpx
+
+from ..drive import SendError
+from ..google import NotSignedIn
 from ..playback import Cancelled
 from ..player.mpv import MpvError
 from ..reclinarr.service import best_match
@@ -17,7 +21,7 @@ from ..titles import TitleKey
 from .agent import clock, now_line
 from .intent import rules
 from .knowledge import Knowledge
-from .resolve import best_title, sounds_like, up_next
+from .resolve import best_title, norm, sounds_like, up_next
 
 log = logging.getLogger(__name__)
 
@@ -112,6 +116,8 @@ class VoiceActions:
             return await self._find_titles(a)
         if name == "about":
             return await self.knowledge.about(a)
+        if name == "sending":
+            return self._sending()
         if name == "look_up":
             return await self.knowledge.look_up(str(a.get("query") or ""))
         if name == "on_screen":
@@ -523,6 +529,77 @@ class VoiceActions:
                 return {"reply": f"You already have {_name(found)}.", "go": {"name": "title", "id": found["id"]}}
             return self._not_here(found)
         return {"reply": f"Couldn't find “{i['title']}” to get. Here's what's close.", "go": {"name": "search", "query": i["title"]}}
+
+    # ---- a movie to someone's Google Drive folder (mehd/drive.py) ------------------------------
+
+    @property
+    def _sender(self):
+        s = getattr(self.d, "sender", None)
+        return s if s is not None and s.drive.configured else None
+
+    @property
+    def send_to(self) -> str | None:
+        return self._sender.to if self._sender else None
+
+    def _sending(self) -> Any:
+        s = self._sender
+        if s is None:
+            return {"error": "sending isn't set up"}
+        return [{"title": x["title"], "state": {"sent": f"in {s.to}'s folder"}.get(x["state"], x["state"]),
+                 **({"percent": int(x["progress"] * 100)} if x["state"] == "sending" else {}),
+                 **({"minutes_left": round(x["left_s"] / 60)} if x["left_s"] else {}),
+                 **({"why": x["error"]} if x["error"] else {})} for x in s.view()["items"]] or {"sending": "nothing"}
+
+    def _queued(self, name: str | None, heard: str) -> dict[str, Any] | None:
+        """Which one to stop sending: the one named, by the agent or in what was said (it once took
+        "stop sending The Signal" for whatever was going); no name at all: the one on its way."""
+        queue = [x for x in self._sender.items.values() if self._sender.waiting(x)]
+        if name:
+            if t := best_title([{"id": x["id"], "title": x["title"], "year": None, "kind": "movie"} for x in queue], name):
+                return self._sender.items[t["id"]]
+            return next((x for x in queue if f" {norm(name)} " in f" {norm(x['title'])} "), None)
+        return next((x for x in queue if f" {norm(x['title'])} " in f" {norm(heard)} "), queue[0] if queue else None)
+
+    async def do_send(self, i, heard):
+        s = self._sender
+        if s is None:
+            return {"reply": "Sending movies isn't set up.", "go": None}
+        if i.get("stop"):
+            it = self._queued(i.get("title"), heard)
+            if it is None or not await s.cancel(it["id"]):
+                return {"reply": f"“{i['title']}” isn't being sent." if i.get("title") else "Nothing's being sent.", "go": None}
+            return {"reply": f"Stopped sending {it['title']}.", "go": None}
+        named = i.get("id") or i.get("title")
+        if i.get("id"):
+            t = await self._by_id(i["id"])
+        elif i.get("title"):
+            t = await self._library({**i, "kind": "movie"})
+        elif (on := self._session()) and on.item and on.item.get("source") != "youtube":
+            t = await self._by_id(on.rating_key)
+        else:
+            t = None
+        if t is None:
+            return {"reply": f"Couldn't find “{i.get('title') or 'that'}” in the library." if named else "Send which movie?", "go": None}
+        if t["kind"] != "movie":
+            return {"reply": "Only movies can be sent.", "go": None}
+        had = (s.items.get(str(t["id"])) or {}).get("state")
+        try:
+            it = await s.send(str(t["id"]))
+        except NotSignedIn:
+            return {"reply": "Google Drive isn't connected yet: that's in Settings.", "go": None}
+        except SendError as e:
+            return {"reply": str(e), "go": None}
+        except httpx.HTTPError as e:
+            log.warning("voice: Google Drive didn't answer: %s", e)
+            return {"reply": "Google Drive didn't answer.", "go": None}
+        ahead = next((x["title"] for x in s.items.values() if s.waiting(x)), None)
+        if it["state"] == "sent":
+            return {"reply": f"{_name(t)} is already in {s.to}'s folder.", "go": None}
+        if had == "sending":
+            return {"reply": f"{_name(t)} is already on its way to {s.to}: {int(it['sent'] / it['size'] * 100)}% sent.", "go": None}
+        after = f", after {ahead}" if ahead and ahead != it["title"] else ""
+        return {"reply": f"{_name(t)} is already in line for {s.to}{after}." if had == "waiting"
+                else f"Sending {_name(t)} to {s.to}{after}.", "go": None}
 
     async def do_search(self, i, heard):
         q = i.get("query") or i.get("title") or ""

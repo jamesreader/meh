@@ -90,6 +90,9 @@ def test_quick_commands_need_no_llm():
     assert q("go 5 minutes") is None and q("rewind 5 minutes and turn it up") is None  # the agent's
     assert q("turn it up") == {"action": "volume", "steps": 4} and q("volume down 2") == {"action": "volume", "steps": -2}
     assert q("turn off the TV") == {"action": "tv_off"} and q("skip the intro") == {"action": "skip"}
+    for bed in ("All right, time to go to bed.", "it's bedtime", "Okay, we're going to bed", "time for bed"):
+        assert q(bed) == {"action": "tv_off"}, bed
+    assert q("play time to go to bed") is None and q("put on something for bedtime") is None
     assert q("play gran turismo") is None
 
 
@@ -204,6 +207,88 @@ async def test_actions():
     assert d.tv.keys == ["VolumeDown"] * 3
     out = await act({"action": "search", "query": "tom hanks"}, "")
     assert out["go"] == {"name": "search", "query": "tom hanks"}
+
+
+class FakeSender:
+    """Sender as the voice actions see it (the real one: test_drive.py)."""
+
+    to = "Dad"
+    drive = type("D", (), {"configured": True})()
+
+    def __init__(self):
+        self.items = {}
+
+    @staticmethod
+    def waiting(it):
+        return it["state"] in ("waiting", "sending")
+
+    async def send(self, rk):
+        busy = any(self.waiting(i) for i in self.items.values())
+        return self.items.setdefault(rk, {"id": rk, "title": f"movie {rk}", "size": 100, "sent": 0, "state": "waiting" if busy else "sending"})
+
+    async def cancel(self, rk):
+        return self.items.pop(rk, None) is not None
+
+    def view(self):
+        return {"items": [{**i, "progress": i["sent"] / i["size"], "left_s": 600 if i["state"] == "sending" else None, "error": None}
+                          for i in self.items.values()]}
+
+
+async def test_send_a_movie_by_voice():
+    from mehd.drive import SendError
+    from mehd.voice import agent
+
+    d = FakeDaemon()
+    act = VoiceActions(d)
+    assert act.send_to is None and (await act({"action": "send"}, ""))["reply"] == "Sending movies isn't set up."
+    assert "send" not in {t["name"] for t in agent.tools_for(None)}
+    s = d.sender = FakeSender()
+    assert act.send_to == "Dad"
+    send = next(t for t in agent.tools_for("Dad") if t["name"] == "send")
+    assert "Dad's Google Drive" in send["description"]
+    say = lambda **i: act({"action": "send", **i}, "")  # noqa: E731
+    assert (await say())["reply"] == "Send which movie?"
+
+    async def metadata(rk):
+        return {"title": "Hustle", "year": 2022, "type": "episode" if rk == "9" else "movie"}
+
+    d.server.metadata = metadata
+    d.session = type("S", (), {"item": {"source": "plex"}, "ended": False, "rating_key": "7"})()  # what's on
+    assert (await say())["reply"] == "Sending Hustle (2022) to Dad."
+    s.items["7"]["sent"] = 45
+    assert (await say())["reply"] == "Hustle (2022) is already on its way to Dad: 45% sent."
+    assert (await say(title="Gran Turismo"))["reply"] == "Sending Gran Turismo (2023) to Dad, after movie 7."
+    assert (await say(title="Gran Turismo"))["reply"] == "Gran Turismo (2023) is already in line for Dad, after movie 7."
+    assert await act.look("sending", {}) == [{"title": "movie 7", "state": "sending", "percent": 45, "minutes_left": 10},
+                                             {"title": "movie 5", "state": "waiting"}]
+    assert (await say(id="9"))["reply"] == "Only movies can be sent."
+    assert "Couldn't find" in (await say(title="Zzyzx Road"))["reply"]
+    s.items["8"] = {"id": "8", "title": "The Signal", "size": 100, "sent": 0, "state": "waiting"}
+    s.items["9"] = {"id": "9", "title": "Spider-Man: Brand New Day", "size": 100, "sent": 0, "state": "waiting"}
+    # the agent left the title out, but it was said: that one, never the one on its way
+    assert (await act({"action": "send", "stop": True}, "stop sending the signal"))["reply"] == "Stopped sending The Signal."
+    assert (await say(stop=True, title="Spider-Man"))["reply"] == "Stopped sending Spider-Man: Brand New Day."
+    assert (await say(stop=True, title="Arrival"))["reply"] == "“Arrival” isn't being sent." and "7" in s.items
+    assert (await act({"action": "send", "stop": True}, "cancel that upload"))["reply"] == "Stopped sending movie 7."
+    s.items["5"]["state"] = "sent"
+    assert (await say(title="Gran Turismo"))["reply"] == "Gran Turismo (2023) is already in Dad's folder."
+
+    async def full(rk):
+        raise SendError("Google Drive is full.")
+
+    s.send = full
+    assert (await say())["reply"] == "Google Drive is full."
+
+
+async def test_the_agent_has_a_tool_to_turn_the_tv_off():
+    """"All right, time to go to bed" got "I don't have a tool to turn off the TV" (2026-12-20)."""
+    from mehd.voice import agent
+
+    d = FakeDaemon()
+    handler, _ = llm_turns([("turn_off_tv", {})])
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+        out = await agent.run(http, "http://llm/v1", "default", "I'm beat, kill the TV", VoiceActions(d), "")
+    assert out["reply"] == "Good night." and d.tv.keys == ["PowerOff"]
 
 
 def llm_turns(*turns):
