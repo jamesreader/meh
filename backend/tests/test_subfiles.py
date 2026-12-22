@@ -6,7 +6,7 @@ import stat
 import pytest
 
 from mehd import subfiles
-from mehd.subfiles import SubtitleFiles, beside, built_in, moving
+from mehd.subfiles import SubtitleFiles, beside, built_in, moving, plain
 
 
 def no_plex():
@@ -29,8 +29,8 @@ def test_built_in_finds_an_english_text_track_with_no_file_beside_it():
     assert beside("/v/Show - S01E01 - Pilot Bluray-720p.mkv").name == "Show - S01E01 - Pilot Bluray-720p.en.srt"
 
 
-def fake_ffmpeg(tmp_path, cues=30, sleep=0):
-    lines = "".join(f"{i}\\n00:00:{i:02d},000 --> 00:00:{i:02d},900\\nLine {i}\\n\\n" for i in range(1, cues + 1))
+def fake_ffmpeg(tmp_path, cues=30, sleep=0, line="Line {i}"):
+    lines = "".join(f"{i}\\n00:00:{i:02d},000 --> 00:00:{i:02d},900\\n{line.format(i=i)}\\n\\n" for i in range(1, cues + 1))
     script = tmp_path / "ffmpeg"
     wait = f"exec sleep {sleep}\n" if sleep else ""  # exec: killing it kills the sleep, as with ffmpeg
     script.write_text(f'#!/bin/sh\n{wait}for a; do last="$a"; done\nprintf "{lines}" > "$last"\n')
@@ -163,3 +163,36 @@ async def test_a_look_soon_after_the_last_compares_with_it_instead_of_waiting(tm
     t = asyncio.get_running_loop().time()
     assert not await sf._streaming()
     assert asyncio.get_running_loop().time() - t < 0.1  # compared with the last look, no wait
+
+
+FONTED = '<font face="sans-serif" size="71">Line {i}, <i>said softly</i></font>'
+
+
+async def test_a_copy_of_a_styled_track_has_no_font_sizes(tmp_path):
+    """ffmpeg turns an ASS track's style into <font size=...> on every line, and the player made
+    Idiocracy's words half a foot tall (2026-12-21)."""
+    v = tmp_path / "v.mkv"
+    v.write_bytes(b"x")
+    sf = SubtitleFiles(D(Server({})), tmp_path / "s.json", ffmpeg=fake_ffmpeg(tmp_path, line=FONTED), reads=no_plex)
+    assert await sf.copy(str(v), 2) == "copied"
+    text = beside(str(v)).read_text()
+    assert "<font" not in text and "</font>" not in text
+    assert "Line 7, <i>said softly</i>" in text  # italics stay
+
+
+def test_old_copies_are_tidied_in_place_and_nothing_else_is_touched(tmp_path):
+    made, failed, theirs, clean = (tmp_path / f"{n}.mkv" for n in ("made", "failed", "theirs", "clean"))
+    fonted = "1\n00:00:01,000 --> 00:00:02,000\n" + FONTED.format(i=1) + "\n"
+    for v in (made, failed, theirs):
+        beside(str(v)).write_text(fonted)
+    beside(str(clean)).write_text("1\n00:00:01,000 --> 00:00:02,000\nLine 1\n")
+    sf = SubtitleFiles(D(Server({})), tmp_path / "s.json", reads=no_plex)
+    sf.done = {str(made): "copied", str(failed): "failed: ffmpeg 1", str(clean): "copied",
+               str(tmp_path / "gone.mkv"): "copied"}
+    assert sf.tidy() == 1
+    assert beside(str(made)).read_text() == "1\n00:00:01,000 --> 00:00:02,000\nLine 1, <i>said softly</i>\n"
+    assert beside(str(failed)).read_text() == fonted  # not a copy it kept
+    assert beside(str(theirs)).read_text() == fonted  # not its file at all (Bazarr's, say)
+    assert sf.tidy() == 0
+    assert not list(tmp_path.glob("*.part"))
+    assert plain('<FONT color="#fff">a</FONT>') == "a"

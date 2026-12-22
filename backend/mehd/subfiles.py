@@ -20,6 +20,7 @@ import contextlib
 import json
 import logging
 import os
+import re
 import shutil
 import time
 from pathlib import Path
@@ -86,6 +87,16 @@ def built_in(meta: dict[str, Any]) -> list[tuple[str, int]]:
     return out
 
 
+FONT = re.compile(r"</?font\b[^>]*>", re.I)
+
+
+def plain(text: str) -> str:
+    """A copy without <font> tags. ffmpeg turns a styled (ASS) track's look into them, size
+    included (Idiocracy's: size="71" on every line), and the player obeys: words half a foot tall
+    (2026-12-21). Italics stay."""
+    return FONT.sub("", text)
+
+
 def beside(video: str) -> Path:
     return Path(video).with_suffix(".en.srt")
 
@@ -125,8 +136,32 @@ class SubtitleFiles:
         tmp.write_text(json.dumps(self.done, indent=0))
         os.replace(tmp, self.path)
 
+    def tidy(self) -> int:
+        """Copies made before plain() existed, with <font> tags in them: taken out, in place. Only
+        files this made (kept as copied); one that no longer has any is left alone."""
+        fixed = 0
+        for video, result in list(self.done.items()):
+            dest = beside(video)
+            if result != "copied" or not dest.exists():
+                continue
+            try:
+                text = dest.read_text(encoding="utf-8", errors="replace")
+                if "<font" not in text.lower():
+                    continue
+                part = dest.with_name(dest.name + ".part")
+                part.write_text(plain(text), encoding="utf-8")
+                os.replace(part, dest)
+                fixed += 1
+            except OSError as e:
+                log.warning("subtitle files: couldn't tidy %s: %s", dest.name, e)
+        if fixed:
+            log.info("subtitle files: took the font tags out of %d copies", fixed)
+        return fixed
+
     async def _loop(self) -> None:
         await asyncio.sleep(60)  # let the box settle after a start
+        with contextlib.suppress(Exception):
+            await asyncio.to_thread(self.tidy)
         while True:
             try:
                 await self.pass_once()
@@ -259,7 +294,7 @@ class SubtitleFiles:
             return "failed: hardly any lines"
         part = dest.with_name(dest.name + ".part")
         try:
-            shutil.copyfile(tmp, part)
+            part.write_text(plain(text), encoding="utf-8")
             os.replace(part, dest)
         except OSError as e:
             part.unlink(missing_ok=True)
