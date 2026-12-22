@@ -22,6 +22,10 @@ log = logging.getLogger(__name__)
 
 TAP_S = 0.4  # a press shorter than this is a tap: keep listening until the speaking stops
 MIN_SPEECH_S = 0.3
+# The agent did nothing, though the simple rules know what was meant ("play idiocracy"): do that.
+# Never "get" (a download) or "send" from a guess, nor the TV's picture menus.
+BACKUP = {"play", "open", "pause", "resume", "stop", "next", "previous", "skip", "mute", "home", "back",
+          "search", "volume", "seek", "tv_on", "tv_off", "screensaver", "trailers", "ambience", "youtube"}
 DOWN = "The assistant isn't answering right now, so only simple commands work. Try again in a minute."
 
 Act = Callable[[dict[str, Any], str], Awaitable[dict[str, Any]]]
@@ -194,10 +198,17 @@ class Voice:
                 down = True
             else:
                 meant = done.pop("intent")
-                log.info("voice: %r -> %s -> %s (%.2fs)", text, meant, done.get("reply"), time.monotonic() - t0)
-                out = {"type": "voice", "state": "done", "heard": text, "intent": meant, **done}
-                await self._tell(out)
-                return out
+                backup = intents.rules(text) if not meant.get("steps") else None
+                if backup is not None and backup.get("action") in BACKUP:
+                    log.info("voice: the agent did nothing for %r (it said %r); the simple rules: %s", text, done.get("reply"), backup)
+                    meant = backup
+                else:
+                    log.info("voice: %r -> %s -> %s (%.2fs)", text, meant, done.get("reply"), time.monotonic() - t0)
+                    if not meant.get("steps"):  # an answer with nothing done ("who's in this?"): noted
+                        self.convo.note(agent.turn_text(text, self.act.context() if hasattr(self.act, "context") else ""), done.get("reply") or "")
+                    out = {"type": "voice", "state": "done", "heard": text, "intent": meant, **done}
+                    await self._tell(out)
+                    return out
         if meant is None:
             meant = intents.rules(text)
         if down and meant.get("action") == "unknown":

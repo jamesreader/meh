@@ -168,6 +168,10 @@ UNDONE = ("You haven't called a tool, so nothing has happened yet. If they asked
           "done, do it now with the tool. If they only asked or said something that needs nothing "
           "done, give your answer again in one short sentence.")
 NOT_GOT = "Sorry, I didn't get that. Try saying it another way."
+# A turn that did nothing and only said it didn't follow: not worth remembering. Kept, such turns
+# taught it to answer that way: on 2026-12-21, after two misheard ones ("I'm not sure I caught
+# that."), "play idiocracy" got "Playing Idiocracy." and nothing played.
+MISSED = re.compile(r"^(sorry|i'?m not sure|not sure|i didn'?t (get|catch|understand)|couldn'?t|can'?t|i can'?t|i don'?t|that didn'?t)", re.I)
 
 
 def spoken(reply: str) -> str | None:
@@ -225,6 +229,8 @@ class Conversation:
 
     def add(self, turn: list[dict[str, Any]]) -> None:
         """A finished turn; its long tool answers cut down (the summary says what came of them)."""
+        if self.turns and time.monotonic() - self.last_at > self.idle_s:
+            self.summary, self.turns = "", []  # a quick command after a quiet while starts over too
         kept = []
         for m in turn:
             if m.get("role") == "tool" and len(m.get("content") or "") > TOOL_KEPT:
@@ -234,7 +240,10 @@ class Conversation:
         self.last_at = time.monotonic()
 
     def note(self, said: str, reply: str) -> None:
-        """A turn done without the agent ("pause"): it still happened."""
+        """A turn done without the agent ("pause"): it still happened. One that only said it
+        didn't follow isn't kept (see MISSED)."""
+        if MISSED.match(reply or "") or reply == NOT_GOT:
+            return
         self.add([{"role": "user", "content": said}, {"role": "assistant", "content": reply}])
 
     def size(self) -> int:
@@ -304,16 +313,23 @@ async def run(http: httpx.AsyncClient, url: str, model: str, text: str, act: Act
     told: list[str] = []  # a story it was asked for: the answer, as it is (the agent would cut it down)
 
     def done(reply: str, final_said: bool = False) -> dict[str, Any]:
+        """The turn's answer. A turn that did something joins the conversation, without the nudge
+        (scaffolding: kept, it shows a tool-less answer as normal). One that did nothing is left to
+        the caller, which may do it another way and notes what came of it."""
         if told and told[-1] not in reply:
             reply = told[-1]
-        turn = messages[start:] + ([] if final_said else [{"role": "assistant", "content": reply}])
-        convo.add(turn)
+        if steps:
+            turn = messages[start:] + ([] if final_said else [{"role": "assistant", "content": reply}])
+            if nudge_at is not None:
+                turn = turn[:nudge_at - start] + turn[nudge_at - start + 2:]
+            convo.add(turn)
         return {"reply": reply, "go": go, "intent": {"action": "agent", "steps": steps}}
     offered = tools_for(getattr(act, "send_to", None))
     tools = [{"type": "function", "function": t} for t in offered]
     look = getattr(act, "look", None)
     steps: list[dict[str, Any]] = []
     nudged = False
+    nudge_at: int | None = None
     replies: list[str] = []
     go: dict[str, Any] | None = None
     for _ in range(MAX_ROUNDS):
@@ -329,7 +345,7 @@ async def run(http: httpx.AsyncClient, url: str, model: str, text: str, act: Act
         if not calls:
             reply = spoken(msg.get("content") or "")
             if not steps and not nudged:  # it talked, or said it did something, without doing it: once more
-                nudged = True
+                nudged, nudge_at = True, len(messages)
                 log.info("voice agent: answered %r without a tool; asking again", (msg.get("content") or "")[:200])
                 messages += [{"role": "assistant", "content": msg.get("content") or ""},
                              {"role": "user", "content": NUDGE if reply is None else UNDONE}]

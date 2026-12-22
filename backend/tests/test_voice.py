@@ -614,3 +614,43 @@ async def test_when_the_llm_is_down_a_sentence_it_cant_place_says_so():
         assert out["reply"].startswith("The assistant isn't answering") and out["go"] is None
         out = await v.say("fast forward to when the hunchback betrays leonidas")
         assert out["reply"].startswith("The assistant isn't answering")
+
+
+async def test_a_misheard_evening_doesnt_teach_the_agent_to_talk_instead_of_doing():
+    """2026-12-21: two misheard turns ("I'm not sure I caught that.", each after a nudge) stayed in
+    its memory, and then "play idiocracy" got "Playing Idiocracy." with nothing played. Turns that
+    did nothing and only said so aren't remembered, nudges never are, and when the agent does
+    nothing the simple rules still play what was named."""
+    handler, seen = llm_turns("I'm not sure I caught that.", "I'm not sure I caught that.",
+                              "Hmm.", [("play", {"title": "Superman", "kind": "movie"})],
+                              "Playing Idiocracy.", "Playing Idiocracy.")
+    acted = []
+
+    async def act(i, heard):
+        acted.append(i)
+        return {"reply": f"Playing {i.get('title')}.", "go": None}
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+        v = Voice(http, "http://stt/v1", act, lambda e: asyncio.sleep(0), llm_url="http://llm/v1")
+        await v.say("how they're doing this program the travel lab requisition")
+        assert v.convo.turns == [] and acted == []  # nothing done, nothing understood: not kept
+        await v.say("play superman")  # nudged once, then did it
+        assert [m["role"] for m in v.convo.turns[0]] == ["user", "assistant", "tool", "assistant"]
+        assert agent.NUDGE not in json.dumps(v.convo.turns) and "Hmm." not in json.dumps(v.convo.turns)
+        out = await v.say("play idiocracy")
+    assert acted[-1]["action"] == "play" and acted[-1]["title"] == "idiocracy"
+    assert out["reply"] == "Playing idiocracy."
+    said = [m["content"] for t in v.convo.turns for m in t if m["role"] == "user"]
+    assert len(said) == 2 and said[-1].endswith("“play idiocracy”")  # noted once, as what was done
+
+
+def test_a_quick_command_after_a_quiet_while_starts_the_conversation_over():
+    """Last night's turns were still there the next evening: "tv on." (a quick command, noted)
+    kept the old conversation alive instead of starting a new one."""
+    c = agent.Conversation(idle_s=60)
+    c.note("They said: “goodnight”", "Good night.")
+    c.last_at -= 61
+    c.note("They said: “tv on”", "The TV's on.")
+    assert len(c.turns) == 1 and "tv on" in c.turns[0][0]["content"]
+    c.note("They said: “blah”", "I'm not sure I caught that.")
+    assert len(c.turns) == 1
