@@ -5,6 +5,7 @@ import { markerAt, type Marker, type ParkMatch, type Person, type Playing, type 
   type TvPicture, type VideoState, type YouTubePlaylist } from "../api/types";
 import { Button } from "../components/Button";
 import { Icon } from "../components/Icon";
+import { Clock } from "../components/MainNav";
 import { PersonCard } from "../components/PersonCard";
 import { Picker, type PickerOption } from "../components/Picker";
 import { Row } from "../components/Row";
@@ -565,6 +566,8 @@ export function Player({ toast }: { toast: (m: string) => void }) {
             </div>
           )}
         </div>
+        {/* What time it is, top right, fading with the controls (James, 2026-12-21). */}
+        <Clock className="clock clock-corner player-clock" />
         {park && SHELL && !shown && (
           <div className="park-now">
             <div className="park-now-kicker">Trailer Park · {park.channel_title}</div>

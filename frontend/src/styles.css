@@ -445,8 +445,10 @@ html.meh-video #root, html.meh-video .app { background: transparent !important; 
 /* The controls and their shade fade out over the video; Skip intro stays (it's outside the fade). */
 .player-shell::before { content: ""; position: absolute; inset: 0; pointer-events: none;
   background: linear-gradient(to top, rgb(0 0 0 / 0.85) 0%, rgb(0 0 0 / 0.55) 35%, transparent 65%); }
-.player-shell::before, .player-shell > .player-panel { transition: opacity 300ms var(--ease); }
-.player-shell.player-away::before, .player-shell.player-away > .player-panel { opacity: 0; }
+.player-shell::before, .player-shell > .player-panel, .player-shell > .player-clock { transition: opacity 300ms var(--ease); }
+.player-shell.player-away::before, .player-shell.player-away > .player-panel, .player-shell.player-away > .player-clock { opacity: 0; }
+/* Over the picture there's no shade up top, so the clock gets a brighter face and a heavier shadow. */
+.player-clock { color: #e2e6ed; font-size: 1.6rem; font-weight: 600; text-shadow: 0 0.1rem 0.7rem rgb(0 0 0 / 0.85); }
 .skip-pill {
   position: absolute; right: var(--gutter); bottom: 5.3rem; z-index: 2; display: inline-flex; align-items: center; gap: 0.6rem;
   height: 3.2rem; padding: 0 1.4rem 0 1.2rem; border: 0; border-radius: 1.6rem; background: rgb(20 22 28 / 0.8); color: var(--fg);
